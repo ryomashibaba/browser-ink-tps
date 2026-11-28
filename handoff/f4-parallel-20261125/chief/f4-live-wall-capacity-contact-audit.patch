@@ -1,0 +1,75 @@
+diff --git a/src/stage/F4ProvisionalWalls.ts b/src/stage/F4ProvisionalWalls.ts
+--- a/src/stage/F4ProvisionalWalls.ts
++++ b/src/stage/F4ProvisionalWalls.ts
+@@ -119,7 +119,13 @@
+  };
+  // Keep tall-wall selection unchanged and fill only unused capacity.
+- const selected=selectF4ConnectedWallTiles(candidates.filter(row=>row.legacyCandidate),()=>true,prepare,24);
+- if(selected.length<24&&preparedCount<32)
+-  selected.push(...selectF4ConnectedWallTiles(candidates.filter(row=>!row.legacyCandidate),()=>true,prepare,24-selected.length));
++ const atlasSize=Math.min(2048,app.graphicsDevice.maxTextureSize);
++ const gutter=GAME_CONFIG.ink.atlasGutterPixels;
++ // All current wall tiles are 6m square. Only expand if the existing
++ // 32 pixels/m atlas can fit the extra tiles without reducing resolution.
++ const slotsPerSide=Math.max(0,Math.floor((atlasSize-gutter)/(6*32+gutter)));
++ const limit=Math.max(24,Math.min(32,slotsPerSide*slotsPerSide));
++ const selected=selectF4ConnectedWallTiles(candidates.filter(row=>row.legacyCandidate),()=>true,prepare,limit);
++ if(selected.length<limit&&preparedCount<32)
++  selected.push(...selectF4ConnectedWallTiles(candidates.filter(row=>!row.legacyCandidate),()=>true,prepare,limit-selected.length));
+  for(const row of selected){if(row.surface){surfaces.push(row.surface);positions.push(row.positions);}}
+  report?.({sourceTriangles:vertices.length/9,verticalTriangles,axisAlignedVerticalTriangles,
+@@ -129,6 +135,5 @@
+   selectedTiles:selected.length,registeredSurfaces:surfaces.length});
+  if(!surfaces.length)return null;
+- const atlas=new GpuInkAtlas(app,surfaces,Math.min(2048,app.graphicsDevice.maxTextureSize),32,
+-  GAME_CONFIG.ink.atlasGutterPixels,true);
++ const atlas=new GpuInkAtlas(app,surfaces,atlasSize,32,gutter,true);
+  const root=new Entity('F4ProvisionalWallInk');
+  try{
+diff --git a/src/app/UndertowF3PlayablePreviewApp.ts b/src/app/UndertowF3PlayablePreviewApp.ts
+--- a/src/app/UndertowF3PlayablePreviewApp.ts
++++ b/src/app/UndertowF3PlayablePreviewApp.ts
+@@ -3311,5 +3311,42 @@
+     note:'Actual direct human projectile contacts and CPU-authoritative raster observations; queue is current backlog, not GPU pixel readback.'
+    }:null,
+-   f4AuditPaintHitIndexOnStage:()=>{
++   // Read-only per-wall audit. No shot, ownership mutation, gauge or GPU write.
++   f4AuditWallContactsOnStage:()=>{
++    if(!this.f4ProvisionalTurfEnabled||!this.f4WholeTrimeshInstalled||
++       !this.physics.hasF4WholeResearchTrimesh)
++     return {status:'HOLD',reason:'F4_STAGE_NOT_READY',walls:[]};
++    const walls=this.f4PhysicalPaintSurfaces.filter(s=>s.id.startsWith('F4ProvisionalWall:'));
++    const results=walls.map(surface=>{
++     const active:number[]=[];
++     for(let y=0;y<surface.heightCells;y++)for(let x=0;x<surface.widthCells;x++){
++      const u=(x+.5)*surface.cellSize,v=(y+.5)*surface.cellSize;
++      if(sourceRegisteredPaintCellActive(surface,u,v))active.push(surface.index(x,y));
++     }
++     const samples:{point:number[];side:number;status:string;hitPoint:number[]|null;
++      mapped:string|null;cellBacked:boolean}[]=[];
++     const indices=[...new Set([.15,.5,.85].map(f=>active[Math.floor((active.length-1)*f)]))];
++     for(const index of indices){
++      if(index===undefined)continue;
++      const x=index%surface.widthCells,y=Math.floor(index/surface.widthCells);
++      const point=surface.localToWorld((x+.5)*surface.cellSize,(y+.5)*surface.cellSize);
++      const cellBacked=this.ink.isF4WallCellBacked(surface,x,y);
++      for(const side of [-1,1]){
++       const from=point.clone().add(surface.normal.clone().mulScalar(.5*side));
++       const to=point.clone().sub(surface.normal.clone().mulScalar(.10*side));
++       const hit=this.physics.castStageSegment(from,to,'ink-projectile');
++       const mapped=this.physics.f4PaintAtStageHit(hit,this.f4PhysicalPaintSurfaces);
++       const status=!hit?'NO_HIT':hit.point.distance(point)>.06?'OTHER_CONTACT':
++        !mapped?'UNMAPPED':mapped.surface!==surface?'OTHER_SURFACE':
++        !cellBacked?'RASTER_BACKING_DENIED':'MAPPED_AND_BACKED';
++       samples.push({point:[point.x,point.y,point.z],side,status,
++        hitPoint:hit?[hit.point.x,hit.point.y,hit.point.z]:null,
++        mapped:mapped?.surface.id??null,cellBacked});
++      }
++     }
++     return {surfaceId:surface.id,activeCells:active.length,samples};
++    });
++    return {status:'OBSERVED',walls:results,note:'Read-only actual Rapier contact and raster backing; not live paint or GPU pixels.'};
++   },
++   f4AuditPaintHitIndexOnStage:()=>{
+     if(!this.f4ProvisionalTurfEnabled||!this.f4WholeTrimeshInstalled||
+        !this.physics.hasF4WholeResearchTrimesh||this.f4PhysicalPaintSurfaces.length===0)
