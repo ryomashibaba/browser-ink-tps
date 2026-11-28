@@ -70,7 +70,7 @@ import {originalNativeLandingFootReprojection,
  originalNativeRampFootReprojection,
  originalNativeRightLowFootReprojection}
  from '../stage/undertow/UndertowOriginalNativeLandingFootReprojection';
-import {combatSpacing,rankCombatCandidate} from './F4LocalCombat.mjs';
+import {combatSpacing,rankCombatCandidate,f4CombatGoalFitsSpacing} from './F4LocalCombat.mjs';
 
 import {chooseLocalCombatGoal,type F4InkRelation} from './F4LocalCombat.mjs';
 
@@ -1707,6 +1707,10 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
    (previous?.recovering===true&&(bot.hp??100)<GAME_CONFIG.combat.playerMaxHp*.65))||
    (bot.ink??Infinity)<GAME_CONFIG.inkEconomy.capacity*.18||bot.f4RecoveringInk===true;
   const result=(point:Vec3|null)=>({point,opponent:seen.id,recovering});
+  const spacingPlan=combatSpacing(weaponProfile(bot.weaponId,true).weaponClass,range,distance,visible,recovering);
+  if(!spacingPlan)return null;
+  const fitsSpacing=(point:Vec3)=>!this.f4WholeSupport||f4CombatGoalFitsSpacing(spacingPlan,distance,
+   Math.hypot(point.x-target.x,point.y+GAME_CONFIG.cpu.muzzleHeightMeters-target.y,point.z-target.z));
   // Use the same physically supported swimmable owner cell as CPU resources.
   const inkRelation=(point:Vec3)=>{
    const floor=this.sourceNativeCharacterFootHit(point);
@@ -1726,11 +1730,9 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
   if(previous?.opponent===seen.id&&previous.recovering===recovering&&!previous.patrolVeto&&
      !this.f4PatrolNavigation.avoids(bot.id,this.b137NativeTick,foot,previous.point)&&
      foot.distance(previous.point)>.35&&this.b137NativeTick-previous.issued<42&&
-     this.b137NativeTick-previous.advanced<30)return result(previous.point);
+     this.b137NativeTick-previous.advanced<30&&fitsSpacing(previous.point))return result(previous.point);
 
   const forwardX=dx/horizontal,forwardZ=dz/horizontal;
-  const spacingPlan=combatSpacing(weaponProfile(bot.weaponId,true).weaponClass,range,distance,visible,recovering);
-  if(!spacingPlan)return null;
   const advance=spacingPlan.advance;
   const recentlyHit=(bot.b213ActualHitTick??-1)>=0&&
    Math.abs(this.b137NativeTick-(bot.b213ActualHitTick??-1))<=72;
@@ -1751,6 +1753,7 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
    // Healthy CPUs keep or regain a real firing lane. Wounded CPUs favor
    // existing cover and owned ink, even if that puts their own gun offline.
    const spacing=Math.hypot(muzzle.x-target.x,muzzle.y-target.y,muzzle.z-target.z);
+   if(!fitsSpacing(floor.point))continue;
    const score=rankCombatCandidate({distance:spacing,band:spacingPlan.band,
     covered,ownInk:ownsInk(floor.point),recovering,lateral,recentlyHit})-
     (inkRelation(floor.point)==='ENEMY'?(recovering?3:1.6):0);
@@ -1773,7 +1776,7 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
    if(!recovering&&covered&&visible&&distance<=range)continue;
    if(this.f4PatrolNavigation.avoids(bot.id,this.b137NativeTick,foot,point))continue;
    const walk=this.f4WholeWalkTarget(foot,point);
-   if(walk&&!this.f4PatrolNavigation.avoids(bot.id,this.b137NativeTick,foot,walk))return result(walk);
+   if(walk&&fitsSpacing(walk)&&!this.f4PatrolNavigation.avoids(bot.id,this.b137NativeTick,foot,walk))return result(walk);
   }
   return visible&&distance<=range?result(null):null;
  }

@@ -5,7 +5,7 @@ import RAPIER, {
 } from '@dimforge/rapier3d-compat';
 import { Color, Entity, StandardMaterial, Vec3, type AppBase } from 'playcanvas';
 import type { ThirdPersonCamera } from '../camera/ThirdPersonCamera';
-import {f4KeepRollIntent,f4AirborneSquidSpeed} from './F4PlayerIntent.mjs';
+import {f4KeepRollIntent,f4AirborneSquidSpeed,f4WallCrestHorizontalProbe} from './F4PlayerIntent.mjs';
 import {f4ZipReticleWitnessMatches} from './F4ZipReticleAim.mjs';
 import {decorateB248Actor,B248_SOURCE_GROUNDED_SQUID_VISUAL_Y_OFFSET_METERS,
  type B248Visual} from '../app/B248SourceActorVisuals';
@@ -1058,7 +1058,7 @@ export class PlayerController {
             // and grounded/dry/enemy speed tuning remain unchanged.
             this.applyHorizontalTarget(
               f4AirborneSquidSpeed(tuning.humanSpeedMetersPerSecond,
-                tuning.squidOwnInkSpeedMetersPerSecond,this.velocity.x,this.velocity.z),
+                tuning.squidOwnInkSpeedMetersPerSecond,this.velocity.x,this.velocity.z,this.mistSpeedScale),
               tuning.groundAccelerationMetersPerSecond2*.5,dt
             );
           } else if (groundInkRelation === 'ENEMY') {
@@ -1471,11 +1471,14 @@ export class PlayerController {
     if(!surface||!(surface.baseFlags&SurfaceFlags.Wall))return false;
     const center=new Vec3(body.x,body.y+PLAYER_CHARACTER_PHYSICS.squidCenterOffsetYMeters,body.z);
     const signed=surface.projectWorldPoint(center).signedPlaneDistance;
-    if(Math.abs(signed)>PlayerController.squidRadius+.20)return false;
-    const inward=surface.normal.clone().mulScalar(signed>=0?-1:1);
+    const probe=this.f4ProvisionalControls?
+      f4WallCrestHorizontalProbe(surface.normal,signed,PlayerController.squidRadius,.14):null;
+    if(this.f4ProvisionalControls&&!probe)return false;
+    if(!probe&&Math.abs(signed)>PlayerController.squidRadius+.20)return false;
+    const inward=probe?new Vec3(probe.x,0,probe.z):surface.normal.clone().mulScalar(signed>=0?-1:1);
     const toward=this.desired.dot(inward);
     if(toward<GAME_CONFIG.player.wallAttachInputThreshold)return false;
-    const across=center.clone().add(inward.mulScalar(Math.abs(signed)+PlayerController.squidRadius+.14));
+    const across=center.clone().add(inward.mulScalar(probe?.distance??(Math.abs(signed)+PlayerController.squidRadius+.14)));
     const footY=body.y-PlayerController.humanFootOffset;
     const support=this.physics.castCharacterFootSupport(new Vec3(across.x,footY+.42,across.z),0,'SQUID');
     if(!support)return false;

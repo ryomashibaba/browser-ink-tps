@@ -57,7 +57,7 @@ export function prepareF4ProvisionalWalls(app:AppBase,physics:RapierStagePhysics
   if(normalAxis/mag>=.9999&&Math.abs(a-plane)<=.002&&Math.abs(b-plane)<=.002&&Math.abs(c-plane)<=.002)
    axisAlignedVerticalTriangles++;
  }
- const rows=extractF4ConcreteWallTiles(vertices,64);
+ const rows=extractF4ConcreteWallTiles(vertices,64,true);
  const surfaces:PaintSurface[]=[];
  const positions:number[][]=[];
  type Prepared=F4ConcreteWallTile&{surface?:PaintSurface};
@@ -113,11 +113,14 @@ export function prepareF4ProvisionalWalls(app:AppBase,physics:RapierStagePhysics
    }else backed++;
   }
   maxBackedCells=Math.max(maxBackedCells,backed);
-  if(backed<64)return null;
+  if(backed<(row.legacyCandidate?64:1))return null;
   physicallyBackedCandidates++;
   return {...row,mask,surface};
  };
- const selected=selectF4ConnectedWallTiles(candidates,()=>true,prepare,24);
+ // Keep tall-wall selection unchanged and fill only unused capacity.
+ const selected=selectF4ConnectedWallTiles(candidates.filter(row=>row.legacyCandidate),()=>true,prepare,24);
+ if(selected.length<24&&preparedCount<32)
+  selected.push(...selectF4ConnectedWallTiles(candidates.filter(row=>!row.legacyCandidate),()=>true,prepare,24-selected.length));
  for(const row of selected){if(row.surface){surfaces.push(row.surface);positions.push(row.positions);}}
  report?.({sourceTriangles:vertices.length/9,verticalTriangles,axisAlignedVerticalTriangles,
   rapierBackedTriangles,nearbySupportedBases,

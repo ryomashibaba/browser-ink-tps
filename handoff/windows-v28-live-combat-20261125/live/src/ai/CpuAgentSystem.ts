@@ -49,7 +49,7 @@ import {b178FootMask,b178FootRelation,b178SampleRegisteredSourceFoot,b178BoundOr
 import { restoreRejectedCpuSpecial, type CpuSpecialResourceState } from './CpuSpecialRejection';
 import { CPU_ADVANCED_QA_WEAPONS, cpuLoadout } from './CpuLoadoutCatalog';
 import { predictF4Lead } from './F4FlightLead';
-import { chooseRailRelease, reachablePreference, chooseF4PhysicalSight, reuseF4PhysicalSight } from './F4CpuAttackPolicy.mjs';
+import { chooseRailRelease, reachablePreference, chooseF4PhysicalSight, reuseF4PhysicalSight, chooseF4LaunchPoint } from './F4CpuAttackPolicy.mjs';
 import { sameCpuFireLife, unemittedCpuMainDisposition } from './F4CpuCommitment.mjs';
 import { F4_SUB_REPEAT, f4SubRecovery } from '../subweapon/F4SubRules';
 import { recoveringInk, recoveryAction, shouldThrowCombatSub, mergedRecovery } from './F4CpuRecoveryPolicy.mjs';
@@ -541,7 +541,6 @@ export class CpuAgentSystem {
   private activeLastTick = false;
   private f4WholeNavigation = false;
   private f4PlayableTactics=false;
-  private readonly f4FloorAimMissTick=new Map<string,number>();
   public enableF4PlayableTactics():void{this.f4PlayableTactics=true;}
   private f4CombatVisualFacing=false;
   private readonly f4VisualAimTick=new Map<string,{tick:number;life:number}>();
@@ -4236,9 +4235,8 @@ export class CpuAgentSystem {
           this.chooseOriginalSourceTurfTarget(bot)??
           this.chooseB216ActualOriginalPaintBackfill(bot):
          this.chooseOriginalSourceTurfTarget(bot)) : null;
-    // A failed old goal-based search may use an existing nearby backed turf
-    // cell. After repeated real saturated impacts, permit a fresh patch even
-    // when the prior candidate remains valid; never alter movement authority.
+    // Existing valid combat and paint aims retain priority. A failed old
+    // goal-based search can now fall back to independently backed turf.
     if(this.f4WholeNavigation&&canTurfPaint&&!hasCombatInRange&&
        (!turfTarget||(this.f4PlayableTactics&&realSaturatedImpacts>=8&&!allyInk))&&
        (cooldown<=0||finishTurfBurst)&&bot.weaponChargeSeconds<=0&&
@@ -5118,7 +5116,12 @@ export class CpuAgentSystem {
     return null;
   }
 
-  /** Bounded estimate over current backed ownership; this never paints. */
+  // Quiet, paid main-weapon turf opportunity even if Crowd currently has
+  // no admitted goal. World owner cells and current physical shot line
+  // decide admission; never set a movement target or create a free stamp.
+  /** Bounded tactical estimate from current backed ownership, not a paint
+   * operation. Enemy turf carries twice the swing in a turf contest.
+   * No cross-surface guess: every counted neighbor is an active backed cell. */
   private f4TurfValue(sample:GameplayInkSample,team:Team.A|Team.B,radius:number):number{
     const surface=sample.surface;
     const stride=Math.max(1,Math.min(8,Math.round(radius*.65/surface.cellSize)));
@@ -5138,6 +5141,7 @@ export class CpuAgentSystem {
     }
     return seen?value/5:0;
   }
+
   private chooseF4NearbyTurfTarget(bot:CpuBot,profile:ReturnType<typeof weaponProfile>):Vec3|null{
     if(!this.f4WholeNavigation||!this.f4ResearchCombatStageRay||bot.f4RecoveringInk||
        bot.lifeState!=='ACTIVE'||bot.hp<=0||bot.mobilityState!=='GROUND'||!bot.agent||
@@ -5150,29 +5154,35 @@ export class CpuAgentSystem {
     const reach=Math.min(5.5,range*.75,profile.weaponClass==='BRUSH'?2.2:Infinity);
     if(!Number.isFinite(reach)||reach<.8)return null;
     const phase=(Math.floor(tick/30)+bot.id.charCodeAt(bot.id.length-1))%8;
-    const points:{target:Vec3;score:number}[]=[],seen=new Set<string>();
-    for(const radius of [Math.min(1.7,reach),reach])for(let i=0;i<8;i++){
-      const angle=(i+phase/8)*Math.PI/4;
-      const probe=new Vec3(support.point.x+radius*Math.cos(angle),
-        support.point.y,support.point.z+radius*Math.sin(angle));
-      const sample=this.gameplayInk.sampleWorld(probe,.35,SurfaceFlags.Paintable,SurfaceFlags.Wall);
-      if(!sample||sample.surface.isScoreable||sample.owner===bot.team)continue;
-      const target=sample.surface.localToWorld(sample.u,sample.v);
-      if(!this.cpuTargetInRange(bot,target,profile)||Math.abs(target.y-support.point.y)>.55)continue;
-      if(this.f4PlayableTactics){
-        const s=sample.surface,key=s.id+':'+Math.floor(sample.u/s.cellSize)+':'+Math.floor(sample.v/s.cellSize);
-        if(seen.has(key))continue;
-        seen.add(key);
-        const value=this.f4TurfValue(sample,bot.team,Math.max(.35,profile.paintRadiusMeters));
-        if(value<=0)continue;
-        points.push({target,score:value*3+(sample.owner===Team.Neutral?1:2)-radius*.08});
-      }else points.push({target,score:(sample.owner===Team.Neutral?2:1)+radius*.12});
+    // Short, bounded two-ring search. The same world sample must be
+    // backed, paintable and not already owned; no hidden enemy tracking.
+    const points:{target:Vec3;score:number}[]=[];
+    const seen=new Set<string>();
+    for(const radius of [Math.min(1.7,reach),reach]){
+      for(let i=0;i<8;i++){
+        const angle=(i+phase/8)*Math.PI/4;
+        const probe=new Vec3(support.point.x+radius*Math.cos(angle),
+          support.point.y,support.point.z+radius*Math.sin(angle));
+        const sample=this.gameplayInk.sampleWorld(probe,.35,SurfaceFlags.Paintable,SurfaceFlags.Wall);
+        if(!sample||sample.surface.isScoreable||sample.owner===bot.team)continue;
+        const target=sample.surface.localToWorld(sample.u,sample.v);
+        if(!this.cpuTargetInRange(bot,target,profile)||Math.abs(target.y-support.point.y)>.55)continue;
+        if(this.f4PlayableTactics){
+          const s=sample.surface;
+          const key=s.id+':'+Math.floor(sample.u/s.cellSize)+':'+Math.floor(sample.v/s.cellSize);
+          if(seen.has(key))continue;
+          seen.add(key);
+          const value=this.f4TurfValue(sample,bot.team,Math.max(.35,profile.paintRadiusMeters));
+          if(value<=0)continue;
+          // Favor larger unowned patches and enemy turf over distant
+          // single-cell holes. Keep the existing actual weapon range/ray.
+          points.push({target,score:value*3+(sample.owner===Team.Neutral?1:2)-radius*.08});
+        }else points.push({target,score:(sample.owner===Team.Neutral?2:1)+radius*.12});
+      }
     }
     points.sort((x,y)=>y.score-x.score);
     for(const {target} of points.slice(0,6)){
-      if(this.b216OriginalSourceTurfSightClear(bot,target)){
-        this.f4FloorAimMissTick.delete(bot.id);return target;
-    }
+      if(this.b216OriginalSourceTurfSightClear(bot,target)){this.f4FloorAimMissTick.delete(bot.id);return target;}
     }
     this.f4FloorAimMissTick.set(bot.id,tick);
     return null;
@@ -5346,12 +5356,28 @@ export class CpuAgentSystem {
         (opponent.id !== 'HUMAN' && (!enemy || enemy.hp <= 0 || enemy.lifeState !== 'ACTIVE'))){
       if(aimEvidence)aimEvidence.staleTargetRejected++;return null;
     }
-    const offset = new Vec3(0,opponent.offsetY,0);
-    const actual = sample.current.clone().add(offset);
+    // Use exactly the existing native sight samples on the CURRENT body.
+    // A queued sample can be covered from the final muzzle even when
+    // another point of the same living target is genuinely exposed.
+    const squid=this.b181NativeHumanColliderMode==='SQUID';
+    const humanCenter=squid?PLAYER_CHARACTER_PHYSICS.squidCenterOffsetYMeters:0;
+    const humanHalf=squid?Math.min(.2,PLAYER_CHARACTER_PHYSICS.squidRadiusMeters*.6):.25;
+    const offsets=opponent.id==='HUMAN'?
+      [humanCenter,humanCenter+humanHalf,humanCenter-humanHalf]:
+      [.68,GAME_CONFIG.cpu.hitSphereOffsetsMeters[2],GAME_CONFIG.cpu.hitSphereOffsetsMeters[0]];
+    // The original offset was calculated by subtraction in world space.
+    // Match it to a known current sample rather than trusting stale offsets.
+    const preferred=offsets.find(y=>Math.abs(y-opponent.offsetY)<=1e-5);
+    const selection=chooseF4LaunchPoint(origin,sample.current,
+      preferred===undefined?offsets:[preferred,...offsets],range,
+      (_from,to)=>ray(origin,new Vec3(to.x,to.y,to.z)));
+    if(!selection.point||selection.offsetY===null){
+      if(aimEvidence){if(selection.reason==='COVERED')aimEvidence.covered++;else aimEvidence.outOfRange++;}
+      return null;
+    }
+    const actual=new Vec3(selection.point.x,selection.point.y,selection.point.z);
+    const offset=new Vec3(0,selection.offsetY,0);
     const clear = (from: Vec3, to: Vec3) => !ray(from,to);
-    if(!Number.isFinite(range)||range<=0||![actual.x,actual.y,actual.z,origin.x,origin.y,origin.z].every(Number.isFinite)||
-       Math.hypot(actual.x-origin.x,actual.y-origin.y,actual.z-origin.z)>range){if(aimEvidence)aimEvidence.outOfRange++;return null;}
-    if(!clear(origin,actual)){if(aimEvidence)aimEvidence.covered++;return null;}
     const predicted = sample.previous && predictF4Lead(origin,actual,sample.previous.clone().add(offset),
       1,range,solveFlightTicks,clear);
     if (predicted){this.f4LeadAccepted++;if(aimEvidence)aimEvidence.predictedTarget++;}

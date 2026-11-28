@@ -42,6 +42,17 @@ describe('F4 concrete wall tiles',()=>{
   }
  });
 
+ it('admits exact low side faces on opt-in without displacing tall walls',()=>{
+  const low=new Float32Array([0,0,2,2,0,2,2,.5,2,0,0,2,2,.5,2,0,.5,2]);
+  expect(extractF4ConcreteWallTiles(low,64)).toEqual([]);
+  const rows=extractF4ConcreteWallTiles(low,64,true);
+  expect(rows.length).toBe(1);
+  expect(rows[0].legacyCandidate).toBe(false);
+  expect(rows[0].cells).toBe(64);
+  expect(extractF4ConcreteWallTiles(new Float32Array([...wallVertices(2),...low]),1,true)[0].legacyCandidate).toBe(true);
+  const thin=new Float32Array([0,0,2,2,0,2,2,.06,2,0,0,2,2,.06,2,0,.06,2]);
+  expect(extractF4ConcreteWallTiles(thin,64,true)).toEqual([]);
+ });
  it('rejects degenerate and horizontal triangles',()=>{
   expect(extractF4ConcreteWallTiles(new Float32Array([
    0,0,0,1,0,0,2,0,0,

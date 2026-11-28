@@ -1,6 +1,6 @@
 // Candidate wall tiles are clipped from verified concrete source triangles.
 // Their local basis follows the exact vertical plane; no rectangle is invented.
-export function extractF4ConcreteWallTiles(vertices,limit=12) {
+export function extractF4ConcreteWallTiles(vertices,limit=12,includeLow=false) {
   const tile=6,cell=.125,n=48,bins=new Map(),planes=new Map();
   if(vertices.length%9||!Number.isInteger(limit)||limit<1||limit>64)throw Error('invalid wall input');
   const inside=(x,y,a,b,c)=>{
@@ -91,9 +91,10 @@ export function extractF4ConcreteWallTiles(vertices,limit=12) {
       if(row.mask[k]){cells++;column++;lowest=Math.min(lowest,row.minV+y*cell);}else column=0;
       maxColumn=Math.max(maxColumn,column);
     }}
-    if(cells<64||maxColumn<8)continue;
-    rows.push({...row,cells,lowest});
+    const legacyCandidate=cells>=64&&maxColumn>=8;
+    if(!legacyCandidate&&(!includeLow||cells===0))continue;
+    rows.push(includeLow?{...row,cells,lowest,legacyCandidate}:{...row,cells,lowest});
   }
-  rows.sort((a,b)=>b.cells-a.cells||a.lowest-b.lowest||a.planeKey.localeCompare(b.planeKey)||a.minU-b.minU||a.minV-b.minV);
+  rows.sort((a,b)=>(includeLow?Number(b.legacyCandidate)-Number(a.legacyCandidate):0)||b.cells-a.cells||a.lowest-b.lowest||a.planeKey.localeCompare(b.planeKey)||a.minU-b.minU||a.minV-b.minV);
   return rows.slice(0,limit);
 }
