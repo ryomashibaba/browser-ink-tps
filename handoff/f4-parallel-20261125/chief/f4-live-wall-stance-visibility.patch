@@ -1,0 +1,85 @@
+diff --git a/src/app/UndertowF3PlayablePreviewApp.ts b/src/app/UndertowF3PlayablePreviewApp.ts
+--- a/src/app/UndertowF3PlayablePreviewApp.ts
++++ b/src/app/UndertowF3PlayablePreviewApp.ts
+@@ -3426,33 +3426,54 @@
+     if(!bodySupport||Math.abs(bodySupport.point.y-foot.y)>.25)
+      return {status:'HOLD',reason:'CURRENT_RAPIER_SUPPORT_MISSING'};
+     const nav=this.f4WholeStudyNav??this.nav;
+-    const heights=[12,8,4,2,0];
+-    const attempts=[];
+-    for(const distance of [1.5,2,2.5,3,4]){
+-     const x=point.x+surface.normal.x*side*distance;
+-     const z=point.z+surface.normal.z*side*distance;
+-     let support=null,firstHit:null|{point:number[];normal:number[];solidId:string|null}=null;
+-     for(const rise of heights){
+-      const from=new Vec3(x,Math.max(body.y,point.y)+rise,z);
+-      const to=new Vec3(x,Math.min(body.y,point.y)-24,z);
+-      const hit=this.physics.castStageSegment(from,to,'ink-projectile');
+-      if(hit&&!firstHit)firstHit={point:hit.point.toArray(),
+-       normal:hit.normal?.toArray()??[0,0,0],solidId:hit.solidId??null};
+-      if(hit?.normal&&f4WalkableSupportNormal(
+-         hit.normal.y,PLAYER_CHARACTER_PHYSICS.maxSlopeClimbAngleRadians)){
+-       support=hit;break;
+-      }
+-     }
+-     const attempt:{clearance:number;firstHit:typeof firstHit;floorPoint?:number[];
+-      navProjection?:number|null;navPath?:Readonly<Record<string,unknown>>;
+-      capsuleRoute?:Readonly<Record<string,unknown>>;
+-      step?:{point:number[]|null;projection:number|null;support:string|null;gap:number|null};
+-      reason?:string}=
+-      {clearance:distance,firstHit};
+-     if(!support){attempt.reason='NO_WALKABLE_FIRST_SEGMENT_HIT';attempts.push(attempt);continue;}
+-     const goalFoot=support.point.clone();
+-     attempt.floorPoint=goalFoot.toArray();
+-     const goalBody=goalFoot.clone().add(new Vec3(0,off,0));
++    // Explore actual support layers near the target height, not just the
++    // uppermost floor. Filter blocked stances before expensive path audits.
++    const heights=[point.y+.5,point.y+2,point.y+4,point.y+8,
++     point.y-.5,point.y-2,point.y-4,point.y-8,Math.max(body.y,point.y)+12];
++    const distances=[1.5,2,2.5,3,4,5,6,8];
++    const candidates=distances.flatMap(distance=>
++     heights.map(startY=>({distance,startY})));
++    const seenSupports=new Set<string>();
++    const attempts=[];
++    for(const {distance,startY} of candidates){
++     const x=point.x+surface.normal.x*side*distance;
++     const z=point.z+surface.normal.z*side*distance;
++     const from=new Vec3(x,startY,z);
++     const to=new Vec3(x,Math.min(body.y,point.y)-24,z);
++     const support=this.physics.castStageSegment(from,to,'ink-projectile');
++     const firstHit=support?{point:support.point.toArray(),
++      normal:support.normal?.toArray()??[0,0,0],solidId:support.solidId??null}:null;
++     const attempt:{clearance:number;firstHit:typeof firstHit;floorPoint?:number[];
++      navProjection?:number|null;navPath?:Readonly<Record<string,unknown>>;
++      capsuleRoute?:Readonly<Record<string,unknown>>;
++      stanceRay?:{mappedSurfaceId:string|null;hitPoint:number[]|null};
++      step?:{point:number[]|null;projection:number|null;support:string|null;gap:number|null};
++      reason?:string}={clearance:distance,firstHit};
++     if(!support?.normal||!f4WalkableSupportNormal(
++        support.normal.y,PLAYER_CHARACTER_PHYSICS.maxSlopeClimbAngleRadians)){
++      attempt.reason='NO_WALKABLE_FIRST_SEGMENT_HIT';attempts.push(attempt);continue;
++     }
++     const key=distance+':'+Math.round(support.point.y*1000);
++     if(seenSupports.has(key))continue;
++     seenSupports.add(key);
++     const goalFoot=support.point.clone();
++     attempt.floorPoint=goalFoot.toArray();
++     const goalBody=goalFoot.clone().add(new Vec3(0,off,0));
++     // Approximate human chest-to-cell sightline (not the real muzzle,
++     // weapon range, camera aim or actual shot). Live preview remains required.
++     const sightStart=goalBody.clone().add(new Vec3(0,.42,0));
++     const sightDelta=point.clone().sub(sightStart);
++     if(sightDelta.lengthSq()<=1e-10){
++      attempt.reason='STANCE_RAY_DEGENERATE';attempts.push(attempt);continue;
++     }
++     const sightEnd=point.clone().add(sightDelta.normalize().mulScalar(.005));
++     const sightHit=this.physics.castStageSegment(sightStart,sightEnd,'ink-projectile');
++     const sightMapped=this.physics.f4PaintAtStageHit(sightHit,this.f4PhysicalPaintSurfaces);
++     attempt.stanceRay={mappedSurfaceId:sightMapped?.surface.id??null,
++      hitPoint:sightHit?.point.toArray()??null};
++     if(!sightHit||sightHit.point.distance(point)>.10||sightMapped?.surface!==surface){
++      attempt.reason='STANCE_WALL_SIGHTLINE_BLOCKED_OR_UNMAPPED';attempts.push(attempt);continue;
++     }
+      const goalSupport=this.physics.castCharacterFootSupport(goalBody,off,'HUMAN');
+      if(!goalSupport||Math.abs(goalSupport.point.y-goalFoot.y)>.25){
+       attempt.reason='RAPIER_FOOT_SUPPORT_MISMATCH';attempts.push(attempt);continue;
