@@ -22,8 +22,9 @@ const output=resolve(process.env.T21_F4_TRIAL_OUTPUT||join(process.cwd(),'work',
 mkdirSync(output,{recursive:true});
 const evidence={schema:'F4_ISOLATED_REAL_CDP_V1',entry,duration,officialCertification:false,
  status:'HOLD',phase:'BOOT',samples:[],errors:[],actions:[],
- pointerLockObserved:false,fullRoundVerified:false,replayVerified:false};
-let browser,socket,seq=0,closing=false;
+ pointerLockObserved:false,fullRoundVerified:false,replayVerified:false,replayStarted:false,
+ frameSamples:[],wallObservations:[]};
+let browser,socket,seq=0;
 const pending=new Map();
 const save=()=>writeFileSync(join(output,'trial.json'),JSON.stringify(evidence,null,2)+'\n');
 const fail=reason=>{throw Error(reason);};
@@ -68,7 +69,27 @@ async function screenshot(name){
 }
 async function sample(){
  const s=verify(await snap());
- evidence.samples.push({at:new Date().toISOString(),...s});save();return s;
+ evidence.samples.push({at:new Date().toISOString(),...s});save();
+ // Keep a bounded rolling witness before the in-game 64-event ring expires.
+ const d=await read('window.__t21F3.f4FloorDiagnosis()');
+ if(d){
+  evidence.diagnosis=d;
+  for(const row of d.wallRaster??[]){
+   const key=JSON.stringify(row);
+   if(!evidence.wallObservations.some(r=>JSON.stringify(r)===key)){
+    if(evidence.wallObservations.length>=512){evidence.wallObservationTruncated=true;break;}
+    evidence.wallObservations.push(row);
+   }
+  }
+ }
+ save();return s;
+}
+async function observeFrameRate(){
+ // Count presented rAF callbacks only while the actual game remains active.
+ // This is a render cadence sample, not GPU timer query or FPS percentile.
+ const r=await read('new Promise(resolve=>{let n=0,t0;function f(t){const m=window.__t21F3?.f4ActualMotionEvidence();if(!m||m.matchState!=="PLAYING"||!m.human.pointerLocked||document.hidden){resolve(null);return}if(t0===undefined)t0=t;n++;if(t-t0>=1500)resolve({frames:n-1,elapsedMs:t-t0,fps:(n-1)*1000/(t-t0),nativeTick:m.nativeTick});else requestAnimationFrame(f)}requestAnimationFrame(f)})');
+ if(r&&Number.isFinite(r.fps)&&r.elapsedMs>=1500)evidence.frameSamples.push(r);
+ save();
 }
 async function main(){
  if(!chrome||!existsSync(chrome)||typeof WebSocket!=='function')fail('CHROME_OR_NODE22_REQUIRED');
@@ -128,22 +149,31 @@ async function main(){
   if(s.matchState==='TIME_UP')break;
   if(!s.locked||s.paused||s.matchState!=='PLAYING')fail('LIVE_INPUT_OR_MATCH_LOST');
   if(!full&&active.remaining-s.remaining>=duration)break;
+  const elapsed=active.remaining-s.remaining;
+  const threshold=full?[10,60,120][evidence.frameSamples.length]:[10][evidence.frameSamples.length];
+  if(threshold!==undefined&&elapsed>=threshold&&s.remaining>3){
+   try{await observeFrameRate();}catch(e){evidence.errors.push('FPS_SAMPLE_'+String(e.message??e));save();}
+   s=await sample();
+  }
   await sleep(2000);s=await sample();
  }
  evidence.phase='OBSERVATIONS';save();
- // requestAnimationFrame observation only; no simulation or speed change.
- if(s.matchState==='PLAYING'){
-  evidence.frameSample=await read('new Promise(resolve=>{let n=0,t0;function f(t){if(t0===undefined)t0=t;n++;if(t-t0>=1500)resolve({frames:n-1,elapsedMs:t-t0,fps:(n-1)*1000/(t-t0)});else requestAnimationFrame(f)}requestAnimationFrame(f)})');
+ // A short trial may reach its target before the first scheduled sample.
+ if(s.matchState==='PLAYING'&&evidence.frameSamples.length===0&&s.remaining>3){
+  try{await observeFrameRate();}catch(e){evidence.errors.push('FPS_SAMPLE_'+String(e.message??e));save();}
  }
- evidence.diagnosis=await read('window.__t21F3.f4FloorDiagnosis()');
  evidence.after=await sample();
  await screenshot('after');
  if(full){
-  if(evidence.after.matchState!=='TIME_UP'||evidence.after.remaining!==0||evidence.after.score.status!=='FINAL')fail('FULL_ROUND_NOT_VERIFIED');
+  if(evidence.after.matchState!=='TIME_UP'||evidence.after.remaining!==0||evidence.after.tick<10800||evidence.after.score.status!=='FINAL')fail('FULL_ROUND_NOT_VERIFIED');
   evidence.fullRoundVerified=true;
   await key('KeyR',true);await key('KeyR',false);
   const replay=await wait(async()=>{try{const r=await snap();return r?.matchState==='STAGING'&&r.tick===0&&r.score?.status==='LIVE'?r:null;}catch{return null;}},90000,'REPLAY_NOT_READY');
-  verify(replay);evidence.replayVerified=true;evidence.replay=replay;
+  verify(replay);evidence.replayVerified=true;evidence.replay=replay;save();
+  await click('#t21-f3-b202-resume');
+  const replayActive=await wait(async()=>{const n=verify(await snap());return n.locked&&n.matchState==='PLAYING'&&n.tick>0?n:null;},15000,'REPLAY_REAL_START_NOT_VERIFIED');
+  evidence.replayStarted=true;evidence.replayActive=replayActive;save();
+  await key('KeyP',true);await key('KeyP',false);
  }else{
   if(active.remaining-evidence.after.remaining<duration)fail('SHORT_ROUND_DURATION_NOT_REACHED');
   await key('KeyP',true);await key('KeyP',false);
@@ -151,7 +181,8 @@ async function main(){
  // Explicitly do not equate input or score area with confirmed wall paint.
  evidence.humanShotObserved=Number(evidence.after.shots)>Number(active.shots);
  evidence.cpuShotObserved=Number(evidence.after.cpuShots)>Number(active.cpuShots);
- evidence.wallChangedCells=(evidence.diagnosis?.wallRaster??[]).reduce((sum,r)=>sum+(Number(r.changed)||0),0);
+ evidence.wallObservedChangedCells=evidence.wallObservations.reduce((sum,r)=>sum+(Number(r.changed)||0),0);
+ evidence.wallObservationNote='Deduplicated bounded human wall-raster rows; lower-bound witness, not complete ownership or GPU pixels.';
  evidence.wallGpuPixelsVerified=false;
  evidence.elapsedWallMs=Date.now()-start;
  evidence.status=evidence.humanShotObserved&&evidence.cpuShotObserved?'TRIAL_OBSERVED':'HOLD';
@@ -160,7 +191,6 @@ async function main(){
 save();
 try{await main();}catch(e){evidence.errors.push(String(e.message??e));evidence.status='HOLD';save();process.exitCode=1;}
 finally{
- closing=true;
  if(socket?.readyState===WebSocket.OPEN)await send('Browser.close').catch(()=>{});
  socket?.close();
  if(browser&&browser.exitCode===null)browser.kill();
