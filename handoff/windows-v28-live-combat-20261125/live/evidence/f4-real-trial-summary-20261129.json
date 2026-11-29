@@ -1,0 +1,76 @@
+{
+  "schema": "browser-ink-tps/f4-real-trial-summary/v1",
+  "date": "2026-11-29",
+  "build": "T21 V28",
+  "run": {
+    "method": "isolated Chrome CDP with real Pointer Lock and real input",
+    "phase": "COMPLETE",
+    "status": "TRIAL_OBSERVED",
+    "durationSeconds": 180,
+    "elapsedWallMs": 197833,
+    "endTick": 10837,
+    "timeUp": true,
+    "replayVerified": true,
+    "replayStarted": true,
+    "cpuCount": 7,
+    "officialAuthority": [
+      25,
+      17,
+      26,
+      0
+    ],
+    "officialResult": {
+      "status": "HOLD",
+      "winner": "NONE",
+      "reason": "score-authority-incomplete"
+    },
+    "provisionalWinner": "not certified",
+    "errors": []
+  },
+  "combat": {
+    "cpuShots": 1339,
+    "cpuCombatHits": 69,
+    "cpuSplats": 17,
+    "cpuRespawns": 17,
+    "cpuPaintCounter": 100797,
+    "humanShots": 16
+  },
+  "wallPaint": {
+    "registeredTargetAttempt": "withheld",
+    "reason": "actual camera ray was not on the registered wall plane",
+    "wallObservations": 0,
+    "changedCells": 0,
+    "gpuPixelsVerified": false,
+    "result": "HOLD"
+  },
+  "continuousFrameQuality": {
+    "scope": "visible, focused, pointer-locked rAF intervals; not GPU timing",
+    "intervals": 32076,
+    "elapsedMs": 181620.6,
+    "averageFps": 176.61,
+    "p50Ms": 4.2,
+    "p95Ms": 8.5,
+    "p99Ms": 16.5,
+    "maxIntervalMs": 683.4,
+    "over16_7ms": 212,
+    "over33_3ms": 23,
+    "over50ms": 16,
+    "excludedCallbacks": 61,
+    "interruptions": 1,
+    "overflow": 0,
+    "truncated": false
+  },
+  "audioWebAudio": {
+    "audioContext": "running",
+    "sampleRateHz": 48000,
+    "channels": 2,
+    "sourceStarts": 1103,
+    "destinationConnections": 1,
+    "muted": false,
+    "audibleOutputVerified": false
+  },
+  "disclosure": {
+    "rawTrialJsonShared": false,
+    "reason": "raw trial includes private terrain and runtime details; this summary omits coordinates, asset data, screenshots, and local paths"
+  }
+}
