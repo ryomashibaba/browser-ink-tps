@@ -151,7 +151,10 @@ export class SourcePracticeAudio {
    'border-radius:8px;color:#eaffff;background:#041d2bef;font:700 11px system-ui';
   document.body.appendChild(n);this.notice=n;
   canvas.dataset.t21SourceAudio='WAITING_USER_GESTURE';
-  canvas.addEventListener('pointerdown',()=>{
+  // Initialize WebAudio on the first genuine gesture, including staging UI.
+  // Deferring this until the first in-match canvas press can block that combat frame
+  // while the browser creates its audio device/context.
+  window.addEventListener('pointerdown',()=>{
    if(!this.muted)this.unlock();
   });
   window.addEventListener('keydown',event=>{

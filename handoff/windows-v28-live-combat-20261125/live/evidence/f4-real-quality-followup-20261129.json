@@ -1,0 +1,106 @@
+{
+  "schema": "browser-ink-tps/f4-real-device-quality-followup/v1",
+  "date": "2026-11-29",
+  "build": "T21 V28",
+  "sourceBoundary": {
+    "solids": 25,
+    "paintSurfaces": 17,
+    "navLinks": 26,
+    "scoreable": 0,
+    "officialWinner": "NONE"
+  },
+  "changes": {
+    "hiddenResearchHudPatch": {
+      "status": "already-applied-once",
+      "reapplied": false
+    },
+    "audio": {
+      "change": "Initialize WebAudio on the first genuine window pointer gesture, including staging, to move context creation before combat interaction.",
+      "limitation": "A 521.4 ms AudioContext-related Long Animation Frame was still observed during opening-combat instrumentation; audible speaker output was not verified."
+    },
+    "routeAudit": {
+      "change": "Read-only route diagnostics record capsule clearance and sampled Rapier foot support along existing Recast routes; physical KCC remains movement authority.",
+      "wallRouteStartSnapLimitMeters": 0.5
+    }
+  },
+  "verification": {
+    "build": "PASS: npm run build",
+    "regressions": "PASS: 8 suites / 71 tests",
+    "diffCheck": "PASS"
+  },
+  "realMatch": {
+    "method": "Isolated headful Chrome with CDP, genuine Pointer Lock, and CDP keyboard/mouse inputs",
+    "durationSeconds": 180,
+    "elapsedWallMs": 189105,
+    "fullRoundReachedTimeUp": true,
+    "endTick": 10837,
+    "replayVerified": true,
+    "replayStarted": true,
+    "visibleFocusedPointerLockedRaf": {
+      "intervals": 22252,
+      "elapsedMs": 179857.9,
+      "p50Ms": 8.3,
+      "p95Ms": 12.5,
+      "p99Ms": 12.6,
+      "maxMs": 91.7,
+      "over50ms": 1,
+      "over100ms": 0
+    },
+    "longAnimationFrameSummary": {
+      "startupPlayCanvasMs": 1162.5,
+      "sourceLoadingAndPlayCanvasMs": 4408.5,
+      "audioContextInitMs": 521.4,
+      "activeGameRafMaxMs": 91.7
+    },
+    "formalBoundary": {
+      "solids": 25,
+      "paintSurfaces": 17,
+      "navLinks": 26,
+      "scoreable": 0,
+      "winner": "NONE"
+    },
+    "provisionalHudWinner": "B (not formal/certified)",
+    "humanMovement": {
+      "planarTravelM": 49.37,
+      "squidMovementM": 26.25,
+      "humanChangedAreaM2": 4.61
+    },
+    "cpuCombat": {
+      "cpuShots": 921,
+      "terrainContacts": 893,
+      "actorContacts": 21,
+      "humanContact": 0,
+      "humanHpLoss": 0
+    },
+    "audioWebAudio": {
+      "state": "running",
+      "sampleRateHz": 48000,
+      "channels": 2,
+      "muted": false,
+      "audibleOutputVerified": false
+    }
+  },
+  "wallTrial": {
+    "selection": "Large registered wall selected using existing wall audit plus Recast route and Rapier support; 912 backed cells; 8 reachable among 16 audited candidates.",
+    "humanApproach": "Genuine WASD reached 3.01 m from the target over an approximately 32.46 m Recast route; supported by the existing research floor.",
+    "aim": "Genuine mouse aim residual approximately 0.26 degrees yaw / 0.08 degrees pitch.",
+    "observedBlocker": "The rail sight line intersected the upper floor about 1.22 m away before reaching the wall point. Wall-directed release was withheld by the ray gate.",
+    "wallImpact": false,
+    "paintEvent": false,
+    "ownershipChange": false,
+    "gpuPixelsVerified": false,
+    "wallClimbAndTopTransfer": false
+  },
+  "latestRetry": {
+    "status": "HOLD",
+    "phase": "READY",
+    "cause": "document.hidden=true; score remained BUILDING; no match started",
+    "pointerLockObserved": false
+  },
+  "disclosure": {
+    "rawTrialLogsShared": false,
+    "screenshotsShared": false,
+    "privateAssetsShared": false,
+    "localPathsOrCoordinatesShared": false
+  }
+}

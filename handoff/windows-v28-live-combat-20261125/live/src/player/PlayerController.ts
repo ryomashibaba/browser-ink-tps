@@ -374,6 +374,16 @@ export class PlayerController {
         firstUnsupportedFoot:firstUnsupported},originalHookAuthorized:false,liveKccExecuted:false};
   }
 
+  /** Read-only capsule clearance for a genuine supported F4 route segment. */
+  public auditF4HumanRouteSegment(from:Vec3,to:Vec3) {
+    if(!this.physics.hasF4WholeResearchTrimesh||this.mode!=='HUMAN')
+      return {clear:false,reason:'LIVE_HUMAN_RESEARCH_PHYSICS_REQUIRED',distance:null,solidId:null,colliderHandle:null};
+    const clearanceFrom=from.clone().add(new Vec3(0,.04,0));
+    const clearanceTo=to.clone().add(new Vec3(0,.04,0));
+    return this.physics.auditF4HumanCapsuleSegment(
+      clearanceFrom,clearanceTo,PlayerController.humanHalfHeight,PlayerController.humanRadius,this.humanCollider);
+  }
+
   /** Isolated experiment only. Aimed variant uses current physical wall, never original hook authority. */
   public beginF4ZipResearch(origin: Vec3, aim: Vec3,variant:'reviewed'|'aimed'|'natural'='reviewed',reticlePoint?:Vec3): void {
     if(this.f4ZipResearchActive)return;

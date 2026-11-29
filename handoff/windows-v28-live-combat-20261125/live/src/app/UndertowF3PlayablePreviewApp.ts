@@ -3395,6 +3395,153 @@ export class UndertowF3PlayablePreviewApp{
     });
     return {status:'OBSERVED',walls:results,note:'Read-only actual Rapier contact and raster backing; not live paint or GPU pixels.'};
    },
+   // Read-only Recast + Rapier route from the current grounded human to a
+   // supported stance beside one exact, registered and backed wall cell.
+   // This is a control aid only: it never moves the capsule or fires.
+   f4AuditWallApproach:(surfaceId:string,wallPoint:readonly number[],side:number)=>{
+    if(!this.f4ProvisionalTurfEnabled||!this.f4WholeTrimeshInstalled||
+       !this.physics.hasF4WholeResearchTrimesh||this.matchState!=='PLAYING'||
+       this.paused||this.stopReason||this.player.currentMode!=='HUMAN'||
+       !this.stats.playerGrounded||document.pointerLockElement!==this.canvas||
+       !Number.isInteger(side)||Math.abs(side)!==1||wallPoint.length!==3||
+       !wallPoint.every(Number.isFinite))
+     return {status:'HOLD',reason:'LIVE_GROUNDED_NATIVE_INPUT_REQUIRED'};
+    const surface=this.f4PhysicalPaintSurfaces.find(s=>s.id===surfaceId&&
+     s.id.startsWith('F4ProvisionalWall:'));
+    if(!surface)return {status:'HOLD',reason:'REGISTERED_WALL_NOT_FOUND'};
+    const point=new Vec3(wallPoint[0]!,wallPoint[1]!,wallPoint[2]!);
+    const projection=surface.projectWorldPoint(point);
+    if(!projection.inside||projection.planeDistance>.06)
+     return {status:'HOLD',reason:'POINT_OUTSIDE_REGISTERED_WALL'};
+    const cellX=Math.floor(projection.u/surface.cellSize),
+     cellY=Math.floor(projection.v/surface.cellSize);
+    if(!sourceRegisteredPaintCellActive(surface,
+       (cellX+.5)*surface.cellSize,(cellY+.5)*surface.cellSize)||
+       !this.ink.isF4WallCellBacked(surface,cellX,cellY))
+     return {status:'HOLD',reason:'WALL_CELL_NOT_ACTIVE_AND_RAPIER_BACKED'};
+    const body=this.player.getPosition(new Vec3());
+    const off=PLAYER_CHARACTER_PHYSICS.humanFootOffsetMeters;
+    const foot=new Vec3(body.x,body.y-off,body.z);
+    const bodySupport=this.physics.castCharacterFootSupport(body,off,'HUMAN');
+    if(!bodySupport||Math.abs(bodySupport.point.y-foot.y)>.25)
+     return {status:'HOLD',reason:'CURRENT_RAPIER_SUPPORT_MISSING'};
+    const nav=this.f4WholeStudyNav??this.nav;
+    const heights=[12,8,4,2,0];
+    const attempts=[];
+    for(const distance of [1.5,2,2.5,3,4]){
+     const x=point.x+surface.normal.x*side*distance;
+     const z=point.z+surface.normal.z*side*distance;
+     let support=null,firstHit:null|{point:number[];normal:number[];solidId:string|null}=null;
+     for(const rise of heights){
+      const from=new Vec3(x,Math.max(body.y,point.y)+rise,z);
+      const to=new Vec3(x,Math.min(body.y,point.y)-24,z);
+      const hit=this.physics.castStageSegment(from,to,'ink-projectile');
+      if(hit&&!firstHit)firstHit={point:hit.point.toArray(),
+       normal:hit.normal?.toArray()??[0,0,0],solidId:hit.solidId??null};
+      if(hit?.normal&&f4WalkableSupportNormal(
+         hit.normal.y,PLAYER_CHARACTER_PHYSICS.maxSlopeClimbAngleRadians)){
+       support=hit;break;
+      }
+     }
+     const attempt:{clearance:number;firstHit:typeof firstHit;floorPoint?:number[];
+      navProjection?:number|null;navPath?:Readonly<Record<string,unknown>>;
+      capsuleRoute?:Readonly<Record<string,unknown>>;
+      step?:{point:number[]|null;projection:number|null;support:string|null;gap:number|null};
+      reason?:string}=
+      {clearance:distance,firstHit};
+     if(!support){attempt.reason='NO_WALKABLE_FIRST_SEGMENT_HIT';attempts.push(attempt);continue;}
+     const goalFoot=support.point.clone();
+     attempt.floorPoint=goalFoot.toArray();
+     const goalBody=goalFoot.clone().add(new Vec3(0,off,0));
+     const goalSupport=this.physics.castCharacterFootSupport(goalBody,off,'HUMAN');
+     if(!goalSupport||Math.abs(goalSupport.point.y-goalFoot.y)>.25){
+      attempt.reason='RAPIER_FOOT_SUPPORT_MISMATCH';attempts.push(attempt);continue;
+     }
+     const projected=nav.auditNavMeshProjection(goalFoot);
+     attempt.navProjection=projected.distanceMeters;
+     const native=nav.auditPath(foot,goalFoot,.50);
+     attempt.navPath={querySuccess:native.querySuccess,reachedTarget:native.reachedTarget,
+      pointCount:native.pointCount,startSnap:native.startSnapDistanceMeters,
+      endSnap:native.endSnapDistanceMeters,endpointError:native.endpointErrorMeters};
+     if(!native.querySuccess||!native.reachedTarget||native.pointCount<2||
+        native.startSnapDistanceMeters>.50||native.endSnapDistanceMeters>.30){
+      attempt.reason='RECAST_PATH_NOT_CONNECTED';attempts.push(attempt);continue;
+     }
+     const routeFeet=[foot,...native.nativePathPoints,goalFoot];
+     const capsuleRoute=routeFeet.slice(1).map((p,index)=>{
+      const a=routeFeet[index]!;
+      return this.player.auditF4HumanRouteSegment(
+       new Vec3(a.x,a.y+off,a.z),new Vec3(p.x,p.y+off,p.z));
+     });
+     const blockedSegment=capsuleRoute.findIndex(segment=>!segment.clear);
+     let firstUnsupportedFoot:number[]|null=null,supportSamples=0;
+     for(let legIndex=1;legIndex<routeFeet.length&&!firstUnsupportedFoot;legIndex++){
+      const a=routeFeet[legIndex-1]!,b=routeFeet[legIndex]!;
+      const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
+      const count=Math.max(1,Math.ceil(Math.hypot(dx,dy,dz)/.75));
+      for(let sampleIndex=1;sampleIndex<=count;sampleIndex++){
+       const t=sampleIndex/count;
+       const footY=a.y+dy*t,bodyAt=new Vec3(a.x+dx*t,footY+off,a.z+dz*t);
+       const supportAt=this.physics.castCharacterFootSupport(bodyAt,off,'HUMAN');
+       supportSamples++;
+       if(!supportAt?.normal||!f4WalkableSupportNormal(
+          supportAt.normal.y,PLAYER_CHARACTER_PHYSICS.maxSlopeClimbAngleRadians)||
+          Math.abs(bodyAt.y-off-supportAt.point.y)>.25){
+        firstUnsupportedFoot=[bodyAt.x,footY,bodyAt.z];break;
+       }
+      }
+     }
+     attempt.capsuleRoute={segments:capsuleRoute.length,clear:blockedSegment<0,
+      blockedSegment:blockedSegment<0?null:blockedSegment,
+      obstruction:blockedSegment<0?null:capsuleRoute[blockedSegment],
+      supportSamples,continuousSupport:!firstUnsupportedFoot,firstUnsupportedFoot};
+     let length=0;
+     for(let legIndex=1;legIndex<routeFeet.length;legIndex++){
+      const a=routeFeet[legIndex-1]!,b=routeFeet[legIndex]!;
+      length+=Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z);
+     }
+     const start=native.nativePathPoints[0]!;
+     const next=native.nativePathPoints.slice(1).find(p=>
+      Math.hypot(p.x-start.x,p.z-start.z)>.001);
+     if(!next){attempt.reason='RECAST_PATH_NO_FORWARD_CORNER';attempts.push(attempt);continue;}
+     const leg=Math.hypot(next.x-start.x,next.z-start.z);
+     const t=Math.min(1,1.25/leg);
+     const look=new Vec3(start.x+(next.x-start.x)*t,
+      start.y+(next.y-start.y)*t,start.z+(next.z-start.z)*t);
+     const projectedStep=nav.auditNavMeshProjection(look);
+     const step=projectedStep.nearestPoint;
+     const stepBody=step?new Vec3(step.x,step.y+off,step.z):null;
+     const stepSupport=stepBody?
+      this.physics.castCharacterFootSupport(stepBody,off,'HUMAN'):null;
+     const stepGap=step&&stepSupport?Math.abs(stepSupport.point.y-step.y):null;
+     attempt.step={point:step?[step.x,step.y,step.z]:null,
+      projection:projectedStep.distanceMeters,support:stepSupport?.solidId??null,
+      gap:stepGap};
+     if(!projectedStep.success||!step||projectedStep.distanceMeters===null||
+        projectedStep.distanceMeters>.30||!stepSupport||stepGap===null||stepGap>.25){
+      attempt.reason='RECAST_FIRST_STEP_LACKS_RAPIER_FOOT';attempts.push(attempt);continue;
+     }
+     const forward=this.camera.getFlatForward(new Vec3());
+     const dx=step.x-foot.x,dz=step.z-foot.z,planar=Math.hypot(dx,dz);
+     const moveForward=planar>1e-6?(dx*forward.x+dz*forward.z)/planar:0;
+     const moveRight=planar>1e-6?(-dx*forward.z+dz*forward.x)/planar:0;
+     const suggestedKeys=[...(moveForward>.38?['KeyW']:moveForward<-.38?['KeyS']:[]),
+      ...(moveRight>.38?['KeyD']:moveRight<-.38?['KeyA']:[])];
+     const remaining=Math.hypot(goalFoot.x-foot.x,goalFoot.z-foot.z);
+     attempts.push({...attempt,reason:'RECAST_ROUTE_ACCEPTED_WITH_LIVE_KCC_REQUIRED'});
+     return {status:'RECAST_RAPIER_SUPPORTED',surfaceId,
+      wallCell:{x:cellX,y:cellY,point:point.toArray(),side},
+      body:body.toArray(),foot:foot.toArray(),bodySupport:bodySupport.solidId,
+      approachFoot:goalFoot.toArray(),approachBody:goalBody.toArray(),
+      approachSupport:goalSupport.solidId,wallClearanceMeters:distance,
+      shortGoal:[step.x,step.y,step.z],stepSupport:stepSupport.solidId,
+      pathPoints:native.nativePathPoints.map(p=>[p.x,p.y,p.z]),
+      pathLengthMeters:length,remainingMeters:remaining,
+      suggestedKeys,cameraRelativeAxes:[moveRight,moveForward],
+      reachedApproach:remaining<.65,attempts};
+    }
+    return {status:'HOLD',reason:'NO_CONNECTED_RECAST_PATH_WITH_RAPIER_SUPPORT',attempts};
+   },
    f4AuditPaintHitIndexOnStage:()=>{
     if(!this.f4ProvisionalTurfEnabled||!this.f4WholeTrimeshInstalled||
        !this.physics.hasF4WholeResearchTrimesh||this.f4PhysicalPaintSurfaces.length===0)
