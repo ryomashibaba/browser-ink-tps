@@ -1,0 +1,17 @@
+{
+  "schema": "F4_WALL_UPPER_PAINT_EVIDENCE_V1",
+  "date": "2026-11-29",
+  "input": "real Pointer Lock; ordinary keyboard and mouse; actual Rail Charger impacts",
+  "sameRegisteredWall": true,
+  "impacts": [
+    {"heightApproxMeters":2.50,"changedCells":187},
+    {"heightApproxMeters":3.45,"changedCells":112},
+    {"heightApproxMeters":4.15,"changedCells":82}
+  ],
+  "cellCountsArePerImpactTransitions": true,
+  "stableWallAscent": false,
+  "topTransfer": false,
+  "opposingOwnedUpperContactApproxMeters": 4.46,
+  "interpretation": "normal ownership gate; continue after genuine repaint",
+  "privacy": "No raw captures, coordinates, or private terrain geometry included."
+}
