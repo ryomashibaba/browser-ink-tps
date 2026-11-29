@@ -198,6 +198,7 @@ export class PlayerController {
   private sourceJumpBufferSeconds = 0;
   private team: Team.A | Team.B = Team.A;
   private wallSurfaceId = '-';
+  private f4WallProbeEvidence:Record<string,unknown>|null=null;
   private squidRollRemainingSeconds = 0;
   private squidRollTurnWindowSeconds = 0;
   private surgeRemainingSeconds = 0;
@@ -1518,6 +1519,9 @@ export class PlayerController {
     }
     if(this.desired.lengthSq()>=.04)
       directions.push({direction:this.desired.clone().normalize(),continuing:false});
+    const evidence:{origin:number[];reach:number;input:number[];directions:unknown[];result:string}={
+      origin:from.toArray(),reach,input:[this.desired.x,this.desired.y,this.desired.z],directions:[],result:'NO_DIRECTION'};
+    this.f4WallProbeEvidence=evidence;
     if(!directions.length)return null;
     const candidates=this.gameplayInk.f4NearbyPaintSurfaces(from,reach+F4_PAINT_PLANE_TOLERANCE)
       .filter(s=>(s.baseFlags&(SurfaceFlags.Swimmable|SurfaceFlags.Wall))===
@@ -1525,12 +1529,38 @@ export class PlayerController {
     for(const {direction,continuing} of directions){
       const to=from.clone().add(direction.clone().mulScalar(reach));
       const physical=this.physics.castStageSegment(from,to,'ink-projectile');
+      const row:Record<string,unknown>={direction:direction.toArray(),continuing,
+        hitPoint:physical?.point.toArray()??null,normal:physical?.normal?.toArray()??null,
+        distance:physical?.distance??null,solidId:physical?.solidId??null,result:'NO_PHYSICAL_HIT'};
+      (evidence.directions as unknown[]).push(row);
       if(!physical?.normal||!Number.isFinite(physical.distance)||
          physical.distance<0||physical.distance>reach||Math.abs(physical.normal.y)>.15)continue;
       const hit=this.physics.f4PaintAtStageHit(physical,candidates);
+      row.mappedSurfaceId=hit?.surface.id??null;
+      row.flags=hit?.surface.baseFlags??null;
+      // Distinguish an indexed miss from a real registration/coverage miss.
+      // This is evidence only; the exhaustive result never grants movement.
+      const exhaustive=this.physics.f4PaintAtStageHitExhaustive(physical,candidates);
+      row.exhaustiveMappedSurfaceId=exhaustive?.surface.id??null;
+      row.mappingIndexMismatch=!hit&&!!exhaustive;
+      if(!hit&&!exhaustive){
+        row.candidateCount=candidates.length;
+        row.nearestWallCandidates=candidates.map(surface=>{
+          const projection=surface.projectWorldPoint(physical.point);
+          return {surfaceId:surface.id,inside:projection.inside,
+            planeDistance:projection.planeDistance,u:projection.u,v:projection.v,
+            backed:projection.inside?this.gameplayInk.isCellPhysicallyBackedAt(
+              surface,projection.u,projection.v):false};
+        }).filter(candidate=>candidate.inside)
+          .sort((a,b)=>a.planeDistance-b.planeDistance).slice(0,3);
+      }
+      row.result='NO_REGISTERED_WALL_MAPPING';
       if(!hit)continue;
       const actual=this.gameplayInk.sampleWorld(hit.worldPoint,F4_PAINT_PLANE_TOLERANCE,
         SurfaceFlags.Swimmable|SurfaceFlags.Wall,0,s=>s===hit.surface);
+      row.cell=actual?{u:actual.u,v:actual.v,owner:actual.owner,flags:actual.flags,
+        planeDistance:actual.planeDistance}:null;
+      row.result=actual?'OTHER_TEAM_OWNERSHIP':'CELL_INACTIVE_OR_UNBACKED';
       if(!actual||actual.owner!==this.team)continue;
       const outward=physical.normal.clone();
       outward.y=0;
@@ -1538,10 +1568,18 @@ export class PlayerController {
       outward.normalize();
       if(outward.dot(direction)>0)outward.mulScalar(-1);
       const towardAmount=-this.desired.dot(outward);
+      row.towardAmount=towardAmount;
+      row.threshold=continuing?-.12:tuning.wallAttachInputThreshold;
+      row.result='INPUT_NOT_TOWARD_WALL';
       if(towardAmount<(continuing?-.12:tuning.wallAttachInputThreshold))continue;
+      evidence.result='ATTACHED';row.result='ATTACHED';
       return {sample:actual,outward,towardAmount};
     }
     return null;
+  }
+
+  public f4WallProbeSnapshot():Readonly<Record<string,unknown>>|null{
+    return this.f4WallProbeEvidence;
   }
 
   private findOwnWallSample(bodyPosition: { x: number; y: number; z: number }): OwnWallSample | null {
