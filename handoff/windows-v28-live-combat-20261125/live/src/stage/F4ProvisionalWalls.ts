@@ -142,6 +142,12 @@ export function prepareF4ProvisionalWalls(app:AppBase,physics:RapierStagePhysics
   physicallyBackedCandidates++;
   return {...row,mask,surface};
  };
+ // Reuse preparation across all selection passes, including rejected rows.
+ const preparedRows=new Map<Prepared,Prepared|null>();
+ const prepareOnce=(row:Prepared):Prepared|null=>{
+  if(!preparedRows.has(row))preparedRows.set(row,prepare(row));
+  return preparedRows.get(row)??null;
+ };
  // Keep exact vertical walls first; use physically backed sloped wall faces
  // only for remaining capacity so they cannot displace legacy vertical hits.
  const atlasSize=Math.min(2048,app.graphicsDevice.maxTextureSize);
@@ -167,14 +173,14 @@ export function prepareF4ProvisionalWalls(app:AppBase,physics:RapierStagePhysics
  let witnessSelectedSurfaceId:string|null=null;
  // At most one observed missing wall tile. All admission gates remain.
  for(const row of witnessCandidates){
-  const prepared=prepare(row);
+  const prepared=prepareOnce(row);
   if(!prepared||!f4WallRowContainsWitness(prepared,F4_WALL_CONTACT_WITNESS))continue;
   selected.push(prepared);selectedKeys.add([row.planeKey,row.minU,row.minV].join(':'));
   witnessSelectedSurfaceId=prepared.surface?.id??null;break;
  }
  const append=(group:readonly Prepared[],budget:number)=>{
   const available=group.filter(row=>!selectedKeys.has([row.planeKey,row.minU,row.minV].join(':')));
-  const added=selectF4ConnectedWallTiles(available,()=>true,prepare,budget);
+  const added=selectF4ConnectedWallTiles(available,()=>true,prepareOnce,budget);
   for(const row of added){
    selectedKeys.add([row.planeKey,row.minU,row.minV].join(':'));
    selected.push(row);

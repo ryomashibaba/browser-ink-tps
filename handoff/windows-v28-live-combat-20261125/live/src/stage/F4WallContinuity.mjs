@@ -20,20 +20,18 @@ export function f4SharedWallSeam(a,b,minRun=6){
 
 export function selectF4ConnectedWallTiles(rows,isSeed,prepare,limit=8){
  const chosen=[],seen=new Set(),prepared=new Map();
+ if(!Number.isInteger(limit)||limit<=0)return chosen;
  const get=(row)=>{if(!prepared.has(row))prepared.set(row,prepare(row));return prepared.get(row);};
- const add=(row)=>{seen.add(row);chosen.push(row);};
- // Give each physical plane one backed tile before spending slots on its
- // neighbors. This keeps a bounded atlas from being consumed by a single
- // large wall and lets separated real wall faces remain paintable.
+ const add=(source,physical)=>{seen.add(source);chosen.push(physical);};
+ // Cover distinct planes first, retaining original row priority.
  const planeSeeds=[],seedPlanes=new Set();
  for(const row of rows){
   if(chosen.length>=limit)break;
   if(seen.has(row)||seedPlanes.has(row.planeKey))continue;
   const first=get(row);if(!first||!isSeed(first))continue;
-  add(first);seen.add(row);seedPlanes.add(row.planeKey);planeSeeds.push(first);
+  add(row,first);seedPlanes.add(row.planeKey);planeSeeds.push(first);
  }
- // Spend any remaining slots on exact adjacent source tiles. A prepared
- // row may be a different object with a reduced physical mask.
+ // Preserve short upward/sideways seam priority.
  for(const first of planeSeeds){
   if(chosen.length>=limit)break;
   let tip=first;
@@ -42,10 +40,17 @@ export function selectF4ConnectedWallTiles(rows,isSeed,prepare,limit=8){
    for(const candidate of rows){
     if(seen.has(candidate)||candidate.minV<tip.minV||!f4SharedWallSeam(tip,candidate))continue;
     const physical=get(candidate);
-    if(physical&&f4SharedWallSeam(tip,physical)){next=physical;seen.add(candidate);break;}
+    if(physical&&f4SharedWallSeam(tip,physical)){add(candidate,physical);next=physical;break;}
    }
-   if(!next)break;add(next);tip=next;
+   if(!next)break;tip=next;
   }
+ }
+ // Disconnected source tiles can independently qualify. No invented seam.
+ for(const row of rows){
+  if(chosen.length>=limit)break;
+  if(seen.has(row))continue;
+  const physical=get(row);if(!physical||!isSeed(physical))continue;
+  add(row,physical);
  }
  return chosen;
 }

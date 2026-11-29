@@ -3320,6 +3320,26 @@ export class UndertowF3PlayablePreviewApp{
    },
    f4CurrentCameraAimTarget:()=>this.f4ProvisionalTurfEnabled&&this.f4WholeTrimeshInstalled?
     this.camera.getAimTarget(new Vec3()).toArray():null,
+   // Current physical muzzle segment, not an injected shot or paint event.
+   f4CurrentMuzzlePaintRay:()=>{
+    if(!this.f4ProvisionalTurfEnabled||!this.f4WholeTrimeshInstalled||
+       !this.physics.hasF4WholeResearchTrimesh||this.matchState!=='PLAYING'||
+       this.paused||this.stopReason||document.pointerLockElement!==this.canvas)return null;
+    const direction=this.camera.getAimDirection(new Vec3());
+    const muzzle=this.player.getMuzzlePosition(direction,new Vec3());
+    const target=this.camera.getAimTarget(new Vec3());
+    const delta=target.clone().sub(muzzle);
+    if(delta.lengthSq()<=1e-10)return null;
+    const end=target.clone().add(delta.normalize().mulScalar(.005));
+    const hit=this.physics.castStageSegment(muzzle,end,'ink-projectile');
+    const mapped=this.physics.f4PaintAtStageHit(hit,this.f4PhysicalPaintSurfaces);
+    return {tick:this.clock.tick,muzzle:muzzle.toArray(),cameraTarget:target.toArray(),
+     hitPoint:hit?.point.toArray()??null,hitNormal:hit?.normal?.toArray()??null,
+     hitDistance:hit?.distance??null,surfaceId:mapped?.surface.id??null,
+     u:mapped?.u??null,v:mapped?.v??null,
+     wall:!!mapped&&(mapped.surface.baseFlags&SurfaceFlags.Wall)!==0,
+     note:'Read-only current straight muzzle ray; does not prove weapon range, ballistic contact or paint.'};
+   },
    // Read-only per-wall audit. No shot, ownership mutation, gauge or GPU write.
    f4AuditWallContactsOnStage:()=>{
     if(!this.f4ProvisionalTurfEnabled||!this.f4WholeTrimeshInstalled||
