@@ -28,7 +28,7 @@ export class F4ProvisionalTurf {
   const x=index%s.widthCells,y=Math.floor(index/s.widthCells);
   if(status===2)return u[x]*v[y]*normalY;
   let w=0;
-  if((s.flagsGrid[index]&PAINT)&&!(s.flagsGrid[index]&WALL)&&s.isCellActive(x,y)&&this.#backed(s,x,y,index)){
+  if((s.flagsGrid[index]&PAINT)&&!(s.flagsGrid[index]&WALL)&&this.#backed(s,x,y,index)){
    w=u[x]*v[y]*normalY;
    if(!Number.isFinite(w)||w<0)throw Error('invalid projected weight');
   }

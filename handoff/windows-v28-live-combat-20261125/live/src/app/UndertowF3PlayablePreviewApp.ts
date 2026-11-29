@@ -8963,7 +8963,8 @@ export class UndertowF3PlayablePreviewApp{
   // that target (or after a splat) obscures the current combat state.
   const playerAimingAtCpu=target&&document.getElementById('ui-root')?.
    dataset.t21B245Presentation==='PLAYER';
-  const captionVisibility=!active||text||playerAimingAtCpu?'hidden':'';
+  const captionVisibility=!active||text||playerAimingAtCpu||
+   this.f4ProvisionalTurfEnabled?'hidden':'';
   if(this.b243AimLineNotice.style.visibility!==captionVisibility)
    this.b243AimLineNotice.style.visibility=captionVisibility;
   if(!active)this.b167CombatNotice.hidden=true;

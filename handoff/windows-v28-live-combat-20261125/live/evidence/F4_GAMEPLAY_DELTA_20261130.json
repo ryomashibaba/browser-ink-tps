@@ -1,0 +1,95 @@
+{
+  "schema": "F4_GAMEPLAY_DELTA_SANITIZED_V1",
+  "date": "2026-11-30",
+  "baseSharedHead": "e18b2874ebc4757da282737a907d56a0328e87f3",
+  "officialStatus": {
+    "officialWinner": "NONE",
+    "productionCertification": false,
+    "sourceAuthority": "25/17/26/0"
+  },
+  "changes": [
+    {
+      "result": "Hidden terrain-only B243 caption during F4 provisional full-round play; aim, projectile, ink and combat authority unchanged.",
+      "area": "combatPresentation"
+    },
+    {
+      "result": "B286 team status is placed upper-left for the full B441 frontline routes, including the A3-front route, avoiding the lower-right B464 overlap.",
+      "area": "hudLayout"
+    },
+    {
+      "result": "Removed a duplicate active-mask lookup per provisional score cell; Paint flags and the real Rapier backing gate remain authoritative.",
+      "area": "startupScoring"
+    }
+  ],
+  "verification": {
+    "relatedTests": {
+      "files": 5,
+      "passed": 91,
+      "failed": 0
+    },
+    "shortRealTrial": {
+      "status": "TRIAL_OBSERVED",
+      "durationSeconds": 25,
+      "cpuCount": 7,
+      "pointerLock": "REAL",
+      "browserErrors": 0,
+      "cpuShots": 269,
+      "provisionalScore": "LIVE",
+      "audio": "RUNNING",
+      "sourceAuthority": "25/17/26/0"
+    },
+    "fullRealTrial": {
+      "elapsedWallMs": 187323,
+      "cpuSplats": 7,
+      "cpuPaintCellsChanged": 84889,
+      "replayPointerLockStart": "PASS",
+      "cpuShots": 1756,
+      "humanInk": 100,
+      "provisionalTeamBPercent": 10.132,
+      "humanHp": 100,
+      "sourceAuthority": "25/17/26/0",
+      "state": "TIME_UP",
+      "officialWinner": "NONE",
+      "provisionalTeamAPercent": 9.064,
+      "durationSeconds": 180,
+      "provisionalWinner": "B",
+      "cpuCount": 7,
+      "cpuRespawns": 7,
+      "replayStaging": "PASS",
+      "remainingSeconds": 0,
+      "tick": 10837,
+      "cpuHits": 27
+    },
+    "build": "PASS",
+    "specialUse": {
+      "confirmedCpuHpLoss": 10,
+      "anchors": 4,
+      "launches": 19,
+      "realPaintCells": 2015
+    },
+    "frameProfile": {
+      "p95Ms": 8.5,
+      "longestPreMatchLongAnimationFrameMs": 4562,
+      "p99Ms": 12.5,
+      "intervalsOver33ms": 3,
+      "measuredVisiblePointerLockedMs": 179862,
+      "maxIntervalMs": 91.7,
+      "observedFps": 150.78
+    }
+  },
+  "wall": {
+    "ordinaryShooter": "Pulse Sprayer",
+    "result": "True wall raster impacts were observed. Upper points were not certified on the same registered physical wall ray; the contact probe stopped at an unbacked low cell. No top transfer was claimed and no locomotion change was made."
+  },
+  "performance": {
+    "startupFloorRegistrationMs": 1315.2,
+    "provisionalScorePreparationMs": 3757.1,
+    "note": "Single-run profile; no controlled before/after claim. First AudioContext creation took 549ms on the actual start pointerdown. Prewarm attempt was rolled back after it caused REAL_POINTER_LOCK_REJECTED."
+  },
+  "hold": [
+    "Wall top transfer remains unverified.",
+    "One 4.56s pre-match long animation frame is attributed to F3L asset processing plus first PlayCanvas rendering; no safe isolated optimization was validated."
+  ],
+  "privateRawTrialsPublished": false,
+  "officialQaOrPagesChanged": false
+}
