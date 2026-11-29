@@ -1,0 +1,154 @@
+diff --git a/src/stage/F4WallContinuity.mjs b/src/stage/F4WallContinuity.mjs
+--- a/src/stage/F4WallContinuity.mjs
++++ b/src/stage/F4WallContinuity.mjs
+@@ -21,32 +21,37 @@
+-export function selectF4ConnectedWallTiles(rows,isSeed,prepare,limit=8){
+- const chosen=[],seen=new Set(),prepared=new Map();
+- const get=(row)=>{if(!prepared.has(row))prepared.set(row,prepare(row));return prepared.get(row);};
+- const add=(row)=>{seen.add(row);chosen.push(row);};
+- // Give each physical plane one backed tile before spending slots on its
+- // neighbors. This keeps a bounded atlas from being consumed by a single
+- // large wall and lets separated real wall faces remain paintable.
+- const planeSeeds=[],seedPlanes=new Set();
+- for(const row of rows){
+-  if(chosen.length>=limit)break;
+-  if(seen.has(row)||seedPlanes.has(row.planeKey))continue;
+-  const first=get(row);if(!first||!isSeed(first))continue;
+-  add(first);seen.add(row);seedPlanes.add(row.planeKey);planeSeeds.push(first);
+- }
+- // Spend any remaining slots on exact adjacent source tiles. A prepared
+- // row may be a different object with a reduced physical mask.
+- for(const first of planeSeeds){
+-  if(chosen.length>=limit)break;
+-  let tip=first;
+-  for(let i=0;i<2&&chosen.length<limit;i++){
+-   let next=null;
+-   for(const candidate of rows){
+-    if(seen.has(candidate)||candidate.minV<tip.minV||!f4SharedWallSeam(tip,candidate))continue;
+-    const physical=get(candidate);
+-    if(physical&&f4SharedWallSeam(tip,physical)){next=physical;seen.add(candidate);break;}
+-   }
+-   if(!next)break;add(next);tip=next;
+-  }
+- }
+- return chosen;
+-}
+-
++export function selectF4ConnectedWallTiles(rows,isSeed,prepare,limit=8){
++ const chosen=[],seen=new Set(),prepared=new Map();
++ if(!Number.isInteger(limit)||limit<=0)return chosen;
++ const get=(row)=>{if(!prepared.has(row))prepared.set(row,prepare(row));return prepared.get(row);};
++ const add=(source,physical)=>{seen.add(source);chosen.push(physical);};
++ // Cover distinct planes first, retaining original row priority.
++ const planeSeeds=[],seedPlanes=new Set();
++ for(const row of rows){
++  if(chosen.length>=limit)break;
++  if(seen.has(row)||seedPlanes.has(row.planeKey))continue;
++  const first=get(row);if(!first||!isSeed(first))continue;
++  add(row,first);seedPlanes.add(row.planeKey);planeSeeds.push(first);
++ }
++ // Preserve short upward/sideways seam priority.
++ for(const first of planeSeeds){
++  if(chosen.length>=limit)break;
++  let tip=first;
++  for(let i=0;i<2&&chosen.length<limit;i++){
++   let next=null;
++   for(const candidate of rows){
++    if(seen.has(candidate)||candidate.minV<tip.minV||!f4SharedWallSeam(tip,candidate))continue;
++    const physical=get(candidate);
++    if(physical&&f4SharedWallSeam(tip,physical)){add(candidate,physical);next=physical;break;}
++   }
++   if(!next)break;tip=next;
++  }
++ }
++ // Disconnected source tiles can independently qualify. No invented seam.
++ for(const row of rows){
++  if(chosen.length>=limit)break;
++  if(seen.has(row))continue;
++  const physical=get(row);if(!physical||!isSeed(physical))continue;
++  add(row,physical);
++ }
++ return chosen;
++}
++
+diff --git a/src/stage/F4ProvisionalWalls.ts b/src/stage/F4ProvisionalWalls.ts
+--- a/src/stage/F4ProvisionalWalls.ts
++++ b/src/stage/F4ProvisionalWalls.ts
+@@ -143,3 +143,9 @@
+-  return {...row,mask,surface};
+- };
+- // Keep exact vertical walls first; use physically backed sloped wall faces
++  return {...row,mask,surface};
++ };
++ // Reuse preparation across all selection passes, including rejected rows.
++ const preparedRows=new Map<Prepared,Prepared|null>();
++ const prepareOnce=(row:Prepared):Prepared|null=>{
++  if(!preparedRows.has(row))preparedRows.set(row,prepare(row));
++  return preparedRows.get(row)??null;
++ };
++ // Keep exact vertical walls first; use physically backed sloped wall faces
+@@ -169,2 +175,2 @@
+- for(const row of witnessCandidates){
+-  const prepared=prepare(row);
++ for(const row of witnessCandidates){
++  const prepared=prepareOnce(row);
+@@ -177,1 +183,1 @@
+-  const added=selectF4ConnectedWallTiles(available,()=>true,prepare,budget);
++  const added=selectF4ConnectedWallTiles(available,()=>true,prepareOnce,budget);
+diff --git a/src/app/UndertowF3PlayablePreviewApp.ts b/src/app/UndertowF3PlayablePreviewApp.ts
+--- a/src/app/UndertowF3PlayablePreviewApp.ts
++++ b/src/app/UndertowF3PlayablePreviewApp.ts
+@@ -3323,1 +3323,21 @@
+-   // Read-only per-wall audit. No shot, ownership mutation, gauge or GPU write.
++   // Current physical muzzle segment, not an injected shot or paint event.
++   f4CurrentMuzzlePaintRay:()=>{
++    if(!this.f4ProvisionalTurfEnabled||!this.f4WholeTrimeshInstalled||
++       !this.physics.hasF4WholeResearchTrimesh||this.matchState!=='PLAYING'||
++       this.paused||this.stopReason||document.pointerLockElement!==this.canvas)return null;
++    const direction=this.camera.getAimDirection(new Vec3());
++    const muzzle=this.player.getMuzzlePosition(direction,new Vec3());
++    const target=this.camera.getAimTarget(new Vec3());
++    const delta=target.clone().sub(muzzle);
++    if(delta.lengthSq()<=1e-10)return null;
++    const end=target.clone().add(delta.normalize().mulScalar(.005));
++    const hit=this.physics.castStageSegment(muzzle,end,'ink-projectile');
++    const mapped=this.physics.f4PaintAtStageHit(hit,this.f4PhysicalPaintSurfaces);
++    return {tick:this.clock.tick,muzzle:muzzle.toArray(),cameraTarget:target.toArray(),
++     hitPoint:hit?.point.toArray()??null,hitNormal:hit?.normal?.toArray()??null,
++     hitDistance:hit?.distance??null,surfaceId:mapped?.surface.id??null,
++     u:mapped?.u??null,v:mapped?.v??null,
++     wall:!!mapped&&(mapped.surface.baseFlags&SurfaceFlags.Wall)!==0,
++     note:'Read-only current straight muzzle ray; does not prove weapon range, ballistic contact or paint.'};
++   },
++   // Read-only per-wall audit. No shot, ownership mutation, gauge or GPU write.
+diff --git a/src/stage/F4WallContinuity.selection.test.mjs b/src/stage/F4WallContinuity.selection.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/src/stage/F4WallContinuity.selection.test.mjs
+@@ -0,0 +1,26 @@
++import {describe,it,expect} from 'vitest';
++import {selectF4ConnectedWallTiles as select} from './F4WallContinuity.mjs';
++const row=(planeKey,minU)=>({axis:3,planeKey,minU,minV:0,width:6,height:6,mask:new Uint8Array(48*48).fill(1)});
++const copy=r=>({...r,mask:r.mask.slice()});
++describe('bounded F4 wall selection',()=>{
++ it('covers distinct planes then fills disconnected same-plane tiles',()=>{
++  const a=row('a',0),b=row('a',12),c=row('b',0);
++  expect(select([a,b,c],()=>true,copy,3).map(r=>[r.planeKey,r.minU])).toEqual([['a',0],['b',0],['a',12]]);
++ });
++ it('keeps exact seam priority before disconnected fallback',()=>{
++  const a=row('a',0),b=row('a',12),c=row('b',0),d=row('a',6);
++  expect(select([a,b,c,d],()=>true,copy,3).map(r=>[r.planeKey,r.minU])).toEqual([['a',0],['b',0],['a',6]]);
++ });
++ it('never bypasses physical or seed rejection in fallback',()=>{
++  const a=row('a',0),b=row('a',12),c=row('a',24);
++  expect(select([a,b,c],r=>r.minU!==24,r=>r===b?null:copy(r),3)).toHaveLength(1);
++ });
++ it('honors limits and does not repeat preparation or source rows',()=>{
++  const a=row('a',0),b=row('a',12),c=row('b',0),calls=new Map();
++  const prepare=r=>{calls.set(r,(calls.get(r)||0)+1);return copy(r)};
++  expect(select([a,a,b,c],()=>true,prepare,3)).toHaveLength(3);
++  expect([...calls.values()]).toEqual([1,1,1]);
++  expect(select([a,b,c],()=>true,copy,1)).toHaveLength(1);
++  expect(select([a,b,c],()=>true,copy,0)).toEqual([]);
++ });
++});
