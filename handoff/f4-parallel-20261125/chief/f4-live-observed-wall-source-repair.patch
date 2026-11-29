@@ -1,0 +1,161 @@
+diff --git a/src/stage/F4ConcreteWallTiles.mjs b/src/stage/F4ConcreteWallTiles.mjs
+--- a/src/stage/F4ConcreteWallTiles.mjs
++++ b/src/stage/F4ConcreteWallTiles.mjs
+@@ -1,5 +1,74 @@
+ // Candidate wall tiles are clipped from verified concrete source triangles.
+ // Their local basis follows the exact vertical plane; no rectangle is invented.
+-export function extractF4ConcreteWallTiles(vertices,limit=12,includeLow=false,maxAbsNormalY=.1) {
++// Actual unmapped Pulse Sprayer stage contact, trial 2026-11-29 frame 642.
++// This is a search witness, NEVER a synthetic wall/paint/physics authorization.
++export const F4_WALL_CONTACT_WITNESS=Object.freeze({
++ point:Object.freeze([-4.664796276249154,1.5252505359645019,19.766006906829716]),
++ normal:Object.freeze([0.44018998742103577,0,0.8979047536849976])
++});
++const f4Dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
++// Select exact verified source triangles from one uniquely identified material.
++// Require actual point-in-triangle projection and near-identical normal/plane.
++export function traceF4WallWitness(vertices,groups,witness){
++ if(vertices.length%9||!witness||!Array.isArray(groups)||!groups.length)return null;
++ const p=witness.point,n=witness.normal;
++ if(!p||!n||p.length!==3||n.length!==3||![...p,...n].every(Number.isFinite)||
++    Math.abs(Math.hypot(...n)-1)>.001||Math.abs(n[1])>=.35)return null;
++ let total=0;for(const g of groups){if(!Number.isInteger(g.triangles)||g.triangles<0)return null;total+=g.triangles;}
++ if(total*9!==vertices.length)return null;
++ const nearby=(i,r)=>[0,1,2].every(k=>p[k]>=Math.min(vertices[i+k],vertices[i+k+3],vertices[i+k+6])-r&&
++   p[k]<=Math.max(vertices[i+k],vertices[i+k+3],vertices[i+k+6])+r);
++ const plane=(i)=>{
++  const a=[vertices[i],vertices[i+1],vertices[i+2]],
++   ab=[vertices[i+3]-a[0],vertices[i+4]-a[1],vertices[i+5]-a[2]],
++   ac=[vertices[i+6]-a[0],vertices[i+7]-a[1],vertices[i+8]-a[2]];
++  const N=[ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]],mag=Math.hypot(...N);
++  if(!Number.isFinite(mag)||mag<1e-7)return null;
++  for(let k=0;k<3;k++)N[k]/=mag;
++  if(Math.abs(f4Dot(N,n))<.999||Math.abs(N[1])>=.35)return null;
++  if(f4Dot(N,n)<0)for(let k=0;k<3;k++)N[k]*=-1;
++  return {a,ab,ac,N,d:f4Dot(N,a)};
++ };
++ const matches=[];let start=0;
++ for(const g of groups){
++  const end=start+g.triangles*9;
++  for(let i=start;i<end;i+=9){
++   if(!nearby(i,.04))continue;
++   const q=plane(i);if(!q)continue;
++   const signed=f4Dot(q.N,p)-q.d,dist=Math.abs(signed);
++   if(dist>.025)continue;
++   const v=p.map((x,k)=>x-q.a[k]-signed*q.N[k]);
++   const aa=f4Dot(q.ab,q.ab),bb=f4Dot(q.ac,q.ac),ab=f4Dot(q.ab,q.ac),av=f4Dot(q.ab,v),bv=f4Dot(q.ac,v),den=aa*bb-ab*ab;
++   if(den<=1e-12)continue;
++   const u=(bb*av-ab*bv)/den,t=(aa*bv-ab*av)/den;
++   if(u<-.0001||t<-.0001||u+t>1.0001)continue;
++   matches.push({i,start,end,name:g.name,dist,q});
++  }
++  start=end;
++ }
++ matches.sort((a,b)=>a.dist-b.dist||a.i-b.i);
++ const best=matches[0];if(!best)return null;
++ // Ambiguous coincident material is not authorization for extra geometry.
++ if(matches.some(m=>m.start!==best.start&&m.dist-best.dist<=.002))return null;
++ const chosen=[];
++ for(let i=best.start;i<best.end;i+=9){
++  if(!nearby(i,6))continue;
++  const q=plane(i);if(!q||f4Dot(q.N,best.q.N)<.99999||
++    [0,3,6].some(j=>Math.abs(f4Dot(best.q.N,[vertices[i+j],vertices[i+j+1],vertices[i+j+2]])-best.q.d)>.006))continue;
++  if(chosen.length>=256*9)return null;
++  for(let j=0;j<9;j++)chosen.push(vertices[i+j]);
++ }
++ if(!chosen.length)return null;
++ return {material:best.name,triangle:best.i/9,distance:best.dist,vertices:new Float32Array(chosen)};
++}
++export function f4WallRowContainsWitness(row,witness){
++ const p=witness.point,n=witness.normal;
++ if(Math.abs(f4Dot(row.normal,n))<.999||Math.abs(f4Dot(row.normal,p)-row.plane)>.025)return false;
++ const u=f4Dot(row.uAxis,p)-row.minU,v=f4Dot(row.vAxis,p)-row.minV;
++ const x=Math.floor(u/.125),y=Math.floor(v/.125),w=Math.round(row.width/.125),h=Math.round(row.height/.125);
++ return x>=0&&y>=0&&x<w&&y<h&&row.mask[y*w+x]!==0;
++}
++
++export function extractF4ConcreteWallTiles(vertices,limit=12,includeLow=false,maxAbsNormalY=.1,witness=null) {
+   const tile=6,cell=.125,n=48,bins=new Map(),planes=new Map();
+   if(vertices.length%9||!Number.isInteger(limit)||limit<1||limit>64||
+@@ -109,5 +178,7 @@
+     if(selected.length<limit)selected.push(...vertical.slice(limit-tiltedQuota));
+     if(selected.length<limit)selected.push(...tilted.slice(tiltedQuota));
+-    return selected.slice(0,limit);
++    // Promote only a real, fully masked witness cell, not arbitrary nearby rows.
++    const witnessed=witness?rows.filter(row=>f4WallRowContainsWitness(row,witness)):[];
++    return [...new Set([...witnessed,...selected])].slice(0,limit);
+   }
+   return rows.slice(0,limit);
+diff --git a/src/stage/F4ConcreteWallTiles.d.mts b/src/stage/F4ConcreteWallTiles.d.mts
+--- a/src/stage/F4ConcreteWallTiles.d.mts
++++ b/src/stage/F4ConcreteWallTiles.d.mts
+@@ -1,2 +1,6 @@
+ export interface F4ConcreteWallTile {axis:3;plane:number;planeKey:string;normal:readonly number[];uAxis:readonly number[];vAxis:readonly number[];minU:number;minV:number;width:number;height:number;mask:Uint8Array;positions:number[];cells:number;lowest:number;legacyCandidate?:boolean;tiltedFromVertical:boolean}
+-export function extractF4ConcreteWallTiles(vertices:Float32Array|number[],limit?:number,includeLow?:boolean,maxAbsNormalY?:number):F4ConcreteWallTile[];
++export interface F4WallWitness {readonly point:readonly number[];readonly normal:readonly number[]}
++export const F4_WALL_CONTACT_WITNESS:F4WallWitness;
++export function traceF4WallWitness(vertices:Float32Array|number[],groups:ReadonlyArray<{name:string;triangles:number}>,witness:F4WallWitness):{material:string;triangle:number;distance:number;vertices:Float32Array}|null;
++export function f4WallRowContainsWitness(row:F4ConcreteWallTile,witness:F4WallWitness):boolean;
++export function extractF4ConcreteWallTiles(vertices:Float32Array|number[],limit?:number,includeLow?:boolean,maxAbsNormalY?:number,witness?:F4WallWitness|null):F4ConcreteWallTile[];
+diff --git a/src/app/UndertowF3LTexturedSourcePreview.ts b/src/app/UndertowF3LTexturedSourcePreview.ts
+--- a/src/app/UndertowF3LTexturedSourcePreview.ts
++++ b/src/app/UndertowF3LTexturedSourcePreview.ts
+@@ -8,5 +8,6 @@
+  StandardMaterial,Texture,SHADERLANGUAGE_GLSL,Vec3,type AppBase} from 'playcanvas';
+ import {T21_F3G_SOURCE_SHA256} from './UndertowF3GWholeSourcePreview';
+-import {f4StageMaterialLook,f4FloorAnisotropy} from './F4StageMaterialLook.mjs';
++import {f4StageMaterialLook,f4FloorAnisotropy} from './F4StageMaterialLook.mjs';
++import {traceF4WallWitness,F4_WALL_CONTACT_WITNESS} from '../stage/F4ConcreteWallTiles.mjs';
+ import {B256_APERTURE_FOCUS,b256OpticalMaterialEligible}
+  from './B256SourceOpticalAperture';
+@@ -473,5 +474,17 @@
+     .filter(group=>group.kind==='SUPPORT').map(group=>group.positions);
+    const wallGroups=[...concreteGroups,...retainedSupportGroups];
+-   const wallConcreteWorld=toWorld(wallGroups,wallGroups.reduce((n,g)=>n+g.length,0));
++   const baseWalls=toWorld(wallGroups,wallGroups.reduce((n,g)=>n+g.length,0));
++   const witness=traceF4WallWitness(originalStatic,manifest.materials,F4_WALL_CONTACT_WITNESS);
++   let wallConcreteWorld=baseWalls;
++   if(witness){
++    // Existing admitted materials already contribute their exact faces.
++    const alreadyIncluded=/^Fld_Temple01_(?:WallConcrete00|WallFence00|WallMetal00)$/.test(witness.material);
++    if(!alreadyIncluded){
++     wallConcreteWorld=new Float32Array(baseWalls.length+witness.vertices.length);
++     wallConcreteWorld.set(baseWalls);wallConcreteWorld.set(witness.vertices,baseWalls.length);
++    }
++    console.info('F4_WALL_CONTACT_SOURCE',{material:witness.material,triangle:witness.triangle,
++     distance:witness.distance,localTriangles:witness.vertices.length/9,alreadyIncluded});
++   }else console.info('F4_WALL_CONTACT_SOURCE',{status:'UNRESOLVED'});
+    // Whole F4 physically installs every verified original source material.
+    // Admit source FLOOR/SLOPE classes and original FloorLine faces; each
+diff --git a/src/stage/F4ProvisionalWalls.ts b/src/stage/F4ProvisionalWalls.ts
+--- a/src/stage/F4ProvisionalWalls.ts
++++ b/src/stage/F4ProvisionalWalls.ts
+@@ -6,5 +6,5 @@
+ import {SurfaceFlags} from '../ink/types';
+ import type {RapierStagePhysics} from '../physics/RapierStagePhysics';
+-import {extractF4ConcreteWallTiles,type F4ConcreteWallTile} from './F4ConcreteWallTiles.mjs';
++import {extractF4ConcreteWallTiles,f4WallRowContainsWitness,F4_WALL_CONTACT_WITNESS,type F4ConcreteWallTile} from './F4ConcreteWallTiles.mjs';
+ import {selectF4ConnectedWallTiles} from './F4WallContinuity.mjs';
+ import {f4WalkableSupportNormal} from './F4PhysicalStageSafety.mjs';
+@@ -60,5 +60,5 @@
+  // Admit verified steep wall faces up to ~20 degrees from vertical. Exact
+  // source/Rapier backing and the live hit plane still gate every cell.
+- const rows=extractF4ConcreteWallTiles(vertices,64,true,.35);
++ const rows=extractF4ConcreteWallTiles(vertices,64,true,.35,F4_WALL_CONTACT_WITNESS);
+  const surfaces:PaintSurface[]=[];
+  const positions:number[][]=[];
+@@ -139,6 +139,12 @@
+  // ny=-.277 hit face could be registered. Keep up to 24 vertical tiles,
+  // then admit physically backed tilted tiles; unused slots return to vertical.
+- const verticalQuota=Math.max(1,limit-Math.ceil(limit/4));
+- const selectedKeys=new Set<string>();
++ const verticalQuota=Math.max(1,limit-Math.ceil(limit/4));
++ const selectedKeys=new Set<string>();
++ // At most one observed missing wall tile. All admission gates remain.
++ for(const row of candidates.filter(r=>f4WallRowContainsWitness(r,F4_WALL_CONTACT_WITNESS))){
++  const prepared=prepare(row);
++  if(!prepared||!f4WallRowContainsWitness(prepared,F4_WALL_CONTACT_WITNESS))continue;
++  selected.push(prepared);selectedKeys.add([row.planeKey,row.minU,row.minV].join(':'));break;
++ }
+  const append=(group:readonly Prepared[],budget:number)=>{
+   const available=group.filter(row=>!selectedKeys.has([row.planeKey,row.minU,row.minV].join(':')));
