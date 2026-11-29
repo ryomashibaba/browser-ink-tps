@@ -1,0 +1,46 @@
+{
+  "schema": "F4_FINAL_INTEGRATION_EVIDENCE_V1",
+  "date": "2026-11-29",
+  "scope": "isolated visible Chrome; real Pointer Lock and ordinary gameplay input",
+  "round": {
+    "durationSeconds": 180,
+    "observedSimulationMs": 179891,
+    "result": "TIME_UP",
+    "tick": 10837,
+    "humanPlusCpu": "1+7",
+    "pointerLockObserved": true,
+    "replayEntryVerified": true,
+    "replayStarted": true,
+    "cpu": {"shots":1776,"hits":84,"splats":23,"respawns":23,"specialAdmissions":20,"specialCannonCommands":772},
+    "formalAuthority": {"solids":25,"paintSurfaces":17,"navLinks":26,"scoreable":0},
+    "score": {"status":"HOLD","reason":"score-authority-incomplete","winner":"NONE"}
+  },
+  "wall": {
+    "realContactAdmitted": true,
+    "state": "SWIM_WALL",
+    "measuredAscentMetersApprox": 0.98,
+    "nextCellOwned": false,
+    "sustainedAscent": false,
+    "topTransfer": false,
+    "cause": "continued ascent reached an unowned contact cell; wall hold ended"
+  },
+  "runtime": {
+    "focusedVisibleRafIntervals":10228,
+    "fps":56.86,
+    "p50Ms":16.4,
+    "p95Ms":37.5,
+    "p99Ms":45.9,
+    "maxMs":183.4,
+    "intervalsOver33_3Ms":1005,
+    "startupTimingMs":{"appSynchronousConstruction":1496.8,"bootToAppConstructed":1792.5,"additionalFloorExtractionRegistration":1990.6,"scorePreparation":7090.8},
+    "startupFieldsOverlap":true
+  },
+  "verification": {
+    "build":"PASS",
+    "sourceTrafficRegression":"PASS: 4 files, 61 tests",
+    "playerControllerRegression":"PASS: 4 files, 53 tests",
+    "gitDiffCheck":"PASS"
+  },
+  "limitations": ["No formal winner established", "Wall top transfer not achieved", "Startup-pause and long-frame root causes unresolved"],
+  "privacy": "Aggregate evidence only; excludes raw captures and private terrain geometry."
+}
