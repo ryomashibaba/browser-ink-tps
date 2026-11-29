@@ -1,0 +1,89 @@
+{
+  "schema": "F4_FINAL_QUALITY_HANDOFF_V1",
+  "date": "2026-11-30",
+  "baseSharedHead": "5d664e5ac005feadfefc0b8ca1b5daf4fc9d079a",
+  "sourceBoundary": {
+    "solids": 25,
+    "paintSurfaces": 17,
+    "navigationLinks": 26,
+    "scoreable": 0,
+    "officialWinner": "NONE"
+  },
+  "changes": [
+    "Hide F4 PLAYER QA toggle and verbose CPU/radar telemetry while retaining teammate map and F8 QA.",
+    "Rename F4 radar header to BATTLE MAP / TEAM and label the canvas as the live teammate map."
+  ],
+  "latestShortTrial": {
+    "status": "TRIAL_OBSERVED",
+    "seconds": 25,
+    "pointerLock": true,
+    "matchState": "PLAYING",
+    "paused": false,
+    "cpuCount": 7,
+    "humanShots": 1,
+    "cpuShots": 265,
+    "errors": 0
+  },
+  "final180Trial": {
+    "status": "TRIAL_OBSERVED",
+    "durationSeconds": 180,
+    "elapsedWallMs": 189636,
+    "finalTick": 10837,
+    "timeUp": true,
+    "replayReady": true,
+    "replayPointerLockAndPlayStarted": true,
+    "errors": 0,
+    "humanShots": 1,
+    "cpuShots": 1545,
+    "cpuCombatHits": 39,
+    "cpuSplats": 11,
+    "cpuRespawns": 11,
+    "cpuPaintCellsChanged": 95210,
+    "finalPlayerHp": 100,
+    "finalInk": 100,
+    "systemSpecialLaunches": 33,
+    "provisionalWinner": "B",
+    "provisionalPercentA": 9.101,
+    "provisionalPercentB": 11.32,
+    "officialWinner": "NONE"
+  },
+  "performance": {
+    "trialFps": 92.494,
+    "p50Ms": 12.4,
+    "p95Ms": 16.6,
+    "p99Ms": 16.8,
+    "maxMs": 104.3,
+    "intervals": 16627,
+    "elapsedMs": 179762.2,
+    "previousVerifiedBaseline": {
+      "averageFps": 150.78,
+      "p95Ms": 8.5,
+      "maxMs": 91.7
+    },
+    "note": "Current 180s sample is below previous baseline; cause is not established. No default resolution or quality change was made.",
+    "startup": {
+      "bootToAppConstructedMs": 1404.2,
+      "f3lTotalMs": 1442.5,
+      "additionalFloorExtractionRegistrationMs": 1659.9,
+      "scorePreparationMs": 4794.5
+    }
+  },
+  "validation": {
+    "build": "PASS",
+    "buildNote": "Vite completed; existing large-chunk warning remains.",
+    "targetedRegression": {
+      "passedSuites": 6,
+      "passedTests": 109
+    },
+    "cameraCombatRegression": {
+      "passedTests": 11,
+      "failedTests": 1,
+      "failedAssertion": "F4 center-ray projectile swept Y remained undefined",
+      "diagnostic": "PlayCanvas reported Could not find current application",
+      "status": "HOLD_UNRESOLVED"
+    },
+    "scriptedInputStressRuns": "Two full scripted-key trials auto-paused on browser focus loss; the no-scheduled-key 180s round and replay passed.",
+    "browserDiagnostics": "Only favicon 404; no game exception or trial error."
+  },
+  "privacy": "Aggregated counters only; no source seed, world coordinates, trial paths, private assets or full browser logs."
+}
