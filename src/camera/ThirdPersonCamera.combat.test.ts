@@ -10,6 +10,7 @@ import {Team} from '../ink/types';
 import {initializeRapier,RapierStagePhysics} from '../physics/RapierStagePhysics';
 import {undertowT21dConnectivityQaStage} from '../stage/undertow/UndertowSpillwayConnectivityQa';
 import {nearestT21SourceSupportedLanding} from '../stage/undertow/UndertowPhase14ECpuHandoff';
+import {buildT21F4ResearchStage} from '../stage/undertow/UndertowT21F4PhotoRouteReconstruction';
 
 // Explicit UNIT fixtures, never native encounter evidence. Rendering/DOM only
 // are stubs; CPU hit-volume queries, flight and direct HP application are real.
@@ -187,6 +188,49 @@ describe('SOURCE combat center-ray distance',()=>{
   }
   expect(shoot(false)).toEqual({hp:100,hits:0});
   const corrected=shoot(true);expect(corrected.hp).toBeLessThan(100);expect(corrected.hits).toBe(1);
+ });
+
+ it('sweeps the F4 human projectile through the solved aim point and respects cadence after idle',()=>{
+  const stats=new PerformanceStats(),{cpu,target}=fixtureCpu(stats);
+  target.position.x=100;
+  const resources=new PlayerResources(stats),app={root:new Entity('UNIT_ONLY')};
+  const feedback={shot:vi.fn(),impact:vi.fn(),updateChargeVisual:vi.fn()};
+  const muzzle=new Vec3(0,1.5,0),aimPoint=new Vec3(0,1.5,10);
+  let sweptY:number|undefined;
+  const physics={
+   hasF4WholeResearchTrimesh:true,
+   f4PaintAtStageHit:()=>null,
+   castStageSegment:(from:Vec3,to:Vec3)=>{
+    if(from.z<aimPoint.z&&to.z>=aimPoint.z){
+     const fraction=(aimPoint.z-from.z)/(to.z-from.z);
+     sweptY=from.y+(to.y-from.y)*fraction;
+    }
+    return null;
+   }
+  };
+  const projectile=new ProjectileSystem(app as never,Array.from({length:17},(_,i)=>({id:`TEST_${i}`,intersectSegment:()=>null})) as never,physics as never,
+   {enqueue:vi.fn()} as never,resources,new CombatTargetSystem(app as never,stats,false),
+   cpu,feedback as never,stats);
+  projectile.enableNativeSourceHumanPhysicalContact(()=>'HUMAN');
+  projectile.enableF4RealPhysicalHitFeedback(buildT21F4ResearchStage(originalStage));
+  // The center-ray assertion uses the grounded first shot's accuracy.
+  stats.playerGrounded=true;
+  const aim=projectile.solvePlayerLaunchDirection(muzzle,aimPoint);
+  for(let i=0;i<100;i++)
+   // F4's human fire gate requires an alive, damageable shooter. Keep the
+   // fixture aligned with live play instead of silently testing a splatted actor.
+   projectile.fixedUpdate(1/60,i===0,false,muzzle,aim,Team.A,muzzle,true,true);
+  expect(sweptY).toBeDefined(); expect(Math.abs(sweptY!-aimPoint.y)).toBeLessThan(0.02);
+  expect(stats.shotsFired).toBe(1);
+  expect(stats.humanCpuDirectHits).toBe(0);
+
+  const shotTicks:number[]=[];
+  for(let i=0;i<12;i++){
+   const shots=stats.shotsFired;
+   projectile.fixedUpdate(1/60,true,false,muzzle,aim,Team.A,muzzle,true,true);
+   if(stats.shotsFired>shots)shotTicks.push(i);
+  }
+  expect(shotTicks).toEqual([0,6]);
  });
 });
 

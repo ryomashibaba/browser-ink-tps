@@ -1,4 +1,5 @@
 import {WEAPON_PROFILES,type WeaponId} from '../weapons/WeaponCatalog';
+import {f4AudioBus,priorityFor} from '../feedback/F4AudioBus.mjs';
 /** Real, source-only 60Hz combat audio. No network, original audio asset or game writes. */
 export type SourceCue='SHOT'|'DRY'|'THROW'|'EXPLODE'|'CPU_HIT'|'CPU_SPLAT'|'HURT'|'SPLAT'|'RESPAWN'|'TIME_UP'|'PAINT'|'REFILL'|'LAND'|'SWIM';
 export interface SourceAudioFrame {
@@ -128,6 +129,9 @@ export function sourceAudioMuteHotkey(
 }
 export class SourcePracticeAudio {
  private ctx:AudioContext|null=null;
+ private f4Mixer=false;
+ public enableF4Mixer():void{this.f4Mixer=true;}
+ public resetF4Mixer():void{if(this.f4Mixer){this.previous=null;this.last.clear();}}
  private noiseBuffer:AudioBuffer|null=null;
  private muted=false;
  private previous:SourceAudioFrame|null=null;
@@ -147,12 +151,22 @@ export class SourcePracticeAudio {
    'border-radius:8px;color:#eaffff;background:#041d2bef;font:700 11px system-ui';
   document.body.appendChild(n);this.notice=n;
   canvas.dataset.t21SourceAudio='WAITING_USER_GESTURE';
-  canvas.addEventListener('pointerdown',()=>{
+  // Initialize WebAudio on the first genuine gesture, including staging UI.
+  // Prepare the silent, suspended graph during an idle slice so the first
+  // genuine gesture only resumes it and does not wait on device creation.
+  const idleWindow=window as Window&{
+   requestIdleCallback?:(callback:()=>void,options?:{timeout:number})=>number
+  };
+  if(idleWindow.requestIdleCallback)
+   idleWindow.requestIdleCallback(()=>this.prepareContext(),{timeout:1600});
+  else window.setTimeout(()=>this.prepareContext(),900);
+  window.addEventListener('pointerdown',()=>{
    if(!this.muted)this.unlock();
   });
   window.addEventListener('keydown',event=>{
    if(!sourceAudioMuteHotkey(event,document.pointerLockElement===this.canvas))return;
    this.muted=!this.muted;
+   if(this.f4Mixer)f4AudioBus(this.canvas).setMuted(this.muted);
    if(!this.muted)this.unlock();
    this.canvas.dataset.t21SourceAudio=this.muted?'MUTED':
     this.ctx?'ENABLED':'UNAVAILABLE';
@@ -165,7 +179,21 @@ export class SourcePracticeAudio {
    if(document.pointerLockElement!==this.canvas)n.hidden=true;
   });
  }
+ private prepareContext():void{
+  if(this.muted)return;
+  if(this.f4Mixer){
+   const context=f4AudioBus(this.canvas).prepare();
+   if(context)this.ctx=context;
+   return;
+  }
+  if(this.ctx&&this.ctx.state!=='closed')return;
+  try{
+   if(typeof window.AudioContext!=='function')return;
+   this.ctx=new window.AudioContext({latencyHint:'interactive'});
+  }catch{/* The real gesture path retries if browser policy refuses prewarm. */}
+ }
  private unlock():void{
+  if(this.f4Mixer){this.ctx=f4AudioBus(this.canvas).unlock();this.canvas.dataset.t21SourceAudio=this.ctx?'ENABLED':'UNAVAILABLE';return;}
   if(this.ctx){
    if(this.ctx.state==='suspended')void this.ctx.resume().catch(()=>{});
    return;
@@ -179,13 +207,13 @@ export class SourcePracticeAudio {
    this.canvas.dataset.t21SourceAudio='ENABLED';
   }catch{this.canvas.dataset.t21SourceAudio='UNAVAILABLE';}
  }
- public observe(frame:SourceAudioFrame):void{
+ public observe(frame:SourceAudioFrame,handled?:ReadonlySet<SourceCue>):void{
   if(!this.notice.hidden&&performance.now()>this.noticeUntil)
    this.notice.hidden=true;
   const cues=sourceAudioCues(this.previous,frame);
   this.previous={...frame};
   if(this.muted||!this.ctx||this.ctx.state!=='running')return;
-  for(const cue of cues)this.play(cue,frame.weaponId);
+  for(const cue of cues)if(!handled?.has(cue))this.play(cue,frame.weaponId);
  }
  /** One short repeatable original waveform reused by all real impact cues.
   * 0.40 s mono at the device's sample rate; no per-shot allocation/fetch. */
@@ -212,6 +240,10 @@ export class SourcePracticeAudio {
   const volume=baseVolume*(tone?.volume??1);
   const wave=tone?.wave??baseWave;
   const now=ctx.currentTime;
+  if(this.f4Mixer){
+   f4AudioBus(this.canvas).play({frequency:freq,end:Math.max(end,20),duration,volume,wave,priority:priorityFor(cue),texture:sourceCueNoiseTexture(cue,weaponId)??undefined,key:'source-'+cue,cooldown});
+   return;
+  }
   if(now-(this.last.get(cue)??-Infinity)<cooldown)return;
   this.last.set(cue,now);
   try{

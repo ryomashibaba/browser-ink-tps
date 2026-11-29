@@ -679,17 +679,17 @@ export class ProjectileSystem {
     const fallingFire = !fireHeld && this.wasFireHeld;
 
     this.fireCooldown = Math.max(-0.5, this.fireCooldown - dt);
-    // Only the approved original-SOURCE firing-cadence gate.
+    // Native physical SOURCE SHOOTER/DUALIES must start a fresh press at real cadence.
     // Both SHOOTER and DUALIES add their interval to the countdown;
-    // idle -0.5s debt otherwise creates a false first-press volley flood.
+    // After idle, -0.5s cooldown debt otherwise floods the first held burst.
     // Preserve genuine 60 Hz cadence, all paid ink/projectiles and
     // post-roll DUALIES focus. Other weapons and frozen T20 unchanged.
-    if(this.b345SourceShooterOpeningEnabled&&
+    if((this.b345SourceShooterOpeningEnabled||this.f4PhysicalHitCueOn)&&
        (profile.weaponClass==='SHOOTER'||
         profile.weaponClass==='DUALIES')&&risingFire&&
        playerWeaponEnabled){
       const bounded=b345BoundOpeningCooldown(this.fireCooldown,dt);
-      if(bounded>this.fireCooldown)this.b345RealOpeningClamps++;
+      if(this.b345SourceShooterOpeningEnabled&&bounded>this.fireCooldown)this.b345RealOpeningClamps++;
       this.fireCooldown=bounded;
     }
     this.burstCooldown = Math.max(-0.5, this.burstCooldown - dt);
