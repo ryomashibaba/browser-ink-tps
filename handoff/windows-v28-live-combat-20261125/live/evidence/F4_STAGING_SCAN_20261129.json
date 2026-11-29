@@ -1,0 +1,10 @@
+{
+  "schema": "F4_STAGING_SCAN_EVIDENCE_V1",
+  "date": "2026-11-29",
+  "change": {"scope":"paused STAGING only","deadlineMs":20,"cellCap":32768,"activePlayDeadlineMs":3,"activePlayCellCap":1024,"authorityChanged":false},
+  "scorePreparationSamplesMs": {"before":5031.4,"cellCapOnlyIntermediate":5161.1,"final":4423.4,"observedReductionPercent":12.1,"controlledBenchmark":false},
+  "validation": {"build":"PASS","floorSupportRegression":"PASS: 3 tests","realPointerLockTrial":"PASS: 25 seconds","humanShotObserved":true,"cpuShotObserved":true},
+  "runtimeSample": {"focusedVisibleRafMs":25892.2,"p95Ms":8.3,"maxMs":74.9,"sevenCpuAverageMs":1.257,"sevenCpuPeakMs":8.9},
+  "wall": {"verifiedPaintImpactApproxMeters":[2.30,3.35,3.85],"opposingOwnedContactApproxMeters":4.46,"topTransfer":false,"interpretation":"normal ownership gate; continue after genuine repaint"},
+  "privacy": "Aggregate values only; excludes raw browser captures and terrain geometry."
+}

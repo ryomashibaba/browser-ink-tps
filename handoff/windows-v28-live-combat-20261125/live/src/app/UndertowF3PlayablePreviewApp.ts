@@ -7829,8 +7829,8 @@ export class UndertowF3PlayablePreviewApp{
    // Spend more of the pre-start frame budget completing real Rapier-backed
    // score cells. Preserve the bounded active-play scan budget.
    const staging=this.matchState==='STAGING'&&this.paused&&!this.f4SpecialProbe;
-   const deadline=performance.now()+(staging?12:3);
-   this.ink.scanF4ProvisionalTurf(staging?8192:1024,()=>performance.now()<deadline);
+   const deadline=performance.now()+(staging?20:3);
+   this.ink.scanF4ProvisionalTurf(staging?32768:1024,()=>performance.now()<deadline);
    const score=this.ink.readF4ProvisionalTurf();
    if(score&&score.status!=='BUILDING'&&this.f4ScorePreparationStartedAt>0&&
       !this.canvas.dataset.t21F4ScorePreparationMs){
