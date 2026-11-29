@@ -1,0 +1,166 @@
+diff --git a/src/projectile/ProjectileSystem.ts b/src/projectile/ProjectileSystem.ts
+--- a/src/projectile/ProjectileSystem.ts
++++ b/src/projectile/ProjectileSystem.ts
+@@ -1108,5 +1108,31 @@
+   }
+ 
+-  /** Clips an experimental special throw to the same physical muzzle path as live shots. */
++  /** Read-only full-charge Rail Charger terrain path; no actual charge,
++   * resource, damage, projectile or paint mutation. */
++  public previewF4RailStageContact(body:Vec3,desiredMuzzle:Vec3,target:Vec3,forward:Vec3){
++    const profile=this.currentPlayerWeapon;
++    if(!this.f4PlayableShooterControls||!this.physics.hasF4WholeResearchTrimesh||
++       profile.weaponClass!=='CHARGER'||!profile.charger)return null;
++    const muzzle=desiredMuzzle.clone(),direction=forward.clone();
++    const barrelContact=this.clipF4PlayerShooterMuzzle(body,muzzle);
++    this.solveF4PlayerMainAim(muzzle,target,direction,barrelContact);
++    const origin=this.clipF4Muzzle(this.f4MainMuzzleAnchor(body,muzzle),muzzle).clone();
++    const currentCharge=chargeFraction(profile,this.chargeSeconds);
++    const probe=(charge:number)=>{
++      const range=railCharge(charge).range;
++      const end=origin.clone().add(direction.clone().normalize().mulScalar(range));
++      const hit=this.physics.castStageSegment(origin,end,'ink-projectile');
++      const mapped=this.physics.f4PaintAtStageHit(hit,this.surfaces);
++      return {range,charge,surfaceId:mapped?.surface.id??null,
++        point:hit?.point.toArray()??null,distance:hit?.distance??null,
++        wall:!!mapped&&(mapped.surface.baseFlags&SurfaceFlags.Wall)!==0};
++    };
++    return {weapon:profile.id,origin:origin.toArray(),currentCharge,
++      chargeReady:this.chargeSeconds+1e-8>=profile.minChargeSeconds,
++      current:probe(currentCharge),full:probe(1),
++      note:'Terrain-only prediction; actual release, charge, actor and shield ordering remain authoritative.'};
++  }
++
++  /** Clips an experimental special throw to the same physical muzzle path as live shots. */
+   public clipF4SpecialMuzzle(body:Vec3,muzzle:Vec3):Vec3 {
+     return this.physics.hasF4WholeResearchTrimesh
+@@ -3373,11 +3399,22 @@
+     }
+ 
+-    if (paintWins && paintHit) {
+-      return { point: paintHit.worldPoint.clone(), paintHit, hitCombat: false };
+-    }
+-
+-    if (blockerHit) {
+-      return { point: blockerHit.point.clone(), paintHit: null, hitCombat: false };
+-    }
++    // Actual human charger ray, after all nearer actor/device/shield checks.
++    // Record only the real terrain contact, using the same witness schema
++    // as physical shooter rounds. No synthetic hit or ownership is created.
++    if(this.f4PlayableShooterControls&&this.physics.hasF4WholeResearchTrimesh&&
++       blockerHit?.normal&&Math.abs(blockerHit.normal.y)<.4){
++      const mapped=paintWins?paintHit:null;
++      this.f4WallContacts.push({frame:this.b367NativeFrame,weapon:this.currentPlayerWeapon.id,
++        point:blockerHit.point.toArray(),normal:blockerHit.normal.toArray(),
++        surfaceId:mapped?.surface.id??null,u:mapped?.u??null,v:mapped?.v??null});
++      if(this.f4WallContacts.length>64)this.f4WallContacts.shift();
++    }
++    if (paintWins && paintHit) {
++      return { point: paintHit.worldPoint.clone(), paintHit, hitCombat: false };
++    }
++
++    if (blockerHit) {
++      return { point: blockerHit.point.clone(), paintHit: null, hitCombat: false };
++    }
+ 
+     return { point: end, paintHit: null, hitCombat: false };
+diff --git a/src/app/UndertowF3PlayablePreviewApp.ts b/src/app/UndertowF3PlayablePreviewApp.ts
+--- a/src/app/UndertowF3PlayablePreviewApp.ts
++++ b/src/app/UndertowF3PlayablePreviewApp.ts
+@@ -3351,5 +3351,13 @@
+      this.player.getMuzzlePosition(forward,new Vec3()),this.camera.getAimTarget(new Vec3()),forward);
+    },
+-   // Read-only per-wall audit. No shot, ownership mutation, gauge or GPU write.
++   f4PreviewRailStageContact:()=>{
++    if(!this.f4ProvisionalTurfEnabled||!this.f4WholeTrimeshInstalled||
++       this.matchState!=='PLAYING'||this.paused||this.stopReason||!this.player.canShoot||
++       this.resources.currentHp<=0||document.pointerLockElement!==this.canvas)return null;
++    const forward=this.camera.getAimDirection(new Vec3());
++    return this.projectiles.previewF4RailStageContact(this.player.getPosition(new Vec3()),
++     this.player.getMuzzlePosition(forward,new Vec3()),this.camera.getAimTarget(new Vec3()),forward);
++   },
++   // Read-only per-wall audit. No shot, ownership mutation, gauge or GPU write.
+    f4AuditWallContactsOnStage:()=>{
+     if(!this.f4ProvisionalTurfEnabled||!this.f4WholeTrimeshInstalled||
+@@ -7643,6 +7651,7 @@
+  private update(dt:number){
+   try{
+-  this.updateW10B22OwnerTrial();
+-  if(this.f4ProvisionalTurfEnabled&&this.f4WholeTrimeshInstalled&&!this.stopReason&&this.matchState!=='TIME_UP'){
++  const scoreScanStart=this.b20ProfileStart();
++  this.updateW10B22OwnerTrial();
++  if(this.f4ProvisionalTurfEnabled&&this.f4WholeTrimeshInstalled&&!this.stopReason&&this.matchState!=='TIME_UP'){
+    // Spend more of the pre-start frame budget completing real Rapier-backed
+    // score cells. Preserve the bounded active-play scan budget.
+@@ -7658,5 +7667,6 @@
+    }
+   }
+-  // No player/CPU physics ticks with old colliders while F3L verifies.
++  this.b20ProfileStop('scoreScanAndOwnerTrial',scoreScanStart);
++  // No player/CPU physics ticks with old colliders while F3L verifies.
+   if(this.f4WholeTrimeshRequested&&!this.f4WholeTrimeshInstalled||this.f4LiveWorldPending())
+    this.paused=true;
+@@ -7754,6 +7764,7 @@
+    this.atlas.flush(GAME_CONFIG.ink.maxGpuPaintEventsPerFrame);
+    this.coordinator.flushF4WallAtlas(16);
+-   this.b20ProfileStop('inkAtlasMeshBuild',atlasStart);
+-   this.refreshF4CombatReticle();
++   this.b20ProfileStop('inkAtlasMeshBuild',atlasStart);
++   const hudStart=this.b20ProfileStart();
++   this.refreshF4CombatReticle();
+    this.refreshB23PaintFeedback();
+    if(this.renderedFrames%6===0)this.refreshB25PaintRun();
+@@ -7782,6 +7793,7 @@
+    // can lag one B401 cycle even though the same-frame native data moved on.
+    // Never change paint owners, scoreable surfaces, or simulation ticks.
+-   this.refreshB414RealtimeInkHud();
+-  }catch(error){
++   this.refreshB414RealtimeInkHud();
++   this.b20ProfileStop('liveHudAndRadar',hudStart);
++  }catch(error){
+    // Never hide an unsafe source collision or guess a navigation patch.
+    // The visible session freezes, preserving the exact failing actor foot.
+@@ -8833,22 +8845,25 @@
+     (event.lastBombOutcomeTick??-1)>=(event.lastImpactTick??-1));
+   const visible=bombFirst||event.showPaintConfirmation;
+-  this.b23PaintMarker.dataset.t21BombOutcome=bombFirst?
+-   (event.lastBombOutcome??'UNKNOWN'):'NONE';
+-  this.b23PaintMarker.hidden=!visible||
+-   this.survey.snapshot().active||this.galleryIndex>=0||this.paused||
+-   !!this.stopReason;
+-  if(this.b23PaintMarker.hidden)return;
+-  // No ink victory from zero changed cells, no unsupported physics-miss claim.
+-  this.b23PaintMarker.textContent=bombFirst?
+-   event.lastBombOutcome==='NEW_CELLS'?
+-    'BOMB INK · +'+event.lastBombOutcomeChangedCells+' real cells':
+-   event.lastBombOutcome==='STAMP_ZERO_CHANGE'?
+-    'BOMB STAMP · 0 new cells':
+-   event.lastBombOutcome==='NO_CERTIFIED_STAMP'?
+-    'BOMB · no certified ink stamp':
+-    'BOMB · multiple blasts, ink unresolved':
+-   'INK CONTACT · +'+event.lastImpactChangedCells+' cells';
+-  const age=bombFirst?(event.bombOutcomeElapsedTicks??0):(event.elapsedTicks??0);
+-  this.b23PaintMarker.style.opacity=String(Math.max(.2,1-age/36));
++  const marker=this.b23PaintMarker;
++  const outcome=bombFirst?(event.lastBombOutcome??'UNKNOWN'):'NONE';
++  if(marker.dataset.t21BombOutcome!==outcome)marker.dataset.t21BombOutcome=outcome;
++  const hidden=!visible||this.survey.snapshot().active||this.galleryIndex>=0||
++   this.paused||!!this.stopReason;
++  if(marker.hidden!==hidden)marker.hidden=hidden;
++  if(hidden)return;
++  // Same native evidence and text, without replacing a text node each rAF.
++  const text=bombFirst?
++   event.lastBombOutcome==='NEW_CELLS'?
++    'BOMB INK · +'+event.lastBombOutcomeChangedCells+' real cells':
++   event.lastBombOutcome==='STAMP_ZERO_CHANGE'?
++    'BOMB STAMP · 0 new cells':
++   event.lastBombOutcome==='NO_CERTIFIED_STAMP'?
++    'BOMB · no certified ink stamp':
++    'BOMB · multiple blasts, ink unresolved':
++   'INK CONTACT · +'+event.lastImpactChangedCells+' cells';
++  if(marker.textContent!==text)marker.textContent=text;
++  const age=bombFirst?(event.bombOutcomeElapsedTicks??0):(event.elapsedTicks??0);
++  const opacity=String(Math.max(.2,1-age/36));
++  if(marker.style.opacity!==opacity)marker.style.opacity=opacity;
+  }
+  private sourceFrameQualitySnapshot(){
