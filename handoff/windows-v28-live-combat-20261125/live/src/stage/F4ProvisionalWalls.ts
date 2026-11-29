@@ -5,7 +5,7 @@ import {createInkSurfaceMaterial,configureF4InkVisual} from '../ink/InkSurfaceMa
 import {PaintSurface} from '../ink/PaintSurface';
 import {SurfaceFlags} from '../ink/types';
 import type {RapierStagePhysics} from '../physics/RapierStagePhysics';
-import {extractF4ConcreteWallTiles,type F4ConcreteWallTile} from './F4ConcreteWallTiles.mjs';
+import {extractF4ConcreteWallTiles,f4WallRowContainsWitness,F4_WALL_CONTACT_WITNESS,type F4ConcreteWallTile} from './F4ConcreteWallTiles.mjs';
 import {selectF4ConnectedWallTiles} from './F4WallContinuity.mjs';
 import {f4WalkableSupportNormal} from './F4PhysicalStageSafety.mjs';
 import {PLAYER_CHARACTER_PHYSICS} from '../player/PlayerCharacterPhysics';
@@ -19,7 +19,8 @@ export function prepareF4ProvisionalWalls(app:AppBase,physics:RapierStagePhysics
  report?:(probe:Readonly<{sourceTriangles:number;verticalTriangles:number;axisAlignedVerticalTriangles:number;
   rapierBackedTriangles:number;nearbySupportedBases:number;axisWallCandidates:number;accessibleRoots:number;
   physicallyBackedCandidates:number;maxBackedCells:number;
-  selectedTiles:number;selectedTiltedTiles:number;registeredSurfaces:number}>)=>void){
+  selectedTiles:number;selectedTiltedTiles:number;registeredSurfaces:number;
+  witnessCandidates:number;witnessSelectedSurfaceId:string|null}>)=>void){
  if(!physics.hasF4WholeResearchTrimesh)return null;
  const cell=GAME_CONFIG.ink.cellSizeMeters;
  if(cell!==.125)return null;
@@ -59,7 +60,7 @@ export function prepareF4ProvisionalWalls(app:AppBase,physics:RapierStagePhysics
  }
  // Admit verified steep wall faces up to ~20 degrees from vertical. Exact
  // source/Rapier backing and the live hit plane still gate every cell.
- const rows=extractF4ConcreteWallTiles(vertices,64,true,.35);
+ const rows=extractF4ConcreteWallTiles(vertices,64,true,.35,F4_WALL_CONTACT_WITNESS);
  const surfaces:PaintSurface[]=[];
  const positions:number[][]=[];
  type Prepared=F4ConcreteWallTile&{surface?:PaintSurface};
@@ -106,11 +107,24 @@ export function prepareF4ProvisionalWalls(app:AppBase,physics:RapierStagePhysics
    new Vec3(row.uAxis[0]!,row.uAxis[1]!,row.uAxis[2]!),
    new Vec3(row.vAxis[0]!,row.vAxis[1]!,row.vAxis[2]!),
    row.width,row.height,cell,SurfaceFlags.Paintable|SurfaceFlags.Swimmable|SurfaceFlags.Wall,
-   GAME_CONFIG.ink.dirtyTileCells);
+   GAME_CONFIG.ink.dirtyTileCells,
+   f4WallRowContainsWitness(row,F4_WALL_CONTACT_WITNESS)?{
+    u:Math.max(0,Math.min(row.width-1e-5,
+     F4_WALL_CONTACT_WITNESS.point[0]*row.uAxis[0]+F4_WALL_CONTACT_WITNESS.point[1]*row.uAxis[1]+
+     F4_WALL_CONTACT_WITNESS.point[2]*row.uAxis[2]-row.minU)),
+    v:Math.max(0,Math.min(row.height-1e-5,
+     F4_WALL_CONTACT_WITNESS.point[0]*row.vAxis[0]+F4_WALL_CONTACT_WITNESS.point[1]*row.vAxis[1]+
+     F4_WALL_CONTACT_WITNESS.point[2]*row.vAxis[2]-row.minV))
+   }:undefined);
   let backed=0;
   for(let y=0;y<n;y++)for(let x=0;x<n;x++){
    const index=surface.index(x,y);
-   if(!mask[index]||!physics.hasF4PaintBacking(surface,(x+.5)*cell,(y+.5)*cell)){
+   const witness=surface.physicalBackingWitness;
+   const wx=witness?Math.floor(witness.u/cell):-1,wy=witness?Math.floor(witness.v/cell):-1;
+   const isWitness=!!witness&&x===wx&&y===wy;
+   if(!mask[index]||!(isWitness?
+     physics.hasF4PaintBacking(surface,witness!.u,witness!.v):
+     physics.hasF4PaintBacking(surface,(x+.5)*cell,(y+.5)*cell))){
     surface.flagsGrid[index]=0;mask[index]=0;
    }else backed++;
   }
@@ -140,6 +154,12 @@ export function prepareF4ProvisionalWalls(app:AppBase,physics:RapierStagePhysics
  // then admit physically backed tilted tiles; unused slots return to vertical.
  const verticalQuota=Math.max(1,limit-Math.ceil(limit/4));
  const selectedKeys=new Set<string>();
+ // At most one observed missing wall tile. All admission gates remain.
+ for(const row of candidates.filter(r=>f4WallRowContainsWitness(r,F4_WALL_CONTACT_WITNESS))){
+  const prepared=prepare(row);
+  if(!prepared||!f4WallRowContainsWitness(prepared,F4_WALL_CONTACT_WITNESS))continue;
+  selected.push(prepared);selectedKeys.add([row.planeKey,row.minU,row.minV].join(':'));break;
+ }
  const append=(group:readonly Prepared[],budget:number)=>{
   const available=group.filter(row=>!selectedKeys.has([row.planeKey,row.minU,row.minV].join(':')));
   const added=selectF4ConnectedWallTiles(available,()=>true,prepare,budget);

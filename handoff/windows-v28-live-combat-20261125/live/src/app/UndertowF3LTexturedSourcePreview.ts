@@ -8,6 +8,7 @@ import {ADDRESS_REPEAT,BLEND_NONE,BLEND_NORMAL,CULLFACE_NONE,Color,Entity,
  StandardMaterial,Texture,SHADERLANGUAGE_GLSL,Vec3,type AppBase} from 'playcanvas';
 import {T21_F3G_SOURCE_SHA256} from './UndertowF3GWholeSourcePreview';
 import {f4StageMaterialLook,f4FloorAnisotropy} from './F4StageMaterialLook.mjs';
+import {traceF4WallWitness,F4_WALL_CONTACT_WITNESS} from '../stage/F4ConcreteWallTiles.mjs';
 import {B256_APERTURE_FOCUS,b256OpticalMaterialEligible}
  from './B256SourceOpticalAperture';
 import {traceB257SourceOpticalRays,type B257OpticalMesh}
@@ -472,7 +473,19 @@ export async function loadF3lTexturedSource(
    const retainedSupportGroups=f4RetainedSeedModelVertices.materials
     .filter(group=>group.kind==='SUPPORT').map(group=>group.positions);
    const wallGroups=[...concreteGroups,...retainedSupportGroups];
-   const wallConcreteWorld=toWorld(wallGroups,wallGroups.reduce((n,g)=>n+g.length,0));
+   const baseWalls=toWorld(wallGroups,wallGroups.reduce((n,g)=>n+g.length,0));
+   const witness=traceF4WallWitness(originalStatic,manifest.materials,F4_WALL_CONTACT_WITNESS);
+   let wallConcreteWorld=baseWalls;
+   if(witness){
+    // Existing admitted materials already contribute their exact faces.
+    const alreadyIncluded=/^Fld_Temple01_(?:WallConcrete00|WallFence00|WallMetal00)$/.test(witness.material);
+    if(!alreadyIncluded){
+     wallConcreteWorld=new Float32Array(baseWalls.length+witness.vertices.length);
+     wallConcreteWorld.set(baseWalls);wallConcreteWorld.set(witness.vertices,baseWalls.length);
+    }
+    console.info('F4_WALL_CONTACT_SOURCE',{material:witness.material,triangle:witness.triangle,
+     distance:witness.distance,localTriangles:witness.vertices.length/9,alreadyIncluded});
+   }else console.info('F4_WALL_CONTACT_SOURCE',{status:'UNRESOLVED'});
    // Whole F4 physically installs every verified original source material.
    // Admit source FLOOR/SLOPE classes and original FloorLine faces; each
    // raster cell still needs geometric mask and live Rapier support. The

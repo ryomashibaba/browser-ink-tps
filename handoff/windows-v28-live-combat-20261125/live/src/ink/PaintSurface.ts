@@ -138,12 +138,18 @@ export class PaintSurface {
     public readonly cellSize: number,
     public readonly baseFlags: SurfaceFlags,
     public readonly tileSizeCells: number,
-    public readonly footprint?: StageFootprint
+    public readonly footprint?: StageFootprint,
+    public readonly physicalBackingWitness?:Readonly<{u:number;v:number}>
   ) {
     if (!Number.isFinite(widthMeters) || widthMeters <= 0) throw new Error(`PaintSurface ${id} has invalid width.`);
     if (!Number.isFinite(heightMeters) || heightMeters <= 0) throw new Error(`PaintSurface ${id} has invalid height.`);
     if (!Number.isFinite(cellSize) || cellSize <= 0) throw new Error(`PaintSurface ${id} has invalid cell size.`);
     if (!Number.isInteger(tileSizeCells) || tileSizeCells <= 0) throw new Error(`PaintSurface ${id} has invalid tile size.`);
+    if(physicalBackingWitness&&(!Number.isFinite(physicalBackingWitness.u)||
+       !Number.isFinite(physicalBackingWitness.v)||physicalBackingWitness.u<0||
+       physicalBackingWitness.v<0||physicalBackingWitness.u>widthMeters||
+       physicalBackingWitness.v>heightMeters))
+      throw new Error(`PaintSurface ${id} has invalid physical backing witness.`);
     if (this.uAxis.lengthSq() < 1e-10 || this.vAxis.lengthSq() < 1e-10) {
       throw new Error(`PaintSurface ${id} has a zero-length basis axis.`);
     }

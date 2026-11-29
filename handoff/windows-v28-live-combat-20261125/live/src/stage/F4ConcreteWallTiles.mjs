@@ -1,6 +1,97 @@
 // Candidate wall tiles are clipped from verified concrete source triangles.
 // Their local basis follows the exact vertical plane; no rectangle is invented.
-export function extractF4ConcreteWallTiles(vertices,limit=12,includeLow=false,maxAbsNormalY=.1) {
+// Actual unmapped Pulse Sprayer stage contact, trial 2026-11-29 frame 642.
+// This is a search witness, NEVER a synthetic wall/paint/physics authorization.
+export const F4_WALL_CONTACT_WITNESS=Object.freeze({
+ point:Object.freeze([-4.664796276249154,1.5252505359645019,19.766006906829716]),
+ normal:Object.freeze([0.44018998742103577,0,0.8979047536849976])
+});
+const f4Dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+function f4SourceTriangleContainsWitness(vertices,witness){
+ const p=witness?.point,n=witness?.normal;
+ if(!p||!n||p.length!==3||n.length!==3)return false;
+ for(let i=0;i<vertices.length;i+=9){
+  const a=[vertices[i],vertices[i+1],vertices[i+2]],
+   ab=[vertices[i+3]-a[0],vertices[i+4]-a[1],vertices[i+5]-a[2]],
+   ac=[vertices[i+6]-a[0],vertices[i+7]-a[1],vertices[i+8]-a[2]];
+  if(![...a,...ab,...ac].every(Number.isFinite))continue;
+  const N=[ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]],mag=Math.hypot(...N);
+  if(mag<1e-7)continue;
+  for(let k=0;k<3;k++)N[k]/=mag;
+  if(Math.abs(f4Dot(N,n))<.999||Math.abs(N[1])>=.35)continue;
+  const signed=f4Dot(N,p)-f4Dot(N,a);
+  if(Math.abs(signed)>.025)continue;
+  const v=p.map((x,k)=>x-a[k]-signed*N[k]);
+  const aa=f4Dot(ab,ab),bb=f4Dot(ac,ac),abDot=f4Dot(ab,ac),av=f4Dot(ab,v),bv=f4Dot(ac,v),den=aa*bb-abDot*abDot;
+  if(den<=1e-12)continue;
+  const u=(bb*av-abDot*bv)/den,t=(aa*bv-abDot*av)/den;
+  if(u>=-.0001&&t>=-.0001&&u+t<=1.0001)return true;
+ }
+ return false;
+}
+// Select exact verified source triangles from one uniquely identified material.
+// Require actual point-in-triangle projection and near-identical normal/plane.
+export function traceF4WallWitness(vertices,groups,witness){
+ if(vertices.length%9||!witness||!Array.isArray(groups)||!groups.length)return null;
+ const p=witness.point,n=witness.normal;
+ if(!p||!n||p.length!==3||n.length!==3||![...p,...n].every(Number.isFinite)||
+    Math.abs(Math.hypot(...n)-1)>.001||Math.abs(n[1])>=.35)return null;
+ let total=0;for(const g of groups){if(!Number.isInteger(g.triangles)||g.triangles<0)return null;total+=g.triangles;}
+ if(total*9!==vertices.length)return null;
+ const nearby=(i,r)=>[0,1,2].every(k=>p[k]>=Math.min(vertices[i+k],vertices[i+k+3],vertices[i+k+6])-r&&
+   p[k]<=Math.max(vertices[i+k],vertices[i+k+3],vertices[i+k+6])+r);
+ const plane=(i)=>{
+  const a=[vertices[i],vertices[i+1],vertices[i+2]],
+   ab=[vertices[i+3]-a[0],vertices[i+4]-a[1],vertices[i+5]-a[2]],
+   ac=[vertices[i+6]-a[0],vertices[i+7]-a[1],vertices[i+8]-a[2]];
+  const N=[ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]],mag=Math.hypot(...N);
+  if(!Number.isFinite(mag)||mag<1e-7)return null;
+  for(let k=0;k<3;k++)N[k]/=mag;
+  if(Math.abs(f4Dot(N,n))<.999||Math.abs(N[1])>=.35)return null;
+  if(f4Dot(N,n)<0)for(let k=0;k<3;k++)N[k]*=-1;
+  return {a,ab,ac,N,d:f4Dot(N,a)};
+ };
+ const matches=[];let start=0;
+ for(const g of groups){
+  const end=start+g.triangles*9;
+  for(let i=start;i<end;i+=9){
+   if(!nearby(i,.04))continue;
+   const q=plane(i);if(!q)continue;
+   const signed=f4Dot(q.N,p)-q.d,dist=Math.abs(signed);
+   if(dist>.025)continue;
+   const v=p.map((x,k)=>x-q.a[k]-signed*q.N[k]);
+   const aa=f4Dot(q.ab,q.ab),bb=f4Dot(q.ac,q.ac),ab=f4Dot(q.ab,q.ac),av=f4Dot(q.ab,v),bv=f4Dot(q.ac,v),den=aa*bb-ab*ab;
+   if(den<=1e-12)continue;
+   const u=(bb*av-ab*bv)/den,t=(aa*bv-ab*av)/den;
+   if(u<-.0001||t<-.0001||u+t>1.0001)continue;
+   matches.push({i,start,end,name:g.name,dist,q});
+  }
+  start=end;
+ }
+ matches.sort((a,b)=>a.dist-b.dist||a.i-b.i);
+ const best=matches[0];if(!best)return null;
+ // Ambiguous coincident material is not authorization for extra geometry.
+ if(matches.some(m=>m.start!==best.start&&m.dist-best.dist<=.002))return null;
+ const chosen=[];
+ for(let i=best.start;i<best.end;i+=9){
+  if(!nearby(i,6))continue;
+  const q=plane(i);if(!q||f4Dot(q.N,best.q.N)<.99999||
+    [0,3,6].some(j=>Math.abs(f4Dot(best.q.N,[vertices[i+j],vertices[i+j+1],vertices[i+j+2]])-best.q.d)>.006))continue;
+  if(chosen.length>=256*9)return null;
+  for(let j=0;j<9;j++)chosen.push(vertices[i+j]);
+ }
+ if(!chosen.length)return null;
+ return {material:best.name,triangle:best.i/9,distance:best.dist,vertices:new Float32Array(chosen)};
+}
+export function f4WallRowContainsWitness(row,witness){
+ const p=witness.point,n=witness.normal;
+ if(Math.abs(f4Dot(row.normal,n))<.999||Math.abs(f4Dot(row.normal,p)-row.plane)>.025)return false;
+ const u=f4Dot(row.uAxis,p)-row.minU,v=f4Dot(row.vAxis,p)-row.minV;
+ const x=Math.floor(u/.125),y=Math.floor(v/.125),w=Math.round(row.width/.125),h=Math.round(row.height/.125);
+ return x>=0&&y>=0&&x<w&&y<h&&row.mask[y*w+x]!==0;
+}
+
+export function extractF4ConcreteWallTiles(vertices,limit=12,includeLow=false,maxAbsNormalY=.1,witness=null) {
   const tile=6,cell=.125,n=48,bins=new Map(),planes=new Map();
   if(vertices.length%9||!Number.isInteger(limit)||limit<1||limit>64||
      !Number.isFinite(maxAbsNormalY)||maxAbsNormalY<=0||maxAbsNormalY>=.5)
@@ -87,7 +178,18 @@ export function extractF4ConcreteWallTiles(vertices,limit=12,includeLow=false,ma
     }
   }
   const rows=[];
+  const witnessOnSource=!!witness&&f4SourceTriangleContainsWitness(vertices,witness);
   for(const row of bins.values()){
+    // A real point contact can land inside a source-triangle sliver that
+    // misses all five ordinary cell probes. Admit only its exact source cell;
+    // prepareF4ProvisionalWalls still requires Rapier backing for that cell.
+    if(witnessOnSource&&Math.abs(f4Dot(row.normal,witness.normal))>=.999&&
+       Math.abs(f4Dot(row.normal,witness.point)-row.plane)<=.025){
+      const u=f4Dot(row.uAxis,witness.point)-row.minU,
+        v=f4Dot(row.vAxis,witness.point)-row.minV,
+        x=Math.floor(u/cell),y=Math.floor(v/cell);
+      if(x>=0&&y>=0&&x<n&&y<n&&row.positions.length>0)row.mask[y*n+x]=31;
+    }
     let cells=0,maxColumn=0,lowest=Infinity;
     for(let x=0;x<n;x++){let column=0;for(let y=0;y<n;y++){
       const k=y*n+x;row.mask[k]=row.mask[k]===31?1:0;
@@ -108,7 +210,9 @@ export function extractF4ConcreteWallTiles(vertices,limit=12,includeLow=false,ma
       selected=[...vertical.slice(0,limit-tiltedQuota),...tilted.slice(0,tiltedQuota)];
     if(selected.length<limit)selected.push(...vertical.slice(limit-tiltedQuota));
     if(selected.length<limit)selected.push(...tilted.slice(tiltedQuota));
-    return selected.slice(0,limit);
+    // Promote only a real, fully masked witness cell, not arbitrary nearby rows.
+    const witnessed=witness?rows.filter(row=>f4WallRowContainsWitness(row,witness)):[];
+    return [...new Set([...witnessed,...selected])].slice(0,limit);
   }
   return rows.slice(0,limit);
 }

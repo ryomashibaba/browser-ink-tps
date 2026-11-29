@@ -71,6 +71,17 @@ describe('F4 concrete wall tiles',()=>{
   expect(Math.abs(row?.normal[1]??0)).toBeGreaterThan(.25);
   expect(Math.abs(row?.normal[1]??0)).toBeLessThan(.35);
  });
+ it('keeps the exact witnessed source cell when a real triangle sliver misses cell probes',()=>{
+  const witness={point:[-4.664796276249154,1.5252505359645019,19.766006906829716],
+   normal:[.44018998742103577,0,.8979047536849976]};
+  const u=[witness.normal[2],0,-witness.normal[0]],v=[0,1,0],p=witness.point;
+  const point=(a,b)=>p.map((x,i)=>x+u[i]*a+v[i]*b);
+  const a=point(-.009,-.009),b=point(.009,-.009),c=point(0,.009);
+  const rows=extractF4ConcreteWallTiles(new Float32Array([...a,...b,...c]),64,true,.35,witness);
+  expect(rows).toHaveLength(1);
+  expect(rows[0].cells).toBe(1);
+  expect(rows[0].mask.reduce((sum,cell)=>sum+cell,0)).toBe(1);
+ });
  it('reserves bounded candidate slots for tilted faces behind many vertical planes',()=>{
   const walls=[];
   for(let i=0;i<64;i++){

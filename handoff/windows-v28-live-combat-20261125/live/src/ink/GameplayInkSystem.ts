@@ -103,7 +103,16 @@ export class GameplayInkSystem {
         const v=Math.min((y+.5)*surface.cellSize,surface.heightMeters-.0001);
         cache[index]=this.backedCell(surface,u,v)?1:2;
       }else{
-      const u=x*surface.cellSize,v=y*surface.cellSize;
+       const witness=surface.physicalBackingWitness;
+       const witnessX=witness?Math.floor(witness.u/surface.cellSize):-1;
+       const witnessY=witness?Math.floor(witness.v/surface.cellSize):-1;
+       if(witness&&index===surface.index(witnessX,witnessY)){
+        // A single source-triangle sliver cell may be admitted by its exact
+        // Rapier-backed witness point; every other wall cell retains the
+        // five-point whole-cell backing requirement.
+        cache[index]=this.backedCell(surface,witness.u,witness.v)?1:2;
+       }else{
+        const u=x*surface.cellSize,v=y*surface.cellSize;
       const u1=Math.min(u+surface.cellSize,surface.widthMeters)-.0001;
       const v1=Math.min(v+surface.cellSize,surface.heightMeters)-.0001;
       cache[index]=this.backedCell(surface,u+.0001,v+.0001)&&
@@ -111,6 +120,7 @@ export class GameplayInkSystem {
         this.backedCell(surface,u+.0001,v1)&&
         this.backedCell(surface,u1,v1)&&
         this.backedCell(surface,(u+u1)*.5,(v+v1)*.5)?1:2;
+       }
       }
     }
     return cache[index]===1;
