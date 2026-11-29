@@ -1,0 +1,70 @@
+{
+  "schema": "F4_FINAL_QUALITY_EVIDENCE_V1",
+  "date": "2026-11-29",
+  "researchHead": "bd54fe7de3669f1a1864bde3a0df0d7d563bc09c",
+  "patches": {
+    "wallStanceVisibility": "23d4ebc0d6412bb48121eb52292ac2abfa42ad64",
+    "hiddenResearchHud": "already-applied-locally-and-reconciled-to-shared-source"
+  },
+  "build": { "status": "PASS", "command": "npm run build" },
+  "regressions": {
+    "passedFiles": 4,
+    "passedTests": 67,
+    "sourceTrafficSuite": { "passed": 16, "failed": 3, "failure": "legacy test fixtures omit initialized patrol-navigation member" }
+  },
+  "realMatches": {
+    "fullDurationSeconds": 180,
+    "completedToTimeUp": 2,
+    "replayVerified": true,
+    "formalAuthority": [25, 17, 26, 0],
+    "officialWinner": "NONE"
+  },
+  "naturalCpuCombat": {
+    "cpuShots": 1532,
+    "cpuContacts": 87,
+    "cpuSplats": 22,
+    "cpuRespawns": 22,
+    "humanHpLoss": 120,
+    "humanContacts": 2,
+    "injectedHits": 0
+  },
+  "framePacing": {
+    "visibleFocusedRafSeconds": 179.9,
+    "intervals": 13018,
+    "p50Ms": 12.5,
+    "p95Ms": 16.8,
+    "p99Ms": 20.9,
+    "maxMs": 233.3,
+    "over50ms": 15,
+    "over100ms": 1,
+    "maxPhase": "NATURAL_SPECIAL_PRESS_1",
+    "maxLongAnimationFrameBlockingMs": 0,
+    "playcanvasCallbackMs": 16.8,
+    "separateNoSpecialTrialMaxMs": 75,
+    "preservedPriorMax91_7Ms": false
+  },
+  "startup": {
+    "longAnimationFrameMs": 5524.4,
+    "blockingMs": 5474.1,
+    "phase": "PRE_MATCH_ACTIVE",
+    "attribution": "F3L terrain preview and PlayCanvas",
+    "audioContext": "running 48kHz stereo after trusted activation",
+    "improved": false
+  },
+  "wall": {
+    "actualRailChargerRegisteredWallContacts": 2,
+    "registeredWallCells": 660,
+    "newRasterCellsChanged": [184, 186, 218],
+    "gpuBeforeAfterViewedLocally": true,
+    "wallAttachObserved": false,
+    "observedClimbState": "SQUID_DRY",
+    "topTransferVerified": false,
+    "artificialContactOrPaint": false
+  },
+  "privacy": {
+    "rawLogsShared": false,
+    "screenshotsShared": false,
+    "privateMaterialShared": false,
+    "coordinatesAndActorIdsShared": false
+  }
+}

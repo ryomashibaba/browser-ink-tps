@@ -3426,33 +3426,54 @@ export class UndertowF3PlayablePreviewApp{
     if(!bodySupport||Math.abs(bodySupport.point.y-foot.y)>.25)
      return {status:'HOLD',reason:'CURRENT_RAPIER_SUPPORT_MISSING'};
     const nav=this.f4WholeStudyNav??this.nav;
-    const heights=[12,8,4,2,0];
+    // Explore actual support layers near the target height, not just the
+    // uppermost floor. Filter blocked stances before expensive path audits.
+    const heights=[point.y+.5,point.y+2,point.y+4,point.y+8,
+     point.y-.5,point.y-2,point.y-4,point.y-8,Math.max(body.y,point.y)+12];
+    const distances=[1.5,2,2.5,3,4,5,6,8];
+    const candidates=distances.flatMap(distance=>
+     heights.map(startY=>({distance,startY})));
+    const seenSupports=new Set<string>();
     const attempts=[];
-    for(const distance of [1.5,2,2.5,3,4]){
+    for(const {distance,startY} of candidates){
      const x=point.x+surface.normal.x*side*distance;
      const z=point.z+surface.normal.z*side*distance;
-     let support=null,firstHit:null|{point:number[];normal:number[];solidId:string|null}=null;
-     for(const rise of heights){
-      const from=new Vec3(x,Math.max(body.y,point.y)+rise,z);
-      const to=new Vec3(x,Math.min(body.y,point.y)-24,z);
-      const hit=this.physics.castStageSegment(from,to,'ink-projectile');
-      if(hit&&!firstHit)firstHit={point:hit.point.toArray(),
-       normal:hit.normal?.toArray()??[0,0,0],solidId:hit.solidId??null};
-      if(hit?.normal&&f4WalkableSupportNormal(
-         hit.normal.y,PLAYER_CHARACTER_PHYSICS.maxSlopeClimbAngleRadians)){
-       support=hit;break;
-      }
-     }
+     const from=new Vec3(x,startY,z);
+     const to=new Vec3(x,Math.min(body.y,point.y)-24,z);
+     const support=this.physics.castStageSegment(from,to,'ink-projectile');
+     const firstHit=support?{point:support.point.toArray(),
+      normal:support.normal?.toArray()??[0,0,0],solidId:support.solidId??null}:null;
      const attempt:{clearance:number;firstHit:typeof firstHit;floorPoint?:number[];
       navProjection?:number|null;navPath?:Readonly<Record<string,unknown>>;
       capsuleRoute?:Readonly<Record<string,unknown>>;
+      stanceRay?:{mappedSurfaceId:string|null;hitPoint:number[]|null};
       step?:{point:number[]|null;projection:number|null;support:string|null;gap:number|null};
-      reason?:string}=
-      {clearance:distance,firstHit};
-     if(!support){attempt.reason='NO_WALKABLE_FIRST_SEGMENT_HIT';attempts.push(attempt);continue;}
+      reason?:string}={clearance:distance,firstHit};
+     if(!support?.normal||!f4WalkableSupportNormal(
+        support.normal.y,PLAYER_CHARACTER_PHYSICS.maxSlopeClimbAngleRadians)){
+      attempt.reason='NO_WALKABLE_FIRST_SEGMENT_HIT';attempts.push(attempt);continue;
+     }
+     const key=distance+':'+Math.round(support.point.y*1000);
+     if(seenSupports.has(key))continue;
+     seenSupports.add(key);
      const goalFoot=support.point.clone();
      attempt.floorPoint=goalFoot.toArray();
      const goalBody=goalFoot.clone().add(new Vec3(0,off,0));
+     // Approximate human chest-to-cell sightline (not the real muzzle,
+     // weapon range, camera aim or actual shot). Live preview remains required.
+     const sightStart=goalBody.clone().add(new Vec3(0,.42,0));
+     const sightDelta=point.clone().sub(sightStart);
+     if(sightDelta.lengthSq()<=1e-10){
+      attempt.reason='STANCE_RAY_DEGENERATE';attempts.push(attempt);continue;
+     }
+     const sightEnd=point.clone().add(sightDelta.normalize().mulScalar(.005));
+     const sightHit=this.physics.castStageSegment(sightStart,sightEnd,'ink-projectile');
+     const sightMapped=this.physics.f4PaintAtStageHit(sightHit,this.f4PhysicalPaintSurfaces);
+     attempt.stanceRay={mappedSurfaceId:sightMapped?.surface.id??null,
+      hitPoint:sightHit?.point.toArray()??null};
+     if(!sightHit||sightHit.point.distance(point)>.10||sightMapped?.surface!==surface){
+      attempt.reason='STANCE_WALL_SIGHTLINE_BLOCKED_OR_UNMAPPED';attempts.push(attempt);continue;
+     }
      const goalSupport=this.physics.castCharacterFootSupport(goalBody,off,'HUMAN');
      if(!goalSupport||Math.abs(goalSupport.point.y-goalFoot.y)>.25){
       attempt.reason='RAPIER_FOOT_SUPPORT_MISMATCH';attempts.push(attempt);continue;
@@ -3598,6 +3619,8 @@ export class UndertowF3PlayablePreviewApp{
    f4ActualMotionEvidence:()=>this.f4ProvisionalTurfEnabled&&this.f4WholeCpuConnected?{
     nativeTick:this.clock.tick,matchState:this.matchState,remainingSeconds:this.remainingSeconds,
     human:{body:this.player.getPosition().toArray(),hp:this.resources.currentHp,grounded:this.stats.playerGrounded,
+     locomotionState:this.stats.playerLocomotionState,wallSurfaceId:this.stats.playerWallSurface,
+     inkRelation:this.stats.playerInkRelation,
      pointerLocked:document.pointerLockElement===this.canvas,inputAvailable:this.input.sourceLiveInputAvailable,
      moveX:this.input.moveX,moveY:this.input.moveY},humanPlay:this.readF4HumanPlay(),traffic:this.traffic.f4WholeMotionEvidence()
    }:null,
@@ -3746,8 +3769,11 @@ export class UndertowF3PlayablePreviewApp{
   }
   if(this.b20ProfileEnabled){
    app.on('prerender',()=>{this.b20RenderStartMs=performance.now();});
-   app.on('postrender',()=>this.b20ProfileStop('playcanvasRenderSubmission',
-    this.b20RenderStartMs));
+   app.on('postrender',()=>{
+    const started=this.b20RenderStartMs;
+    this.b20RenderStartMs=0;
+    this.b20ProfileStop('playcanvasRenderSubmission',started);
+   });
   }
   window.addEventListener('resize',()=>this.resizeSourceCanvas());
   this.camera.update(this.player.getPosition(this.visual));
@@ -10136,16 +10162,19 @@ export class UndertowF3PlayablePreviewApp{
     this.f4ReturnCoach.dataset.t21F4ReturnState='AUDIT_UNAVAILABLE';
    }
   }
-  const b157Map=this.panel.querySelector<HTMLElement>(
-   '#t21-f3-b157-original-map');
+  // During real play the research panel is hidden; keep its diagnostics
+  // available on the next visible refresh, without repeated hidden DOM writes.
+  const updateResearchPanel=!livePlayerPresentation||!this.panel.hidden;
+  const b157Map=updateResearchPanel?this.panel.querySelector<HTMLElement>(
+   '#t21-f3-b157-original-map'):null;
   if(b157Map&&b157Map.dataset.nativeReadOnlyMapReady!=='true'){
    b157Map.innerHTML=renderB157OriginalUnderpassPointMap(
     this.b155SourceConnectivityReview,
     this.b157OriginalBidirectionalSourceAudit);
    b157Map.dataset.nativeReadOnlyMapReady='true';
   }
-  const b155Panel=this.panel.querySelector<HTMLElement>(
-   '#t21-f3-b155-source-routes');
+  const b155Panel=updateResearchPanel?this.panel.querySelector<HTMLElement>(
+   '#t21-f3-b155-source-routes'):null;
   if(b155Panel){
    const audit=state.b155OriginalSourceConnectivityReview;
    const triage=state.b156OriginalUnderpassGapTriage;
@@ -10188,7 +10217,7 @@ export class UndertowF3PlayablePreviewApp{
   }
   if(state.b112OriginalHumanGround.enabled){
    const ground=state.b112OriginalHumanGround;
-   const line=this.panel.querySelector<HTMLElement>('#t21-f3-b113-floor-state');
+   const line=updateResearchPanel?this.panel.querySelector<HTMLElement>('#t21-f3-b113-floor-state'):null;
    if(line){
     line.textContent='KCC grounded '+ground.genuineKccGrounded+
      ' · original solid '+(ground.lastOriginalSourceHitId??'NONE')+
@@ -10760,7 +10789,7 @@ export class UndertowF3PlayablePreviewApp{
    this.survey.snapshot().active||this.galleryIndex>=0?'none':'';
   this.practiceHud.root.style.display=
    this.survey.snapshot().active||this.galleryIndex>=0?'none':'';
-  if(!livePlayerPresentation||!this.panel.hidden)this.status.textContent=[
+  if(updateResearchPanel)this.status.textContent=[
    'HUMAN · '+state.player.mode+
     '  HP '+Math.round(state.player.hp)+
     '  INK '+Math.round(state.player.ink),
@@ -10920,6 +10949,7 @@ export class UndertowF3PlayablePreviewApp{
    state.stopReason?'SAFE STOP: '+state.stopReason:''
   ].filter(Boolean).join('\n');
   const button=this.panel.querySelector('#t21-f3-pause') as HTMLButtonElement;
-  button.textContent=this.paused?'Resume (P)':'Pause (P)';
+  const buttonText=this.paused?'Resume (P)':'Pause (P)';
+  if(button.textContent!==buttonText)button.textContent=buttonText;
  }
 }
