@@ -1,7 +1,9 @@
 diff --git a/src/stage/F4WallContinuity.mjs b/src/stage/F4WallContinuity.mjs
 --- a/src/stage/F4WallContinuity.mjs
 +++ b/src/stage/F4WallContinuity.mjs
-@@ -21,32 +21,37 @@
+@@ -19,36 +19,41 @@
+ }
+ 
 -export function selectF4ConnectedWallTiles(rows,isSeed,prepare,limit=8){
 - const chosen=[],seen=new Set(),prepared=new Map();
 - const get=(row)=>{if(!prepared.has(row))prepared.set(row,prepare(row));return prepared.get(row);};
@@ -71,10 +73,14 @@ diff --git a/src/stage/F4WallContinuity.mjs b/src/stage/F4WallContinuity.mjs
 + return chosen;
 +}
 +
+ export function f4CarryCrestMomentum(gap,normalY,verticalSpeed,toward,gravity,clear){
+  return clear===true&&[gap,normalY,verticalSpeed,toward,gravity].every(Number.isFinite)&&
 diff --git a/src/stage/F4ProvisionalWalls.ts b/src/stage/F4ProvisionalWalls.ts
 --- a/src/stage/F4ProvisionalWalls.ts
 +++ b/src/stage/F4ProvisionalWalls.ts
-@@ -143,3 +143,9 @@
+@@ -141,7 +141,13 @@
+   if(backed<(row.legacyCandidate?64:1))return null;
+   physicallyBackedCandidates++;
 -  return {...row,mask,surface};
 - };
 - // Keep exact vertical walls first; use physically backed sloped wall faces
@@ -87,18 +93,30 @@ diff --git a/src/stage/F4ProvisionalWalls.ts b/src/stage/F4ProvisionalWalls.ts
 +  return preparedRows.get(row)??null;
 + };
 + // Keep exact vertical walls first; use physically backed sloped wall faces
-@@ -169,2 +175,2 @@
+  // only for remaining capacity so they cannot displace legacy vertical hits.
+  const atlasSize=Math.min(2048,app.graphicsDevice.maxTextureSize);
+@@ -167,6 +173,6 @@
+  let witnessSelectedSurfaceId:string|null=null;
+  // At most one observed missing wall tile. All admission gates remain.
 - for(const row of witnessCandidates){
 -  const prepared=prepare(row);
 + for(const row of witnessCandidates){
 +  const prepared=prepareOnce(row);
-@@ -177,1 +183,1 @@
+   if(!prepared||!f4WallRowContainsWitness(prepared,F4_WALL_CONTACT_WITNESS))continue;
+   selected.push(prepared);selectedKeys.add([row.planeKey,row.minU,row.minV].join(':'));
+@@ -175,5 +181,5 @@
+  const append=(group:readonly Prepared[],budget:number)=>{
+   const available=group.filter(row=>!selectedKeys.has([row.planeKey,row.minU,row.minV].join(':')));
 -  const added=selectF4ConnectedWallTiles(available,()=>true,prepare,budget);
 +  const added=selectF4ConnectedWallTiles(available,()=>true,prepareOnce,budget);
+   for(const row of added){
+    selectedKeys.add([row.planeKey,row.minU,row.minV].join(':'));
 diff --git a/src/app/UndertowF3PlayablePreviewApp.ts b/src/app/UndertowF3PlayablePreviewApp.ts
 --- a/src/app/UndertowF3PlayablePreviewApp.ts
 +++ b/src/app/UndertowF3PlayablePreviewApp.ts
-@@ -3323,1 +3323,21 @@
+@@ -3321,5 +3321,25 @@
+    f4CurrentCameraAimTarget:()=>this.f4ProvisionalTurfEnabled&&this.f4WholeTrimeshInstalled?
+     this.camera.getAimTarget(new Vec3()).toArray():null,
 -   // Read-only per-wall audit. No shot, ownership mutation, gauge or GPU write.
 +   // Current physical muzzle segment, not an injected shot or paint event.
 +   f4CurrentMuzzlePaintRay:()=>{
@@ -121,6 +139,8 @@ diff --git a/src/app/UndertowF3PlayablePreviewApp.ts b/src/app/UndertowF3Playabl
 +     note:'Read-only current straight muzzle ray; does not prove weapon range, ballistic contact or paint.'};
 +   },
 +   // Read-only per-wall audit. No shot, ownership mutation, gauge or GPU write.
+    f4AuditWallContactsOnStage:()=>{
+     if(!this.f4ProvisionalTurfEnabled||!this.f4WholeTrimeshInstalled||
 diff --git a/src/stage/F4WallContinuity.selection.test.mjs b/src/stage/F4WallContinuity.selection.test.mjs
 new file mode 100644
 --- /dev/null
