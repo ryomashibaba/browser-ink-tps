@@ -84,11 +84,40 @@ async function sample(){
  }
  save();return s;
 }
-async function observeFrameRate(){
- // Count presented rAF callbacks only while the actual game remains active.
- // This is a render cadence sample, not GPU timer query or FPS percentile.
- const r=await read('new Promise(resolve=>{let n=0,t0;function f(t){const m=window.__t21F3?.f4ActualMotionEvidence();if(!m||m.matchState!=="PLAYING"||!m.human.pointerLocked||document.hidden){resolve(null);return}if(t0===undefined)t0=t;n++;if(t-t0>=1500)resolve({frames:n-1,elapsedMs:t-t0,fps:(n-1)*1000/(t-t0),nativeTick:m.nativeTick});else requestAnimationFrame(f)}requestAnimationFrame(f)})');
- if(r&&Number.isFinite(r.fps)&&r.elapsedMs>=1500)evidence.frameSamples.push(r);
+function installF4FrameObserver(host,doc){
+ const intervals=[],cap=120000,canvas=doc.querySelector('#app-canvas');
+ let previous=null,handle=0,running=true,excludedCallbacks=0,segments=0,overflow=0,interruptions=0;
+ const reset=()=>{previous=null;interruptions++;};
+ doc.addEventListener('visibilitychange',reset);doc.addEventListener('pointerlockchange',reset);host.addEventListener('blur',reset);
+ function frame(t){
+  if(!running)return;
+  if(!canvas||doc.hidden||!doc.hasFocus()||doc.pointerLockElement!==canvas){
+   previous=null;excludedCallbacks++;
+  }else if(previous===null){previous=t;segments++;}
+  else{
+   const dt=t-previous;previous=t;
+   if(Number.isFinite(dt)&&dt>0){if(intervals.length<cap)intervals.push(dt);else overflow++;}
+  }
+  handle=host.requestAnimationFrame(frame);
+ }
+ handle=host.requestAnimationFrame(frame);
+ return {stop(){
+  running=false;host.cancelAnimationFrame(handle);
+  doc.removeEventListener('visibilitychange',reset);doc.removeEventListener('pointerlockchange',reset);host.removeEventListener('blur',reset);
+  const sorted=intervals.slice().sort((a,b)=>a-b),n=sorted.length;
+  const elapsedMs=intervals.reduce((s,x)=>s+x,0);
+  const percentile=p=>n?sorted[Math.ceil(p*n)-1]:null;
+  return {scope:'Visible focused pointer-locked rAF intervals until observed trial end; not GPU timing or exact simulation-tick coverage.',
+   intervals:n,elapsedMs,fps:elapsedMs>0?n*1000/elapsedMs:null,p50Ms:percentile(.5),p95Ms:percentile(.95),p99Ms:percentile(.99),
+   maxMs:n?sorted[n-1]:null,over16_7ms:intervals.filter(x=>x>16.7).length,over33_3ms:intervals.filter(x=>x>33.3).length,
+   over50ms:intervals.filter(x=>x>50).length,segments,excludedCallbacks,interruptions,overflow,truncated:overflow>0};
+ }};
+}
+async function startFrameObservation(){
+ await read('(()=>{window.__f4TrialFrameObserver=('+installF4FrameObserver.toString()+')(window,document);return true})()');
+}
+async function stopFrameObservation(){
+ evidence.continuousFrameQuality=await read('(()=>{const o=window.__f4TrialFrameObserver;if(!o)return null;const result=o.stop();delete window.__f4TrialFrameObserver;return result})()');
  save();
 }
 async function main(){
@@ -131,6 +160,7 @@ async function main(){
  const active=await wait(async()=>{const s=verify(await snap());return s.locked&&s.matchState==='PLAYING'&&s.tick>0?s:null;},15000,'REAL_MATCH_DID_NOT_START');
  evidence.phase='PLAYING';evidence.start=active;save();
  const start=Date.now();
+ await startFrameObservation();
  // A real trusted CDP click/hold; no direct calls to projectile or paint APIs.
  const center=await read('(()=>{const r=document.querySelector("#app-canvas").getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()');
  if(!center)fail('NO_CANVAS');
@@ -149,19 +179,10 @@ async function main(){
   if(s.matchState==='TIME_UP')break;
   if(!s.locked||s.paused||s.matchState!=='PLAYING')fail('LIVE_INPUT_OR_MATCH_LOST');
   if(!full&&active.remaining-s.remaining>=duration)break;
-  const elapsed=active.remaining-s.remaining;
-  const threshold=full?[10,60,120][evidence.frameSamples.length]:[10][evidence.frameSamples.length];
-  if(threshold!==undefined&&elapsed>=threshold&&s.remaining>3){
-   try{await observeFrameRate();}catch(e){evidence.errors.push('FPS_SAMPLE_'+String(e.message??e));save();}
-   s=await sample();
-  }
   await sleep(2000);s=await sample();
  }
  evidence.phase='OBSERVATIONS';save();
- // A short trial may reach its target before the first scheduled sample.
- if(s.matchState==='PLAYING'&&evidence.frameSamples.length===0&&s.remaining>3){
-  try{await observeFrameRate();}catch(e){evidence.errors.push('FPS_SAMPLE_'+String(e.message??e));save();}
- }
+ try{await stopFrameObservation();}catch(e){evidence.errors.push('FRAME_OBSERVER_'+String(e.message??e));save();}
  evidence.after=await sample();
  await screenshot('after');
  if(full){
