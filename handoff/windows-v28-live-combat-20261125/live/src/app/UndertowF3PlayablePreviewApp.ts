@@ -3350,6 +3350,14 @@ export class UndertowF3PlayablePreviewApp{
     return this.projectiles.previewF4ShooterStageContact(this.player.getPosition(new Vec3()),
      this.player.getMuzzlePosition(forward,new Vec3()),this.camera.getAimTarget(new Vec3()),forward);
    },
+   f4PreviewRailStageContact:()=>{
+    if(!this.f4ProvisionalTurfEnabled||!this.f4WholeTrimeshInstalled||
+       this.matchState!=='PLAYING'||this.paused||this.stopReason||!this.player.canShoot||
+       this.resources.currentHp<=0||document.pointerLockElement!==this.canvas)return null;
+    const forward=this.camera.getAimDirection(new Vec3());
+    return this.projectiles.previewF4RailStageContact(this.player.getPosition(new Vec3()),
+     this.player.getMuzzlePosition(forward,new Vec3()),this.camera.getAimTarget(new Vec3()),forward);
+   },
    // Read-only per-wall audit. No shot, ownership mutation, gauge or GPU write.
    f4AuditWallContactsOnStage:()=>{
     if(!this.f4ProvisionalTurfEnabled||!this.f4WholeTrimeshInstalled||
@@ -7642,6 +7650,7 @@ export class UndertowF3PlayablePreviewApp{
  }
  private update(dt:number){
   try{
+  const scoreScanStart=this.b20ProfileStart();
   this.updateW10B22OwnerTrial();
   if(this.f4ProvisionalTurfEnabled&&this.f4WholeTrimeshInstalled&&!this.stopReason&&this.matchState!=='TIME_UP'){
    // Spend more of the pre-start frame budget completing real Rapier-backed
@@ -7657,6 +7666,7 @@ export class UndertowF3PlayablePreviewApp{
      (performance.now()-this.f4ScorePreparationStartedAt)*10)/10);
    }
   }
+  this.b20ProfileStop('scoreScanAndOwnerTrial',scoreScanStart);
   // No player/CPU physics ticks with old colliders while F3L verifies.
   if(this.f4WholeTrimeshRequested&&!this.f4WholeTrimeshInstalled||this.f4LiveWorldPending())
    this.paused=true;
@@ -7754,6 +7764,7 @@ export class UndertowF3PlayablePreviewApp{
    this.atlas.flush(GAME_CONFIG.ink.maxGpuPaintEventsPerFrame);
    this.coordinator.flushF4WallAtlas(16);
    this.b20ProfileStop('inkAtlasMeshBuild',atlasStart);
+   const hudStart=this.b20ProfileStart();
    this.refreshF4CombatReticle();
    this.refreshB23PaintFeedback();
    if(this.renderedFrames%6===0)this.refreshB25PaintRun();
@@ -7782,6 +7793,7 @@ export class UndertowF3PlayablePreviewApp{
    // can lag one B401 cycle even though the same-frame native data moved on.
    // Never change paint owners, scoreable surfaces, or simulation ticks.
    this.refreshB414RealtimeInkHud();
+   this.b20ProfileStop('liveHudAndRadar',hudStart);
   }catch(error){
    // Never hide an unsafe source collision or guess a navigation patch.
    // The visible session freezes, preserving the exact failing actor foot.
@@ -8832,14 +8844,15 @@ export class UndertowF3PlayablePreviewApp{
    (!event.showPaintConfirmation||
     (event.lastBombOutcomeTick??-1)>=(event.lastImpactTick??-1));
   const visible=bombFirst||event.showPaintConfirmation;
-  this.b23PaintMarker.dataset.t21BombOutcome=bombFirst?
-   (event.lastBombOutcome??'UNKNOWN'):'NONE';
-  this.b23PaintMarker.hidden=!visible||
-   this.survey.snapshot().active||this.galleryIndex>=0||this.paused||
-   !!this.stopReason;
-  if(this.b23PaintMarker.hidden)return;
-  // No ink victory from zero changed cells, no unsupported physics-miss claim.
-  this.b23PaintMarker.textContent=bombFirst?
+  const marker=this.b23PaintMarker;
+  const outcome=bombFirst?(event.lastBombOutcome??'UNKNOWN'):'NONE';
+  if(marker.dataset.t21BombOutcome!==outcome)marker.dataset.t21BombOutcome=outcome;
+  const hidden=!visible||this.survey.snapshot().active||this.galleryIndex>=0||
+   this.paused||!!this.stopReason;
+  if(marker.hidden!==hidden)marker.hidden=hidden;
+  if(hidden)return;
+  // Same native evidence and text, without replacing a text node each rAF.
+  const text=bombFirst?
    event.lastBombOutcome==='NEW_CELLS'?
     'BOMB INK · +'+event.lastBombOutcomeChangedCells+' real cells':
    event.lastBombOutcome==='STAMP_ZERO_CHANGE'?
@@ -8848,8 +8861,10 @@ export class UndertowF3PlayablePreviewApp{
     'BOMB · no certified ink stamp':
     'BOMB · multiple blasts, ink unresolved':
    'INK CONTACT · +'+event.lastImpactChangedCells+' cells';
+  if(marker.textContent!==text)marker.textContent=text;
   const age=bombFirst?(event.bombOutcomeElapsedTicks??0):(event.elapsedTicks??0);
-  this.b23PaintMarker.style.opacity=String(Math.max(.2,1-age/36));
+  const opacity=String(Math.max(.2,1-age/36));
+  if(marker.style.opacity!==opacity)marker.style.opacity=opacity;
  }
  private sourceFrameQualitySnapshot(){
   const values=this.sourceFrameIntervalsMs.slice().sort((a,b)=>a-b);

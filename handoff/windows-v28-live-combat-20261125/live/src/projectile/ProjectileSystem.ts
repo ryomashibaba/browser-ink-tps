@@ -1107,6 +1107,32 @@ export class ProjectileSystem {
     return result(null);
   }
 
+  /** Read-only full-charge Rail Charger terrain path; no actual charge,
+   * resource, damage, projectile or paint mutation. */
+  public previewF4RailStageContact(body:Vec3,desiredMuzzle:Vec3,target:Vec3,forward:Vec3){
+    const profile=this.currentPlayerWeapon;
+    if(!this.f4PlayableShooterControls||!this.physics.hasF4WholeResearchTrimesh||
+       profile.weaponClass!=='CHARGER'||!profile.charger)return null;
+    const muzzle=desiredMuzzle.clone(),direction=forward.clone();
+    const barrelContact=this.clipF4PlayerShooterMuzzle(body,muzzle);
+    this.solveF4PlayerMainAim(muzzle,target,direction,barrelContact);
+    const origin=this.clipF4Muzzle(this.f4MainMuzzleAnchor(body,muzzle),muzzle).clone();
+    const currentCharge=chargeFraction(profile,this.chargeSeconds);
+    const probe=(charge:number)=>{
+      const range=railCharge(charge).range;
+      const end=origin.clone().add(direction.clone().normalize().mulScalar(range));
+      const hit=this.physics.castStageSegment(origin,end,'ink-projectile');
+      const mapped=this.physics.f4PaintAtStageHit(hit,this.surfaces);
+      return {range,charge,surfaceId:mapped?.surface.id??null,
+        point:hit?.point.toArray()??null,distance:hit?.distance??null,
+        wall:!!mapped&&(mapped.surface.baseFlags&SurfaceFlags.Wall)!==0};
+    };
+    return {weapon:profile.id,origin:origin.toArray(),currentCharge,
+      chargeReady:this.chargeSeconds+1e-8>=profile.minChargeSeconds,
+      current:probe(currentCharge),full:probe(1),
+      note:'Terrain-only prediction; actual release, charge, actor and shield ordering remain authoritative.'};
+  }
+
   /** Clips an experimental special throw to the same physical muzzle path as live shots. */
   public clipF4SpecialMuzzle(body:Vec3,muzzle:Vec3):Vec3 {
     return this.physics.hasF4WholeResearchTrimesh
@@ -3372,6 +3398,17 @@ export class ProjectileSystem {
       };
     }
 
+    // Actual human charger ray, after all nearer actor/device/shield checks.
+    // Record only the real terrain contact, using the same witness schema
+    // as physical shooter rounds. No synthetic hit or ownership is created.
+    if(this.f4PlayableShooterControls&&this.physics.hasF4WholeResearchTrimesh&&
+       blockerHit?.normal&&Math.abs(blockerHit.normal.y)<.4){
+      const mapped=paintWins?paintHit:null;
+      this.f4WallContacts.push({frame:this.b367NativeFrame,weapon:this.currentPlayerWeapon.id,
+        point:blockerHit.point.toArray(),normal:blockerHit.normal.toArray(),
+        surfaceId:mapped?.surface.id??null,u:mapped?.u??null,v:mapped?.v??null});
+      if(this.f4WallContacts.length>64)this.f4WallContacts.shift();
+    }
     if (paintWins && paintHit) {
       return { point: paintHit.worldPoint.clone(), paintHit, hitCombat: false };
     }
