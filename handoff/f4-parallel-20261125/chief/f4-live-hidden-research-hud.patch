@@ -1,0 +1,71 @@
+diff --git a/src/app/UndertowF3PlayablePreviewApp.ts b/src/app/UndertowF3PlayablePreviewApp.ts
+--- a/src/app/UndertowF3PlayablePreviewApp.ts
++++ b/src/app/UndertowF3PlayablePreviewApp.ts
+@@ -3599,8 +3599,11 @@
+   }
+   if(this.b20ProfileEnabled){
+    app.on('prerender',()=>{this.b20RenderStartMs=performance.now();});
+-   app.on('postrender',()=>this.b20ProfileStop('playcanvasRenderSubmission',
+-    this.b20RenderStartMs));
++   app.on('postrender',()=>{
++    const started=this.b20RenderStartMs;
++    this.b20RenderStartMs=0;
++    this.b20ProfileStop('playcanvasRenderSubmission',started);
++   });
+   }
+   window.addEventListener('resize',()=>this.resizeSourceCanvas());
+   this.camera.update(this.player.getPosition(this.visual));
+@@ -9989,8 +9992,11 @@
+     this.f4ReturnCoach.dataset.t21F4ReturnState='AUDIT_UNAVAILABLE';
+    }
+   }
+-  const b157Map=this.panel.querySelector<HTMLElement>(
+-   '#t21-f3-b157-original-map');
++  // During real play the research panel is hidden; keep its diagnostics
++  // available on the next visible refresh, without repeated hidden DOM writes.
++  const updateResearchPanel=!livePlayerPresentation||!this.panel.hidden;
++  const b157Map=updateResearchPanel?this.panel.querySelector<HTMLElement>(
++   '#t21-f3-b157-original-map'):null;
+   if(b157Map&&b157Map.dataset.nativeReadOnlyMapReady!=='true'){
+    b157Map.innerHTML=renderB157OriginalUnderpassPointMap(
+     this.b155SourceConnectivityReview,
+@@ -9997,8 +10003,8 @@
+     this.b157OriginalBidirectionalSourceAudit);
+    b157Map.dataset.nativeReadOnlyMapReady='true';
+   }
+-  const b155Panel=this.panel.querySelector<HTMLElement>(
+-   '#t21-f3-b155-source-routes');
++  const b155Panel=updateResearchPanel?this.panel.querySelector<HTMLElement>(
++   '#t21-f3-b155-source-routes'):null;
+   if(b155Panel){
+    const audit=state.b155OriginalSourceConnectivityReview;
+    const triage=state.b156OriginalUnderpassGapTriage;
+@@ -10041,7 +10047,7 @@
+   }
+   if(state.b112OriginalHumanGround.enabled){
+    const ground=state.b112OriginalHumanGround;
+-   const line=this.panel.querySelector<HTMLElement>('#t21-f3-b113-floor-state');
++   const line=updateResearchPanel?this.panel.querySelector<HTMLElement>('#t21-f3-b113-floor-state'):null;
+    if(line){
+     line.textContent='KCC grounded '+ground.genuineKccGrounded+
+      ' · original solid '+(ground.lastOriginalSourceHitId??'NONE')+
+@@ -10613,7 +10619,7 @@
+    this.survey.snapshot().active||this.galleryIndex>=0?'none':'';
+   this.practiceHud.root.style.display=
+    this.survey.snapshot().active||this.galleryIndex>=0?'none':'';
+-  if(!livePlayerPresentation||!this.panel.hidden)this.status.textContent=[
++  if(updateResearchPanel)this.status.textContent=[
+    'HUMAN · '+state.player.mode+
+     '  HP '+Math.round(state.player.hp)+
+     '  INK '+Math.round(state.player.ink),
+@@ -10772,7 +10778,8 @@
+    'Tick '+state.tick+' · '+(state.paused?'PAUSED':'RUNNING'),
+    state.stopReason?'SAFE STOP: '+state.stopReason:''
+   ].filter(Boolean).join('\n');
+-  const button=this.panel.querySelector('#t21-f3-pause') as HTMLButtonElement;
+-  button.textContent=this.paused?'Resume (P)':'Pause (P)';
++  const button=this.panel.querySelector('#t21-f3-pause') as HTMLButtonElement;
++  const buttonText=this.paused?'Resume (P)':'Pause (P)';
++  if(button.textContent!==buttonText)button.textContent=buttonText;
+  }
+ }
