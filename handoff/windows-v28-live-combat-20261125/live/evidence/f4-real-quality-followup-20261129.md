@@ -22,7 +22,7 @@ The human travelled 49.37 m planar, including 26.25 m of squid movement, and cha
 
 The existing wall audit and Recast/Rapier support selected a large 912-cell registered wall; 8 of 16 audited candidates were reachable. Genuine WASD approached to 3.01 m along an approximately 32.46 m supported route, and genuine mouse aim reached about 0.26° yaw / 0.08° pitch residual. The real Rail Charger sight line hit the upper floor about 1.22 m away before the wall. The wall-directed release was withheld by the ray check. No wall-directed WallImpact, PaintEvent, ownership change, or GPU raster was observed, and wall climb/top transfer was not reached.
 
-The latest retry held before match start because the page reported hidden and the score remained BUILDING; no pointer lock was obtained. No attempt was made to take over the user's physical input.
+The initial retry was held while the page was hidden. Disabling native window occlusion and background throttling for the dedicated Chrome instance resolved that hold without taking over physical input: the next 25-second trial began PLAYING with visible, focused, genuine Pointer Lock. It selected the same 912-cell wall via a 32.46 m Recast route and real movement reached 0.65 m from the wall. Aim residual reached 0.12° yaw / 0.28° pitch, but the rail ray still hit the upper floor first, so no wall-directed shot was released. This was not a full match; wall paint, climb, and top transfer remain unverified.
 
 ## Shared source and privacy
 

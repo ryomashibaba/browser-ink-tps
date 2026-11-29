@@ -89,13 +89,42 @@
     "paintEvent": false,
     "ownershipChange": false,
     "gpuPixelsVerified": false,
-    "wallClimbAndTopTransfer": false
+    "wallClimbAndTopTransfer": false,
+    "latestRetry": {
+      "method": "Existing isolated Chrome/CDP harness with occlusion and background throttling disabled on its dedicated instance",
+      "status": "TRIAL_OBSERVED",
+      "visible": true,
+      "focused": true,
+      "truePointerLock": true,
+      "matchStarted": true,
+      "selectedWallCells": 912,
+      "recastRouteLengthM": 32.459,
+      "finalBodyDistanceM": 0.653,
+      "bestAimResidualDegrees": {
+        "yaw": 0.124,
+        "pitch": 0.281
+      },
+      "actualRailRay": "upper floor intercepted the ray before the registered wall",
+      "wallDirectedRelease": false,
+      "wallImpact": false,
+      "paintEvent": false,
+      "ownershipChange": false,
+      "gpuPixelsVerified": false,
+      "trialDurationSeconds": 25,
+      "fullRound": false,
+      "wallClimbAndTopTransfer": false
+    }
   },
   "latestRetry": {
-    "status": "HOLD",
-    "phase": "READY",
-    "cause": "document.hidden=true; score remained BUILDING; no match started",
-    "pointerLockObserved": false
+    "status": "TRIAL_OBSERVED",
+    "phase": "COMPLETE",
+    "visibilityHoldResolved": true,
+    "visible": true,
+    "focused": true,
+    "pointerLockObserved": true,
+    "matchStarted": true,
+    "trialDurationSeconds": 25,
+    "fullRound": false
   },
   "disclosure": {
     "rawTrialLogsShared": false,
