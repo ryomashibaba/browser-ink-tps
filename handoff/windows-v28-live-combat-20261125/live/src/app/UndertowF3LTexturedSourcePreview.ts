@@ -458,7 +458,12 @@ export async function loadF3lTexturedSource(
     return vertices;
    };
    const originalStatic=toWorld(f4ResearchPositionGroups,manifest.totalTriangles*9);
-   const concreteGroups=f4ResearchPositionGroups.filter((_,i)=>manifest.materials[i]?.name==='Fld_Temple01_WallConcrete00');
+   // Real Pulse Sprayer wall contacts measured on Rapier match pinned
+   // WallMetal00 source planes. Add this exact source group; every emitted
+   // cell still needs its source mask and live Rapier backing below.
+   const concreteGroups=f4ResearchPositionGroups.filter((_,i)=>
+    /^Fld_Temple01_(?:WallConcrete00|WallFence00|WallMetal00)$/.test(
+     manifest.materials[i]?.name??''));
    // Exact retained support faces (including the central raised-step sides)
    // already live in the same verified F4 Rapier collider. The former wall
    // input omitted them because it only selected the WallConcrete material.

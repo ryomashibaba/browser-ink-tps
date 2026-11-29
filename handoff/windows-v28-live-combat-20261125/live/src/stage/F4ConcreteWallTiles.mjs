@@ -1,8 +1,10 @@
 // Candidate wall tiles are clipped from verified concrete source triangles.
 // Their local basis follows the exact vertical plane; no rectangle is invented.
-export function extractF4ConcreteWallTiles(vertices,limit=12,includeLow=false) {
+export function extractF4ConcreteWallTiles(vertices,limit=12,includeLow=false,maxAbsNormalY=.1) {
   const tile=6,cell=.125,n=48,bins=new Map(),planes=new Map();
-  if(vertices.length%9||!Number.isInteger(limit)||limit<1||limit>64)throw Error('invalid wall input');
+  if(vertices.length%9||!Number.isInteger(limit)||limit<1||limit>64||
+     !Number.isFinite(maxAbsNormalY)||maxAbsNormalY<=0||maxAbsNormalY>=.5)
+    throw Error('invalid wall input');
   const inside=(x,y,a,b,c)=>{
     const ab=(b.u-a.u)*(y-a.v)-(b.v-a.v)*(x-a.u);
     const bc=(c.u-b.u)*(y-b.v)-(c.v-b.v)*(x-b.u);
@@ -35,7 +37,7 @@ export function extractF4ConcreteWallTiles(vertices,limit=12,includeLow=false) {
     const abx=b.x-a.x,aby=b.y-a.y,abz=b.z-a.z,
       acx=c.x-a.x,acy=c.y-a.y,acz=c.z-a.z;
     let nx=aby*acz-abz*acy,ny=abz*acx-abx*acz,nz=abx*acy-aby*acx;
-    const mag=Math.hypot(nx,ny,nz);if(mag<1e-7||Math.abs(ny)/mag>=.1)continue;
+    const mag=Math.hypot(nx,ny,nz);if(mag<1e-7||Math.abs(ny)/mag>=maxAbsNormalY)continue;
     nx/=mag;ny/=mag;nz/=mag;
     if(nx< -1e-8||(Math.abs(nx)<=1e-8&&nz<0)){nx=-nx;ny=-ny;nz=-nz;}
     // Quantized key merges adjacent source triangles on the same real plane.
@@ -64,7 +66,8 @@ export function extractF4ConcreteWallTiles(vertices,limit=12,includeLow=false) {
       if(!row){
         if(bins.size>=1024)throw Error('wall candidate cap');
         row={axis:3,plane:plane.offset,planeKey:key,normal:plane.normal,uAxis:plane.uAxis,vAxis:plane.vAxis,
-          minU:tileU,minV:tileV,width:tile,height:tile,mask:new Uint8Array(n*n),positions:[]};
+          minU:tileU,minV:tileV,width:tile,height:tile,mask:new Uint8Array(n*n),positions:[],
+          tiltedFromVertical:Math.abs(plane.normal[1])>=.1};
         bins.set(binKey,row);
       }
       let polygon=tri;
@@ -95,6 +98,17 @@ export function extractF4ConcreteWallTiles(vertices,limit=12,includeLow=false) {
     if(!legacyCandidate&&(!includeLow||cells===0))continue;
     rows.push(includeLow?{...row,cells,lowest,legacyCandidate}:{...row,cells,lowest});
   }
-  rows.sort((a,b)=>(includeLow?Number(b.legacyCandidate)-Number(a.legacyCandidate):0)||b.cells-a.cells||a.lowest-b.lowest||a.planeKey.localeCompare(b.planeKey)||a.minU-b.minU||a.minV-b.minV);
+  rows.sort((a,b)=>Number(a.tiltedFromVertical)-Number(b.tiltedFromVertical)||
+    (includeLow?Number(b.legacyCandidate)-Number(a.legacyCandidate):0)||
+    b.cells-a.cells||a.lowest-b.lowest||a.planeKey.localeCompare(b.planeKey)||a.minU-b.minU||a.minV-b.minV);
+  if(includeLow){
+    const vertical=rows.filter(row=>!row.tiltedFromVertical),
+      tilted=rows.filter(row=>row.tiltedFromVertical),
+      tiltedQuota=Math.ceil(limit/4),
+      selected=[...vertical.slice(0,limit-tiltedQuota),...tilted.slice(0,tiltedQuota)];
+    if(selected.length<limit)selected.push(...vertical.slice(limit-tiltedQuota));
+    if(selected.length<limit)selected.push(...tilted.slice(tiltedQuota));
+    return selected.slice(0,limit);
+  }
   return rows.slice(0,limit);
 }

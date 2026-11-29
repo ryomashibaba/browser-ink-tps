@@ -9,6 +9,15 @@ function wallVertices(width){
  const a=point(0,0),b=point(width,0),c=point(width,2),e=point(0,2);
  return new Float32Array([...a,...b,...c,...a,...c,...e]);
 }
+function tiltedWallVertices(){
+ const normal=[.423,-.277,.863],length=Math.hypot(...normal),N=normal.map(v=>v/length);
+ const V=[-N[0]*N[1],1-N[1]*N[1],-N[2]*N[1]],vl=Math.hypot(...V);
+ for(let i=0;i<3;i++)V[i]/=vl;
+ const U=[V[1]*N[2]-V[2]*N[1],V[2]*N[0]-V[0]*N[2],V[0]*N[1]-V[1]*N[0]];
+ const point=(u,v)=>N.map((x,i)=>x*4+U[i]*u+V[i]*v);
+ const a=point(0,0),b=point(2,0),c=point(2,2),d=point(0,2);
+ return new Float32Array([...a,...b,...c,...a,...c,...d]);
+}
 
 describe('F4 concrete wall tiles',()=>{
  it('extracts an exact oblique vertical source wall with its own plane basis',()=>{
@@ -52,6 +61,27 @@ describe('F4 concrete wall tiles',()=>{
   expect(extractF4ConcreteWallTiles(new Float32Array([...wallVertices(2),...low]),1,true)[0].legacyCandidate).toBe(true);
   const thin=new Float32Array([0,0,2,2,0,2,2,.06,2,0,0,2,2,.06,2,0,.06,2]);
   expect(extractF4ConcreteWallTiles(thin,64,true)).toEqual([]);
+ });
+ it('admits source-backed tilted wall faces only with the explicit slope budget',()=>{
+  const vertices=tiltedWallVertices();
+  expect(extractF4ConcreteWallTiles(vertices,64,true)).toEqual([]);
+  const [row]=extractF4ConcreteWallTiles(vertices,64,true,.35);
+  expect(row?.tiltedFromVertical).toBe(true);
+  expect(row?.cells).toBeGreaterThanOrEqual(64);
+  expect(Math.abs(row?.normal[1]??0)).toBeGreaterThan(.25);
+  expect(Math.abs(row?.normal[1]??0)).toBeLessThan(.35);
+ });
+ it('reserves bounded candidate slots for tilted faces behind many vertical planes',()=>{
+  const walls=[];
+  for(let i=0;i<64;i++){
+   const n=[inv,0,inv],u=[inv,0,-inv],d=4.25+i*3;
+   const point=(s,y)=>[n[0]*d+u[0]*s,y,n[2]*d+u[2]*s];
+   const a=point(0,0),b=point(2,0),c=point(2,2),e=point(0,2);
+   walls.push(...a,...b,...c,...a,...c,...e);
+  }
+  const rows=extractF4ConcreteWallTiles(new Float32Array([...walls,...tiltedWallVertices()]),64,true,.35);
+  expect(rows).toHaveLength(64);
+  expect(rows.some(row=>row.tiltedFromVertical)).toBe(true);
  });
  it('rejects degenerate and horizontal triangles',()=>{
   expect(extractF4ConcreteWallTiles(new Float32Array([

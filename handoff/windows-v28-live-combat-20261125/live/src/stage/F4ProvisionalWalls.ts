@@ -19,7 +19,7 @@ export function prepareF4ProvisionalWalls(app:AppBase,physics:RapierStagePhysics
  report?:(probe:Readonly<{sourceTriangles:number;verticalTriangles:number;axisAlignedVerticalTriangles:number;
   rapierBackedTriangles:number;nearbySupportedBases:number;axisWallCandidates:number;accessibleRoots:number;
   physicallyBackedCandidates:number;maxBackedCells:number;
-  selectedTiles:number;registeredSurfaces:number}>)=>void){
+  selectedTiles:number;selectedTiltedTiles:number;registeredSurfaces:number}>)=>void){
  if(!physics.hasF4WholeResearchTrimesh)return null;
  const cell=GAME_CONFIG.ink.cellSizeMeters;
  if(cell!==.125)return null;
@@ -57,7 +57,9 @@ export function prepareF4ProvisionalWalls(app:AppBase,physics:RapierStagePhysics
   if(normalAxis/mag>=.9999&&Math.abs(a-plane)<=.002&&Math.abs(b-plane)<=.002&&Math.abs(c-plane)<=.002)
    axisAlignedVerticalTriangles++;
  }
- const rows=extractF4ConcreteWallTiles(vertices,64,true);
+ // Admit verified steep wall faces up to ~20 degrees from vertical. Exact
+ // source/Rapier backing and the live hit plane still gate every cell.
+ const rows=extractF4ConcreteWallTiles(vertices,64,true,.35);
  const surfaces:PaintSurface[]=[];
  const positions:number[][]=[];
  type Prepared=F4ConcreteWallTile&{surface?:PaintSurface};
@@ -95,9 +97,9 @@ export function prepareF4ProvisionalWalls(app:AppBase,physics:RapierStagePhysics
  // Their exact source triangles are already part of the stage, and every
  // accepted cell is still checked against Rapier in prepare(). Keep nearby
  // walkable bases as diagnostics rather than as an ink admission gate.
- let preparedCount=0,physicallyBackedCandidates=0,maxBackedCells=0;
+ let prepareAttempts=0,physicallyBackedCandidates=0,maxBackedCells=0;
  const prepare=(row:Prepared):Prepared|null=>{
-  if(preparedCount++>=32)return null;
+  if(prepareAttempts++>=64)return null;
   const n=Math.round(row.width/cell),mask=row.mask.slice();
   const surface=new PaintSurface(F4_WALL_PREFIX+[row.planeKey,row.minU,row.minV].join(':'),
    point(row,row.minU+row.width/2,row.minV+row.height/2),
@@ -117,19 +119,57 @@ export function prepareF4ProvisionalWalls(app:AppBase,physics:RapierStagePhysics
   physicallyBackedCandidates++;
   return {...row,mask,surface};
  };
- // Keep tall-wall selection unchanged and fill only unused capacity.
- const selected=selectF4ConnectedWallTiles(candidates.filter(row=>row.legacyCandidate),()=>true,prepare,24);
- if(selected.length<24&&preparedCount<32)
-  selected.push(...selectF4ConnectedWallTiles(candidates.filter(row=>!row.legacyCandidate),()=>true,prepare,24-selected.length));
+ // Keep exact vertical walls first; use physically backed sloped wall faces
+ // only for remaining capacity so they cannot displace legacy vertical hits.
+ const atlasSize=Math.min(2048,app.graphicsDevice.maxTextureSize);
+ const gutter=GAME_CONFIG.ink.atlasGutterPixels;
+ // All current wall tiles are 6m square. Only expand if the existing
+ // 32 pixels/m atlas can fit the extra tiles without reducing resolution.
+ const slotsPerSide=Math.max(0,Math.floor((atlasSize-gutter)/(6*32+gutter)));
+ const limit=Math.max(24,Math.min(32,slotsPerSide*slotsPerSide));
+ const selected:Prepared[]=[];
+ const groups=[
+  candidates.filter(row=>!row.tiltedFromVertical&&row.legacyCandidate),
+  candidates.filter(row=>!row.tiltedFromVertical&&!row.legacyCandidate),
+  candidates.filter(row=>row.tiltedFromVertical&&row.legacyCandidate),
+  candidates.filter(row=>row.tiltedFromVertical&&!row.legacyCandidate)
+ ];
+ // Reserve one quarter of the bounded atlas for measured sloped wall faces.
+ // The prior vertical-first loop consumed all 32 slots before a real
+ // ny=-.277 hit face could be registered. Keep up to 24 vertical tiles,
+ // then admit physically backed tilted tiles; unused slots return to vertical.
+ const verticalQuota=Math.max(1,limit-Math.ceil(limit/4));
+ const selectedKeys=new Set<string>();
+ const append=(group:readonly Prepared[],budget:number)=>{
+  const available=group.filter(row=>!selectedKeys.has([row.planeKey,row.minU,row.minV].join(':')));
+  const added=selectF4ConnectedWallTiles(available,()=>true,prepare,budget);
+  for(const row of added){
+   selectedKeys.add([row.planeKey,row.minU,row.minV].join(':'));
+   selected.push(row);
+  }
+ };
+ for(const group of groups.slice(0,2)){
+  if(selected.length>=verticalQuota||prepareAttempts>=64)break;
+  append(group,verticalQuota-selected.length);
+ }
+ for(const group of groups.slice(2)){
+  if(selected.length>=limit||prepareAttempts>=64)break;
+  append(group,limit-selected.length);
+ }
+ for(const group of groups.slice(0,2)){
+  if(selected.length>=limit||prepareAttempts>=64)break;
+  append(group,limit-selected.length);
+ }
  for(const row of selected){if(row.surface){surfaces.push(row.surface);positions.push(row.positions);}}
  report?.({sourceTriangles:vertices.length/9,verticalTriangles,axisAlignedVerticalTriangles,
   rapierBackedTriangles,nearbySupportedBases,
   axisWallCandidates:candidates.length,
   accessibleRoots,physicallyBackedCandidates,maxBackedCells,
-  selectedTiles:selected.length,registeredSurfaces:surfaces.length});
+  selectedTiles:selected.length,
+  selectedTiltedTiles:selected.filter(row=>row.tiltedFromVertical).length,
+  registeredSurfaces:surfaces.length});
  if(!surfaces.length)return null;
- const atlas=new GpuInkAtlas(app,surfaces,Math.min(2048,app.graphicsDevice.maxTextureSize),32,
-  GAME_CONFIG.ink.atlasGutterPixels,true);
+ const atlas=new GpuInkAtlas(app,surfaces,atlasSize,32,gutter,true);
  const root=new Entity('F4ProvisionalWallInk');
  try{
   for(let i=0;i<surfaces.length;i++){
