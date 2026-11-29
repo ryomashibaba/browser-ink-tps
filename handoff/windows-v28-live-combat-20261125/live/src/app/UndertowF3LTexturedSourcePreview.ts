@@ -8,7 +8,8 @@ import {ADDRESS_REPEAT,BLEND_NONE,BLEND_NORMAL,CULLFACE_NONE,Color,Entity,
  StandardMaterial,Texture,SHADERLANGUAGE_GLSL,Vec3,type AppBase} from 'playcanvas';
 import {T21_F3G_SOURCE_SHA256} from './UndertowF3GWholeSourcePreview';
 import {f4StageMaterialLook,f4FloorAnisotropy} from './F4StageMaterialLook.mjs';
-import {traceF4WallWitness,F4_WALL_CONTACT_WITNESS} from '../stage/F4ConcreteWallTiles.mjs';
+import {traceF4WallWitness,extractF4ConcreteWallTiles,f4WallRowContainsWitness,
+ F4_WALL_CONTACT_WITNESS} from '../stage/F4ConcreteWallTiles.mjs';
 import {B256_APERTURE_FOCUS,b256OpticalMaterialEligible}
  from './B256SourceOpticalAperture';
 import {traceB257SourceOpticalRays,type B257OpticalMesh}
@@ -267,6 +268,11 @@ export function f4OriginalFloorMaterialCandidate(kind:Kind,name:string):boolean{
  return kind==='FLOOR'||kind==='SLOPE'||
   /^Fld_Temple01_FloorLine[0-9]{2}$/.test(name);
 }
+/** Candidate geometry for wall extraction; exact steep faces and live Rapier
+ * backing are still mandatory before any provisional Paintable surface exists. */
+export function f4OriginalWallMaterialCandidate(kind:Kind):boolean{
+ return kind==='FLOOR';
+}
 export async function loadF3lTexturedSource(
  app:AppBase,b256Research=false,b257Research=false,
  f4RetainedSeedModelVertices?:{
@@ -472,7 +478,9 @@ export async function loadF3lTexturedSource(
    // backing in prepareF4ProvisionalWalls.
    const retainedSupportGroups=f4RetainedSeedModelVertices.materials
     .filter(group=>group.kind==='SUPPORT').map(group=>group.positions);
-   const wallGroups=[...concreteGroups,...retainedSupportGroups];
+   const originalFloorWallGroups=f4ResearchPositionGroups.filter((_,i)=>
+    f4OriginalWallMaterialCandidate(manifest.materials[i]?.kind??'DETAIL'));
+   const wallGroups=[...concreteGroups,...originalFloorWallGroups,...retainedSupportGroups];
    const baseWalls=toWorld(wallGroups,wallGroups.reduce((n,g)=>n+g.length,0));
    const witness=traceF4WallWitness(originalStatic,manifest.materials,F4_WALL_CONTACT_WITNESS);
    let wallConcreteWorld=baseWalls;
@@ -512,7 +520,48 @@ export async function loadF3lTexturedSource(
    wholeNavWorld.set(retainedSeed,originalStatic.length);
    f4ResearchPositionGroups.length=0;
    recordF4StartupTiming(app,'worldVertexExtractionMs',transformStarted);
-   return {originalStatic,retainedSeed,walkableTriangleCount,wholeNavWorld,wallConcreteWorld,floorConcreteWorld};
+   const traceWallContacts=(contacts:readonly {point:readonly number[];normal:readonly number[]}[])=>{
+    const seen=new Set<string>(),out:{material:string;triangle:number;distance:number;
+     localTriangles:number;admittedMaterial:boolean;
+     candidateRows:readonly {planeKey:string;cellsWithoutMeasuredCell:number;
+      cellsWithMeasuredCell:number;legacyCandidate:boolean}[]}[]=[];
+    for(const contact of contacts.slice(-64)){
+     if(!contact.point||!contact.normal||contact.point.length!==3||contact.normal.length!==3)continue;
+     let n=contact.normal.map(Number),length=Math.hypot(...n);
+     if(!Number.isFinite(length)||length<.99||length>1.01)continue;
+     n=n.map(value=>value/length);
+     if(n[0]!<-1e-6||(Math.abs(n[0]!)<=1e-6&&n[2]!<0))n=n.map(value=>-value);
+     const plane=n.reduce((sum,value,i)=>sum+value*contact.point[i]!,0);
+     const key=[...n.map(value=>Math.round(value*50)),Math.round(plane*4)].join(':');
+     if(seen.has(key))continue;seen.add(key);
+     const source=traceF4WallWitness(originalStatic,manifest.materials,
+      {point:contact.point,normal:contact.normal},.6);
+     if(source){
+      const witness={point:contact.point,normal:contact.normal};
+      const rows=extractF4ConcreteWallTiles(wallConcreteWorld,128,true,.35,witness),
+       candidateRows=rows.filter(row=>f4WallRowContainsWitness(row,witness)).map(row=>{
+        const u=contact.point.reduce((sum,value,i)=>sum+value*row.uAxis[i]!,0)-row.minU,
+         v=contact.point.reduce((sum,value,i)=>sum+value*row.vAxis[i]!,0)-row.minV,
+         x=Math.floor(u/.125),y=Math.floor(v/.125),index=y*48+x,
+         other=Uint8Array.from(row.mask);
+        if(index>=0&&index<other.length)other[index]=0;
+        return {planeKey:row.planeKey,cellsWithoutMeasuredCell:other.reduce((sum,value)=>sum+value,0),
+         cellsWithMeasuredCell:row.cells,legacyCandidate:row.legacyCandidate===true};
+       });
+      out.push({material:source.material,triangle:source.triangle,
+       distance:source.distance,localTriangles:source.vertices.length/9,
+       admittedMaterial:f4OriginalWallMaterialCandidate(
+        manifest.materials.find(material=>material.name===source.material)?.kind??'DETAIL')||
+        /^Fld_Temple01_(?:WallConcrete00|WallFence00|WallMetal00)$/.test(source.material),
+       candidateRows});
+     }
+     else out.push({material:'UNRESOLVED',triangle:-1,distance:Infinity,
+      localTriangles:0,admittedMaterial:false,candidateRows:[]});
+     if(out.length>=12)break;
+    }
+    return {traced:out.length,contacts:out,note:'Exact original-static source triangle match within the measured Rapier wall plane; diagnostic only, grants no paint authority.'};
+   };
+   return {originalStatic,retainedSeed,walkableTriangleCount,wholeNavWorld,wallConcreteWorld,floorConcreteWorld,traceWallContacts};
   },
   getReadabilityMode:()=>visualMode,
   setReadabilityMode(mode:F3lStageReadabilityMode){

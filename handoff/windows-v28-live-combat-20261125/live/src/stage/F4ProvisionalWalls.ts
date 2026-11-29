@@ -19,8 +19,12 @@ export function prepareF4ProvisionalWalls(app:AppBase,physics:RapierStagePhysics
  report?:(probe:Readonly<{sourceTriangles:number;verticalTriangles:number;axisAlignedVerticalTriangles:number;
   rapierBackedTriangles:number;nearbySupportedBases:number;axisWallCandidates:number;accessibleRoots:number;
   physicallyBackedCandidates:number;maxBackedCells:number;
+  verticalPrepareAttempts:number;tiltedPrepareAttempts:number;
   selectedTiles:number;selectedTiltedTiles:number;registeredSurfaces:number;
-  witnessCandidates:number;witnessSelectedSurfaceId:string|null}>)=>void){
+  witnessCandidates:number;witnessSelectedSurfaceId:string|null;
+  candidateSummary:readonly {planeKey:string;minU:number;minV:number;cells:number;
+   legacyCandidate:boolean;tiltedFromVertical:boolean}[];
+  selectedSurfaceIds:readonly string[]}>)=>void){
  if(!physics.hasF4WholeResearchTrimesh)return null;
  const cell=GAME_CONFIG.ink.cellSizeMeters;
  if(cell!==.125)return null;
@@ -60,7 +64,7 @@ export function prepareF4ProvisionalWalls(app:AppBase,physics:RapierStagePhysics
  }
  // Admit verified steep wall faces up to ~20 degrees from vertical. Exact
  // source/Rapier backing and the live hit plane still gate every cell.
- const rows=extractF4ConcreteWallTiles(vertices,64,true,.35,F4_WALL_CONTACT_WITNESS);
+ const rows=extractF4ConcreteWallTiles(vertices,128,true,.35,F4_WALL_CONTACT_WITNESS);
  const surfaces:PaintSurface[]=[];
  const positions:number[][]=[];
  type Prepared=F4ConcreteWallTile&{surface?:PaintSurface};
@@ -98,33 +102,38 @@ export function prepareF4ProvisionalWalls(app:AppBase,physics:RapierStagePhysics
  // Their exact source triangles are already part of the stage, and every
  // accepted cell is still checked against Rapier in prepare(). Keep nearby
  // walkable bases as diagnostics rather than as an ink admission gate.
- let prepareAttempts=0,physicallyBackedCandidates=0,maxBackedCells=0;
+ let prepareAttempts=0,verticalPrepareAttempts=0,tiltedPrepareAttempts=0,
+  physicallyBackedCandidates=0,maxBackedCells=0;
  const prepare=(row:Prepared):Prepared|null=>{
+  if(row.tiltedFromVertical){if(tiltedPrepareAttempts>=32)return null;tiltedPrepareAttempts++;}
+  else{if(verticalPrepareAttempts>=32)return null;verticalPrepareAttempts++;}
   if(prepareAttempts++>=64)return null;
   const n=Math.round(row.width/cell),mask=row.mask.slice();
+  const witnessU=F4_WALL_CONTACT_WITNESS.point.reduce((sum,value,i)=>
+   sum+value*row.uAxis[i]!,0)-row.minU;
+  const witnessV=F4_WALL_CONTACT_WITNESS.point.reduce((sum,value,i)=>
+   sum+value*row.vAxis[i]!,0)-row.minV;
+  const backingWitness=f4WallRowContainsWitness(row,F4_WALL_CONTACT_WITNESS)?
+   {u:witnessU,v:witnessV}:undefined;
   const surface=new PaintSurface(F4_WALL_PREFIX+[row.planeKey,row.minU,row.minV].join(':'),
    point(row,row.minU+row.width/2,row.minV+row.height/2),
    new Vec3(row.uAxis[0]!,row.uAxis[1]!,row.uAxis[2]!),
    new Vec3(row.vAxis[0]!,row.vAxis[1]!,row.vAxis[2]!),
    row.width,row.height,cell,SurfaceFlags.Paintable|SurfaceFlags.Swimmable|SurfaceFlags.Wall,
-   GAME_CONFIG.ink.dirtyTileCells,
-   f4WallRowContainsWitness(row,F4_WALL_CONTACT_WITNESS)?{
-    u:Math.max(0,Math.min(row.width-1e-5,
-     F4_WALL_CONTACT_WITNESS.point[0]*row.uAxis[0]+F4_WALL_CONTACT_WITNESS.point[1]*row.uAxis[1]+
-     F4_WALL_CONTACT_WITNESS.point[2]*row.uAxis[2]-row.minU)),
-    v:Math.max(0,Math.min(row.height-1e-5,
-     F4_WALL_CONTACT_WITNESS.point[0]*row.vAxis[0]+F4_WALL_CONTACT_WITNESS.point[1]*row.vAxis[1]+
-     F4_WALL_CONTACT_WITNESS.point[2]*row.vAxis[2]-row.minV))
-   }:undefined);
+   GAME_CONFIG.ink.dirtyTileCells,undefined,backingWitness);
   let backed=0;
+  const witnessX=Math.floor(witnessU/cell),witnessY=Math.floor(witnessV/cell);
+  const witnessCell=witnessX>=0&&witnessY>=0&&witnessX<n&&witnessY<n&&
+   f4WallRowContainsWitness(row,F4_WALL_CONTACT_WITNESS)?witnessY*n+witnessX:-1;
   for(let y=0;y<n;y++)for(let x=0;x<n;x++){
    const index=surface.index(x,y);
-   const witness=surface.physicalBackingWitness;
-   const wx=witness?Math.floor(witness.u/cell):-1,wy=witness?Math.floor(witness.v/cell):-1;
-   const isWitness=!!witness&&x===wx&&y===wy;
-   if(!mask[index]||!(isWitness?
-     physics.hasF4PaintBacking(surface,witness!.u,witness!.v):
-     physics.hasF4PaintBacking(surface,(x+.5)*cell,(y+.5)*cell))){
+   const backedAtCenter=!!mask[index]&&physics.hasF4PaintBacking(surface,(x+.5)*cell,(y+.5)*cell);
+   // For the one measured contact cell, allow the actual witness point to
+   // establish Rapier backing when a narrow original triangle misses the
+   // cell center. No other cell or source point can use this path.
+   const backedAtWitness=index===witnessCell&&
+    physics.hasF4PaintBacking(surface,witnessU,witnessV);
+   if(!mask[index]||(!backedAtCenter&&!backedAtWitness)){
     surface.flagsGrid[index]=0;mask[index]=0;
    }else backed++;
   }
@@ -152,13 +161,16 @@ export function prepareF4ProvisionalWalls(app:AppBase,physics:RapierStagePhysics
  // The prior vertical-first loop consumed all 32 slots before a real
  // ny=-.277 hit face could be registered. Keep up to 24 vertical tiles,
  // then admit physically backed tilted tiles; unused slots return to vertical.
- const verticalQuota=Math.max(1,limit-Math.ceil(limit/4));
+ const verticalQuota=Math.max(1,limit-Math.ceil(limit/3));
  const selectedKeys=new Set<string>();
+ const witnessCandidates=candidates.filter(r=>f4WallRowContainsWitness(r,F4_WALL_CONTACT_WITNESS));
+ let witnessSelectedSurfaceId:string|null=null;
  // At most one observed missing wall tile. All admission gates remain.
- for(const row of candidates.filter(r=>f4WallRowContainsWitness(r,F4_WALL_CONTACT_WITNESS))){
+ for(const row of witnessCandidates){
   const prepared=prepare(row);
   if(!prepared||!f4WallRowContainsWitness(prepared,F4_WALL_CONTACT_WITNESS))continue;
-  selected.push(prepared);selectedKeys.add([row.planeKey,row.minU,row.minV].join(':'));break;
+  selected.push(prepared);selectedKeys.add([row.planeKey,row.minU,row.minV].join(':'));
+  witnessSelectedSurfaceId=prepared.surface?.id??null;break;
  }
  const append=(group:readonly Prepared[],budget:number)=>{
   const available=group.filter(row=>!selectedKeys.has([row.planeKey,row.minU,row.minV].join(':')));
@@ -183,11 +195,15 @@ export function prepareF4ProvisionalWalls(app:AppBase,physics:RapierStagePhysics
  for(const row of selected){if(row.surface){surfaces.push(row.surface);positions.push(row.positions);}}
  report?.({sourceTriangles:vertices.length/9,verticalTriangles,axisAlignedVerticalTriangles,
   rapierBackedTriangles,nearbySupportedBases,
-  axisWallCandidates:candidates.length,
+  axisWallCandidates:candidates.length,verticalPrepareAttempts,tiltedPrepareAttempts,
   accessibleRoots,physicallyBackedCandidates,maxBackedCells,
   selectedTiles:selected.length,
   selectedTiltedTiles:selected.filter(row=>row.tiltedFromVertical).length,
-  registeredSurfaces:surfaces.length});
+  registeredSurfaces:surfaces.length,witnessCandidates:witnessCandidates.length,
+  witnessSelectedSurfaceId,
+  candidateSummary:candidates.map(row=>({planeKey:row.planeKey,minU:row.minU,minV:row.minV,
+   cells:row.cells,legacyCandidate:row.legacyCandidate===true,tiltedFromVertical:row.tiltedFromVertical})),
+  selectedSurfaceIds:surfaces.map(surface=>surface.id)});
  if(!surfaces.length)return null;
  const atlas=new GpuInkAtlas(app,surfaces,atlasSize,32,gutter,true);
  const root=new Entity('F4ProvisionalWallInk');

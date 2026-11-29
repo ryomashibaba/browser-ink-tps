@@ -22,15 +22,20 @@ export function selectF4ConnectedWallTiles(rows,isSeed,prepare,limit=8){
  const chosen=[],seen=new Set(),prepared=new Map();
  const get=(row)=>{if(!prepared.has(row))prepared.set(row,prepare(row));return prepared.get(row);};
  const add=(row)=>{seen.add(row);chosen.push(row);};
- // Prefer directly reachable starts, then one/two immediately adjoining
- // tiles before choosing another start; upper tiles need no invented floor.
- const seeds=rows.filter(isSeed);
- for(const row of seeds){
+ // Give each physical plane one backed tile before spending slots on its
+ // neighbors. This keeps a bounded atlas from being consumed by a single
+ // large wall and lets separated real wall faces remain paintable.
+ const planeSeeds=[],seedPlanes=new Set();
+ for(const row of rows){
   if(chosen.length>=limit)break;
-  if(seen.has(row))continue;
-  const first=get(row);if(!first||!isSeed(first))continue;add(first);
-  // A prepared row may be a different object with a reduced physical mask.
-  seen.add(row);
+  if(seen.has(row)||seedPlanes.has(row.planeKey))continue;
+  const first=get(row);if(!first||!isSeed(first))continue;
+  add(first);seen.add(row);seedPlanes.add(row.planeKey);planeSeeds.push(first);
+ }
+ // Spend any remaining slots on exact adjacent source tiles. A prepared
+ // row may be a different object with a reduced physical mask.
+ for(const first of planeSeeds){
+  if(chosen.length>=limit)break;
   let tip=first;
   for(let i=0;i<2&&chosen.length<limit;i++){
    let next=null;

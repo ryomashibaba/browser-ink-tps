@@ -385,6 +385,8 @@ export class UndertowF3PlayablePreviewApp{
  private readonly physics:RapierStagePhysics;
  private b45SourceSurfaces:readonly PaintSurface[]=[];
  private f4PhysicalPaintSurfaces:PaintSurface[]=[];
+ private f4TraceSourceWallContacts:((contacts:readonly {point:readonly number[];
+  normal:readonly number[]}[])=>unknown)|null=null;
  private readonly f4FloorRasterEvidence:{tick:number;surfaceId:string;type:PaintEventType;
   point:number[];eligible:number;changed:number;alreadyOwned:number}[]=[];
  private readonly f4DeniedFloorRasterEvidence:typeof this.f4FloorRasterEvidence=[];
@@ -3310,6 +3312,14 @@ export class UndertowF3PlayablePreviewApp{
     queue:this.coordinator.f4PaintQueueEvidence(),
     note:'Actual direct human projectile contacts and CPU-authoritative raster observations; queue is current backlog, not GPU pixel readback.'
    }:null,
+   f4TraceObservedWallContacts:(contacts?:readonly {point:readonly number[];
+    normal:readonly number[]}[])=>{
+    if(!this.f4ProvisionalTurfEnabled||!this.f4WholeTrimeshInstalled)return null;
+    const trace=this.f4TraceSourceWallContacts;this.f4TraceSourceWallContacts=null;
+    return trace?.(contacts??this.projectiles.f4FloorContactEvidence().walls)??null;
+   },
+   f4CurrentCameraAimTarget:()=>this.f4ProvisionalTurfEnabled&&this.f4WholeTrimeshInstalled?
+    this.camera.getAimTarget(new Vec3()).toArray():null,
    // Read-only per-wall audit. No shot, ownership mutation, gauge or GPU write.
    f4AuditWallContactsOnStage:()=>{
     if(!this.f4ProvisionalTurfEnabled||!this.f4WholeTrimeshInstalled||
@@ -3642,8 +3652,10 @@ export class UndertowF3PlayablePreviewApp{
     const stageRoot=this.app.root.findByName('StageRoot');
     if(!(stageRoot instanceof Entity))
      throw Error('T21_F4_RESEARCH_STAGE_ROOT_MISSING');
-    const {originalStatic,retainedSeed,walkableTriangleCount,wholeNavWorld,wallConcreteWorld,floorConcreteWorld}=
+    const {originalStatic,retainedSeed,walkableTriangleCount,wholeNavWorld,wallConcreteWorld,floorConcreteWorld,
+     traceWallContacts}=
      installed.takeWholeF4ResearchWorldVertices();
+    this.f4TraceSourceWallContacts=traceWallContacts;
     f4WallVertices=wallConcreteWorld;
     // Keep F4 paused unless Recast accepts the exact world geometry
     // about to be installed in Rapier.
