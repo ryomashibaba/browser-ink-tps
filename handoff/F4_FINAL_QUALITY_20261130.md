@@ -22,3 +22,8 @@ The full-round browser run used the existing Windows canonical candidate worktre
 ## Remaining hold
 
 The 4.56 s startup stall and 829 ms frame remain concrete performance issues. The local trial also logged only the expected missing `/favicon.ico` requests; no runtime or network errors occurred.
+## Launch-entry follow-up
+
+- The Windows CMD now opens `/play-f4.html`, which sets the provisional session and redirects to the validated F4 game URL. The configured local seed passed the existing SHA-256 allowlist; no source asset or terrain file is uploaded. On the running localhost server, `/play-f4.html` returned 200 and `/` returned the expected 302 F4 route with the full V28 query.
+- A second 40-second real-input trial through that entry reached `TRIAL_OBSERVED`, kept focus and Pointer Lock, recorded 36 human shots, 389 CPU shots and 3 CPU hit events, used squid movement, consumed 45 sub ink and activated the naturally-ready special once. Runtime and network error lists were empty. A normal launcher browser remained open while the isolated trial ran, so this run’s P95 (16.6 ms) is not a single-window performance baseline.
+- With the launcher and entry files integrated, the shared-head candidate passed a 1,541-module build and 76 focused tests. The large-chunk build advisory remains.
