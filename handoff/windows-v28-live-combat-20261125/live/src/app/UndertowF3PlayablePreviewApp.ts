@@ -3340,6 +3340,16 @@ export class UndertowF3PlayablePreviewApp{
      wall:!!mapped&&(mapped.surface.baseFlags&SurfaceFlags.Wall)!==0,
      note:'Read-only current straight muzzle ray; does not prove weapon range, ballistic contact or paint.'};
    },
+   // Predict only the next physical ordinary shooter trajectory; no input,
+   // projectile, ownership, or gameplay state is injected.
+   f4PreviewShooterStageContact:()=>{
+    if(!this.f4ProvisionalTurfEnabled||!this.f4WholeTrimeshInstalled||
+       this.matchState!=='PLAYING'||this.paused||this.stopReason||!this.player.canShoot||
+       this.resources.currentHp<=0||document.pointerLockElement!==this.canvas)return null;
+    const forward=this.camera.getAimDirection(new Vec3());
+    return this.projectiles.previewF4ShooterStageContact(this.player.getPosition(new Vec3()),
+     this.player.getMuzzlePosition(forward,new Vec3()),this.camera.getAimTarget(new Vec3()),forward);
+   },
    // Read-only per-wall audit. No shot, ownership mutation, gauge or GPU write.
    f4AuditWallContactsOnStage:()=>{
     if(!this.f4ProvisionalTurfEnabled||!this.f4WholeTrimeshInstalled||

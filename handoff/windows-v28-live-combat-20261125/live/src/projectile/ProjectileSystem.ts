@@ -1050,6 +1050,63 @@ export class ProjectileSystem {
     return this.solvePlayerLaunchDirection(origin,target,forward);
   }
 
+  // Read-only cadence calculation shared with the actual projectile spawn.
+  private planShooterCadence(profile:WeaponProfile,shooter:ShooterProfile,sourceId:string,
+    airborne:boolean,frame:number){
+    const previous=this.shooterCadence?.get(sourceId);
+    const sameWeapon=previous?.weaponId===profile.id?previous:undefined;
+    const shots=(sameWeapon?.shots??0)+1;
+    const idleFrames=sameWeapon?Math.max(0,frame-sameWeapon.lastFrame-
+      Math.round(profile.fireIntervalSeconds*SHOOTER_HZ)):0;
+    const bias=Math.max(.01,(sameWeapon?.groundBias??.01)-
+      idleFrames*shooter.groundBiasRecoveryPerFrame);
+    const yaw=shooterYawDegrees(airborne?shooter.airSpreadDegrees:profile.spreadDegrees,
+      airborne?.4:bias,sourceId,shots);
+    return {shots,bias,yaw};
+  }
+
+  /** Predict the next ordinary human shooter stage contact without firing.
+   * Same muzzle/aim/cadence and discrete flight as actual launch; actor,
+   * shield, device and changes before the next accepted shot are excluded. */
+  public previewF4ShooterStageContact(body:Vec3,desiredMuzzle:Vec3,target:Vec3,forward:Vec3){
+    const profile=this.currentPlayerWeapon,shooter=profile.shooter;
+    if(!this.f4PlayableShooterControls||!this.physics.hasF4WholeResearchTrimesh||
+       profile.weaponClass!=='SHOOTER'||!shooter)return null;
+    const muzzle=desiredMuzzle.clone(),direction=forward.clone();
+    const barrelContact=this.clipF4PlayerShooterMuzzle(body,muzzle);
+    this.solveF4PlayerMainAim(muzzle,target,direction,barrelContact);
+    const origin=this.clipF4Muzzle(this.f4MainMuzzleAnchor(body,muzzle),muzzle).clone();
+    const frame=this.b367NativeFrame+1;
+    const {shots,yaw}=this.planShooterCadence(profile,shooter,'human',!this.stats.playerGrounded,frame);
+    const velocity=rotateYaw(direction,yaw).mulScalar(profile.speedMetersPerSecond);
+    const flightProfile=this.f4PlayablePaintProfile(shooter);
+    const flight={frame:0,free:false};
+    const pos=origin.clone();
+    let ttl=profile.lifeSeconds,steps=0,traveled=0;
+    const result=(hit:ReturnType<RapierStagePhysics['castStageSegment']>)=>{
+      const mapped=this.physics.f4PaintAtStageHit(hit,this.surfaces);
+      return {weapon:profile.id,nextOrdinal:shots,assumedLaunchFrame:frame,
+        grounded:this.stats.playerGrounded,yawDegrees:yaw,steps,traveled,
+        origin:origin.toArray(),end:hit?.point.toArray()??pos.toArray(),
+        normal:hit?.normal?.toArray()??null,surfaceId:mapped?.surface.id??null,
+        u:mapped?.u??null,v:mapped?.v??null,
+        wall:!!mapped&&(mapped.surface.baseFlags&SurfaceFlags.Wall)!==0,
+        status:hit?'STAGE_CONTACT':ttl<=0?'TTL':'BOUNDED',
+        note:'Prediction only; assumes next fixed tick at unchanged pose and ignores intervening actors, shields and devices.'};
+    };
+    while(ttl>0&&steps<240){
+      const dt=Math.min(1/SHOOTER_HZ,ttl);
+      ttl-=1/SHOOTER_HZ;
+      advanceShooterVelocity(velocity,flight,flightProfile);
+      const end=pos.clone().add(velocity.clone().mulScalar(dt));
+      steps++;
+      const hit=this.physics.castStageSegment(pos,end,'ink-projectile');
+      if(hit){traveled+=hit.distance;return result(hit);}
+      traveled+=pos.distance(end);pos.copy(end);
+    }
+    return result(null);
+  }
+
   /** Clips an experimental special throw to the same physical muzzle path as live shots. */
   public clipF4SpecialMuzzle(body:Vec3,muzzle:Vec3):Vec3 {
     return this.physics.hasF4WholeResearchTrimesh
@@ -4252,21 +4309,11 @@ export class ProjectileSystem {
     if (profile.shooter) {
       const shooter = profile.shooter;
       const cadence = this.shooterCadence ??= new Map();
-      const previous = cadence.get(sourceId);
-      const sameWeapon = previous?.weaponId === profile.id ? previous : undefined;
-      const shots = (sameWeapon?.shots ?? 0) + 1;
-      const idleFrames = sameWeapon ? Math.max(0, this.b367NativeFrame - sameWeapon.lastFrame -
-        Math.round(profile.fireIntervalSeconds * SHOOTER_HZ)) : 0;
-      const bias = Math.max(0.01, (sameWeapon?.groundBias ?? 0.01) -
-        idleFrames * shooter.groundBiasRecoveryPerFrame);
+      const airborne = sourceKind === 'HUMAN' && !this.stats.playerGrounded;
+      const {shots,bias,yaw}=this.planShooterCadence(profile,shooter,sourceId,airborne,this.b367NativeFrame);
       cadence.set(sourceId, {
         weaponId: profile.id, shots, lastFrame: this.b367NativeFrame, groundBias: Math.min(0.25, bias + 0.01)
       });
-      const airborne = sourceKind === 'HUMAN' && !this.stats.playerGrounded;
-      const yaw = shooterYawDegrees(
-        airborne ? shooter.airSpreadDegrees : profile.spreadDegrees,
-        airborne ? 0.4 : bias, sourceId, shots
-      );
       if (!explicitShooterAim) slot.velocity.copy(rotateYaw(direction, yaw)).mulScalar(speed);
       const paintProfile=f4Special||sourceKind!=='HUMAN'?shooter:this.f4PlayablePaintProfile(shooter);
       const pattern = shooterPaintPattern(paintProfile, shots);
