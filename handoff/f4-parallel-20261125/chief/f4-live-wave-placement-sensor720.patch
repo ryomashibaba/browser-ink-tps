@@ -1,0 +1,84 @@
+diff --git a/src/special/F4WavePlacementSensor.mjs b/src/special/F4WavePlacementSensor.mjs
+new file mode 100644
+--- /dev/null
++++ b/src/special/F4WavePlacementSensor.mjs
+@@ -0,0 +1,23 @@
++// Version 7.2.0 GP0 sensor parameters from Leanny/splat3 data/parameter/720/weapon/WeaponSpShockSonar.game__GameParameterTable.json.
++// F4 uses real feet, conservatively approximating the original body/cylinder overlap.
++// This code never grants damage, paint, score or target visibility on its own.
++export function f4WavePlacementRadius(age, waveRadius) {
++  if (!Number.isSafeInteger(age) || age<4 || age>57 || !Number.isFinite(waveRadius) || waveRadius<=0) return 0;
++  // Version 720 generator data: discrete, conservative thresholds.
++  return waveRadius*(age>=18?.615:age>=10?.4:.19);
++}
++
++export function f4WavePlacementContains(center, foot, age, waveRadius) {
++  if (![center,foot].every(p=>p && [p.x,p.y,p.z].every(Number.isFinite))) return false;
++  const radius=f4WavePlacementRadius(age,waveRadius);
++  if(radius<=0) return false;
++  const scale=waveRadius/20; // GP0 raw wave radius: 20 units; local F4 radius is 5.6m.
++  const dy=foot.y-center.y;
++  return dy>=-5.2*scale && dy<=2.8*scale && Math.hypot(foot.x-center.x,foot.z-center.z)<=radius;
++}
++
++export function f4WavePlacementExpiry(placementTick,tick,existingExpiry=0) {
++  if (!Number.isSafeInteger(placementTick)||placementTick<0||!Number.isSafeInteger(tick)||tick-placementTick<4||tick-placementTick>57||tick>=10800) return null;
++  // Provisional interpretation of MarkingFrame=45: refresh while in range, never shorten a longer mark.
++  return Math.max(Number.isSafeInteger(existingExpiry)?existingExpiry:0, tick+45);
++}
+diff --git a/src/special/F4WavePlacementSensor.test.mjs b/src/special/F4WavePlacementSensor.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/src/special/F4WavePlacementSensor.test.mjs
+@@ -0,0 +1,18 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {f4WavePlacementRadius as radius,f4WavePlacementContains as contains,f4WavePlacementExpiry as expiry} from './F4WavePlacementSensor.mjs';
++const p=(x=0,y=0,z=0)=>({x,y,z});
++test('720 placement radius schedule and expiry',()=>{
++ assert.equal(radius(3,5.6),0); assert.ok(Math.abs(radius(4,5.6)-1.064)<1e-9);
++ assert.ok(Math.abs(radius(10,5.6)-2.24)<1e-9); assert.ok(Math.abs(radius(18,5.6)-3.444)<1e-9);
++ assert.ok(radius(57,5.6)>0); assert.equal(radius(58,5.6),0); assert.equal(radius(NaN,5.6),0); assert.equal(radius(18,-1),0);
++});
++test('real foot cylinder excludes distant and vertically out-of-range targets',()=>{
++ assert.ok(contains(p(),p(3),18,5.6)); assert.ok(!contains(p(),p(3.5),18,5.6));
++ assert.ok(!contains(p(),p(0,1),18,5.6)); assert.ok(!contains(p(),p(0,-1.5),18,5.6));
++ assert.ok(contains(p(),p(0,-1),18,5.6)); assert.ok(!contains(p(),p(NaN),18,5.6));
++});
++test('placement refresh cannot shorten a wave mark or cross round end',()=>{
++ assert.equal(expiry(100,104),149); assert.equal(expiry(100,104,580),580);
++ assert.equal(expiry(100,157),202); assert.equal(expiry(100,158),null); assert.equal(expiry(10750,10800),null);
++});
+diff --git a/src/projectile/ProjectileSystem.ts b/src/projectile/ProjectileSystem.ts
+--- a/src/projectile/ProjectileSystem.ts
++++ b/src/projectile/ProjectileSystem.ts
+@@ -408,6 +408,20 @@
+     return special && special.distance < (sub?.distance ?? Infinity) ? special : sub;
+   }
+ 
++  /** Read real living opponent feet for the 720 placement sensor, not a damage sweep. */
++  public forEachF4WavePlacementOpponent(team:Team.A|Team.B, visit:(id:string,lifeKey:string,foot:Vec3)=>void):void {
++    if(!this.physics.hasF4WholeResearchTrimesh)return;
++    this.cpuAgents.forEachMapAgent((id,targetTeam,foot,active)=>{
++      if(!active||targetTeam===team)return;
++      const key=this.f4TargetLifeKey(id);
++      if(key)visit(id,key,foot);
++    });
++    if(this.currentHumanDamageable&&team!==this.currentHumanTeam&&this.resources.currentHp>0){
++      const key=this.f4TargetLifeKey('human');
++      if(key)visit('human',key,this.currentHumanPosition.clone().sub(new Vec3(0,PLAYER_CHARACTER_PHYSICS.humanFootOffsetMeters,0)));
++    }
++  }
++
+   public applyF4GroundWave(center: Vec3, oldRadius: number, radius: number,
+     team: Team.A|Team.B, actor: string, accept: (id:string) => number): number {
+     if (!this.physics.hasF4WholeResearchTrimesh) return 0;
+diff --git a/src/special/F4SpecialRuntime.ts b/src/special/F4SpecialRuntime.ts
+--- a/src/special/F4SpecialRuntime.ts
++++ b/src/special/F4SpecialRuntime.ts
+@@ -653,4 +653,4 @@
+   private waveDevice(device:WaveDevice,foot:Vec3,team:Team.A|Team.B,actor:string):void {
+-    let hp=480;
++    let hp=400; // Ver. 7.2.0, before the 10.0.0 durability buff.
+     const body=foot.clone().add(new Vec3(0,.26,0));
+     const visual=this.visual('F4 wave device','cylinder',team);
