@@ -1,0 +1,126 @@
+diff --git a/src/ai/CpuAgentSystem.ts b/src/ai/CpuAgentSystem.ts
+--- a/src/ai/CpuAgentSystem.ts
++++ b/src/ai/CpuAgentSystem.ts
+@@ -85,7 +85,19 @@
+ }
+ 
+ /** Actual HP hysteresis for provisional CPU recovery. No HP writes. */
+-export function f4CpuWoundedRecovery(previous:boolean,hp:number,maxHp:number):boolean{
++export function f4ClosingTurfWindow(seconds:number|null):boolean{
++  return seconds!==null&&Number.isFinite(seconds)&&seconds>0&&seconds<=30;
++}
++
++export function f4PreferClosingTurf(s:{
++  seconds:number|null;enabled:boolean;canPaint:boolean;combat:boolean;ready:boolean;
++  recovering:boolean;committed:boolean;cooldown:number
++}):boolean{
++  return s.enabled&&f4ClosingTurfWindow(s.seconds)&&s.canPaint&&!s.combat&&s.ready&&
++    !s.recovering&&!s.committed&&Number.isFinite(s.cooldown)&&s.cooldown<=0;
++}
++
++export function f4CpuWoundedRecovery(previous:boolean,hp:number,maxHp:number):boolean{
+   if(!Number.isFinite(hp)||!Number.isFinite(maxHp)||hp<=0||maxHp<=0||hp>maxHp)return false;
+   return previous?hp<maxHp*.65:hp<=maxHp*.35;
+ }
+@@ -540,8 +552,13 @@
+   private readonly targetPoint = new Vec3();
+   private activeLastTick = false;
+   private f4WholeNavigation = false;
+-  private f4PlayableTactics=false;
+-  public enableF4PlayableTactics():void{this.f4PlayableTactics=true;}
++  private f4PlayableTactics=false;
++  private f4RoundRemaining:number|null=null;
++  public enableF4PlayableTactics():void{this.f4PlayableTactics=true;}
++  public setF4RoundRemaining(seconds:number|null):void{
++    this.f4RoundRemaining=this.f4PlayableTactics&&seconds!==null&&Number.isFinite(seconds)&&
++      seconds>0&&seconds<=180?seconds:null;
++  }
+   private f4CombatVisualFacing=false;
+   private readonly f4VisualAimTick=new Map<string,{tick:number;life:number}>();
+   /** Render-only opt-in from the existing local visual-polish gate. */
+@@ -4215,9 +4232,18 @@
+     const realImpactSaturation=this.b215SelectedBattlePaintPacing&&
+       realSaturatedImpacts>=8&&
+       this.f3dSourceGoals?.isLiveRejoinedSourceCpu?.(bot.id)===true;
+-    let turfTarget = canTurfPaint && !hasCombatInRange &&
+-      b215QueryPaint&&(cooldown <= 0 || finishTurfBurst)
+-      ? allyInk ?? (this.b64InkAngleSweepEnabled?
++    // Final 30 seconds: prefer nearby real high-value paint when unengaged.
++    // Existing ally assistance and committed attacks retain precedence.
++    const closingSearch=f4PreferClosingTurf({
++      seconds:this.f4RoundRemaining,enabled:this.f4PlayableTactics&&this.f4WholeNavigation,
++      canPaint:!!canTurfPaint,combat:hasCombatInRange,ready:bot.fireRemaining<=0&&b215QueryPaint,
++      recovering:bot.f4RecoveringInk===true||bot.f4RecoveringHp===true,
++      committed:bot.weaponChargeSeconds>0||bot.weaponBurstShotsRemaining>0,cooldown
++    })&&!allyInk;
++    const closingAim=closingSearch?this.chooseF4NearbyTurfTarget(bot,profile):null;
++    let turfTarget = canTurfPaint && !hasCombatInRange &&
++      b215QueryPaint&&(cooldown <= 0 || finishTurfBurst)
++      ? allyInk ?? closingAim ?? (this.b64InkAngleSweepEnabled?
+          (realImpactSaturation?
+            this.chooseB216ActualOriginalPaintBackfill(bot,true)??
+            // Previous genuine P2 B2/B3: paid shots kept repeating on
+@@ -4238,8 +4264,8 @@
+     // Existing valid combat and paint aims retain priority. A failed old
+     // goal-based search can now fall back to independently backed turf.
+     if(this.f4WholeNavigation&&canTurfPaint&&!hasCombatInRange&&
+-       (!turfTarget||(this.f4PlayableTactics&&realSaturatedImpacts>=8&&!allyInk))&&
+-       (cooldown<=0||finishTurfBurst)&&bot.weaponChargeSeconds<=0&&
++       !closingSearch&&(!turfTarget||(this.f4PlayableTactics&&realSaturatedImpacts>=8&&!allyInk))&&
++       (cooldown<=0||finishTurfBurst)&&bot.weaponChargeSeconds<=0&&
+        bot.weaponBurstShotsRemaining<=0){
+       const fresh=this.chooseF4NearbyTurfTarget(bot,profile);
+       if(fresh)turfTarget=fresh;
+@@ -5176,7 +5202,9 @@
+           if(value<=0)continue;
+           // Favor larger unowned patches and enemy turf over distant
+           // single-cell holes. Keep the existing actual weapon range/ray.
+-          points.push({target,score:value*3+(sample.owner===Team.Neutral?1:2)-radius*.08});
++          const closing=f4ClosingTurfWindow(this.f4RoundRemaining);
++          points.push({target,score:value*3+(sample.owner===Team.Neutral?1:closing?3:2)-
++            radius*(closing?.22:.08)});
+         }else points.push({target,score:(sample.owner===Team.Neutral?2:1)+radius*.12});
+       }
+     }
+@@ -6153,10 +6181,20 @@
+       }
+     }
+     if(this.f4WholeNavigation&&!wholeSpawn){
+-      bot.respawnRemainingSeconds=.25;
+-      return;
+-    }
+-    this.selectedSourcePaintSaturation.delete(bot.id);
++      bot.respawnRemainingSeconds=.25;
++      return;
++    }
++    // Only after the physical spawn is admitted: discard prior-life
++    // paint delays and sight caches, including other observers of this bot.
++    if(this.f4WholeNavigation){
++      this.qaTurfShotCooldown.delete(bot.id);
++      this.f4FloorAimMissTick.delete(bot.id);
++      for(const key of [bot.id,bot.id+':main',bot.id+':kit',bot.id+':special'])
++        this.b181CachedCombat.delete(key);
++      for(const [key,sight] of this.b181CachedCombat)
++        if(sight.actorId===bot.id)this.b181CachedCombat.delete(key);
++    }
++    this.selectedSourcePaintSaturation.delete(bot.id);
+     this.selectedSourceEmptyAimStreak.delete(bot.id);
+     this.nativeSourceSubScanByActor.delete(bot.id);
+     this.qaMotionGoals.delete(bot.id);
+diff --git a/src/app/UndertowF3PlayablePreviewApp.ts b/src/app/UndertowF3PlayablePreviewApp.ts
+--- a/src/app/UndertowF3PlayablePreviewApp.ts
++++ b/src/app/UndertowF3PlayablePreviewApp.ts
+@@ -6843,8 +6843,11 @@
+      // remaining CPU bodies are still completing actual F2 drops.
+      nativeHumanPrestartLocked:this.nativeLiveSourcePrestart
+     });
+-    if(cpuWorldReady){
+-     this.cpu.fixedUpdate(seconds,true,Team.A,
++    if(cpuWorldReady){
++     // Actual 180-second clock, never STAGING time or wall clock.
++     this.cpu.setF4RoundRemaining(this.f4ProvisionalTurfEnabled&&
++      this.matchState==='PLAYING'&&!this.stopReason?this.remainingSeconds:null);
++     this.cpu.fixedUpdate(seconds,true,Team.A,
+       this.player.getPosition(this.p),alive&&!this.w10b14,
+       this.stats.playerGrounded,cpuCanStartActions,alive,
+       this.player.currentMode);
