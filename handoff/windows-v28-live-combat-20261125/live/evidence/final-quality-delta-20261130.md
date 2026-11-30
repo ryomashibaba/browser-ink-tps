@@ -24,8 +24,9 @@
 
 ## Validation and remaining work
 
-- Canonical local `npm run build` passed (1,586 modules; existing large-chunk warning remains).
-- Local related Source Traffic and camera combat regressions: 31/31 passed before the camera threshold adjustment; after it, the relevant camera suites passed 18/18 and the canonical build passed.
-- Shared-candidate floor regression: 4/4 passed, camera policy regression: 6/6 passed, and its full build passed (1,541 modules; existing large-chunk warning), using the existing local dependencies with a temporary junction; no dependency installation.
-- Full 180-second match/replay was not repeated; previously verified evidence belongs to the local candidate and is not attributed to this shared branch.
-- Remaining: establish a supported painted-wall route for top-transfer trial; profile a reproducible active-play stall before changing render/GPU work; verify remaining weapon/sub/special combinations; perform the final integrated 180-second match and replay.
+- Canonical local `npm run build` passed (1,586 modules; existing large-chunk warning remains). After the camera threshold change, its focused shoulder policy and camera combat suites passed 18/18.
+- Local projectile and weapon regressions passed 201/201 across 20 files. Two old object-based fixtures were updated to initialize the current physics and F4 evidence fields; the production authority code was unchanged by those fixture edits.
+- Shared candidate floor regression passed 4/4, camera policy regression 6/6, and its full build passed (1,541 modules; existing large-chunk warning). The projectile fixture tests remain validated in the canonical tree only; the nested shared snapshot omits required config and shared-special modules, so those test files were not copied. Tests reused existing dependencies through a temporary junction; no package installation.
+- Final isolated local-candidate 180-second match reached TIME_UP at tick 10,837; replay returned to STAGING and restarted under real Pointer Lock at tick 38. SOURCE authority remained 25/17/26/0. The F4 provisional score finalized B; formal winner remains NONE.
+- That final long gate recorded only one human shot; human-active short trials separately recorded 55 shots and 4 CPU contacts. Long-run focused rAF P95 was 20.9 ms and maximum 550 ms. The largest matching Long Animation Frame was 581.7 ms with blocking duration 0 ms and about 38 ms of PlayCanvas callback time, so its cause remains unresolved. Startup still showed a 5.8 s main animation frame.
+- Remaining: broaden live weapon/sub/special confirmation beyond the human Needle/Snap Bomb/Chariot paths; Ultra Shot occurred in CPU special activity; top transfer still lacks a supported connected Recast/Rapier wall route; investigate the repeatable render/GPU/OS stall only if a low-cost source-backed reproduction is available.
