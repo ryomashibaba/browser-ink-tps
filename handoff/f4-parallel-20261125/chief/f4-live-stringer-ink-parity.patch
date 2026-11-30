@@ -1,0 +1,25 @@
+diff --git a/src/ai/CpuAgentSystem.ts b/src/ai/CpuAgentSystem.ts
+--- a/src/ai/CpuAgentSystem.ts
++++ b/src/ai/CpuAgentSystem.ts
+@@ -6338,8 +6338,19 @@
+     return F4_SABER_TIMING[charge >= 1 ? 'charged' : 'horizontal'].ink;
+   }
+ 
+-  if (action === 'STRINGER_RELEASE') {
+-    const firstRing = profile.chargeSeconds > 0
++  if (action === 'STRINGER_RELEASE') {
++    // Match the actual F4 human stringerVolley charge curve, including
++    // its minimum windup. The legacy non-F4 cost curve stays unchanged.
++    if(profile.arrowFlight){
++      const full=Math.max(profile.chargeSeconds,1e-6);
++      const first=profile.firstChargeSeconds>0?Math.min(profile.firstChargeSeconds,full):full;
++      const min=Math.min(profile.minChargeSeconds,first);
++      const seconds=clamp01(charge)*full;
++      const p=clamp01((seconds-min)/Math.max(first-min,1e-6));
++      const second=first<full?clamp01((seconds-first)/(full-first)):0;
++      return seconds+1e-6>=first?lerp(6,8.5,second):lerp(5,6,p);
++    }
++    const firstRing = profile.chargeSeconds > 0
+       ? profile.firstChargeSeconds / profile.chargeSeconds
+       : 0;
+     if (charge >= firstRing && firstRing < 1) {
