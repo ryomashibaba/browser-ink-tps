@@ -1,0 +1,68 @@
+diff --git a/src/ai/CpuAgentSystem.ts b/src/ai/CpuAgentSystem.ts
+--- a/src/ai/CpuAgentSystem.ts
++++ b/src/ai/CpuAgentSystem.ts
+@@ -3730,8 +3730,8 @@
+     // refill, invented movement or change to the actual recovery rates.
+     if(this.f4WholeNavigation&&this.f4ResearchCombatStageRay){
+       bot.f4RecoveringInk=recoveringInk(bot.f4RecoveringInk===true,bot.ink,GAME_CONFIG.inkEconomy.capacity);
+-      if(bot.f4RecoveringInk){
+-        const profile=weaponProfile(bot.weaponId,true);
++      if(bot.f4RecoveringInk||(this.f4PlayableTactics&&bot.f4RecoveringHp===true)){
++        const profile=weaponProfile(bot.weaponId,true);
+         const committed=bot.weaponChargeSeconds>0||bot.weaponBurstShotsRemaining>0;
+         const target=committed?null:this.chooseCombatTarget(bot,humanTeam,humanPosition,humanActive,dt,true);
+         const action:CpuWeaponAction=profile.weaponClass==='STRINGER'?'STRINGER_RELEASE':
+@@ -3750,8 +3750,12 @@
+           bot.contactMovingFrames=0;
+           return;
+         }
+-        this.updateCpuWeapon(bot,dt,humanTeam,humanPosition,humanActive,groundTravel);
+-        return; // No optional bomb while reserving actual ink for recovery.
++        // FINISH retains a previously committed real charge/burst.
++        // DEFEND uses only the already visible, affordable close target;
++        // it cannot fall through into turf painting or optional kit fire.
++        this.updateCpuWeapon(bot,dt,humanTeam,humanPosition,humanActive,groundTravel,
++          mode==='DEFEND'&&target?target:undefined);
++        return;
+       }
+       if(this.tryF4CombatSubBeforeMain(bot,humanTeam,humanPosition,humanActive)){
+         this.advanceCpuWeaponTimers(bot,dt);
+@@ -4131,14 +4135,15 @@
+       bot.weaponGuardHp=Math.min(100,bot.weaponGuardHp+28*dt);
+   }
+ 
+-  private updateCpuWeapon(
+-    bot: CpuBot,
+-    dt: number,
+-    humanTeam: Team.A | Team.B,
+-    humanPosition: Vec3,
+-    humanActive: boolean,
+-    groundTravel?: GroundTravel
+-  ): void {
++  private updateCpuWeapon(
++    bot: CpuBot,
++    dt: number,
++    humanTeam: Team.A | Team.B,
++    humanPosition: Vec3,
++    humanActive: boolean,
++    groundTravel?: GroundTravel,
++    defenseTarget?: Vec3
++  ): void {
+     const profile = weaponProfile(bot.weaponId, this.f4WholeNavigation);
+     this.advanceCpuWeaponTimers(bot,dt,Boolean(
+       profile.shooter || profile.blaster || profile.contactWeapon || profile.slosher || profile.canopy));
+@@ -4146,10 +4151,10 @@
+     // Combat takes priority. F3 source-lab patrols are separated by the
+     // original unbound underpass: without a target in weapon range, paint
+     // the verified ORIGINAL floor instead of firing imaginary enemy shots.
+-    const combatTarget = this.chooseCombatTarget(
+-      bot, humanTeam, humanPosition, humanActive, dt, true
+-    );
+-    const canTurfPaint = this.phase14qF2RecoverableSteps &&
++    const combatTarget = defenseTarget ?? this.chooseCombatTarget(
++      bot, humanTeam, humanPosition, humanActive, dt, true
++    );
++    const canTurfPaint = !defenseTarget && this.phase14qF2RecoverableSteps &&
+       this.phase14qGroundCollision &&
+       this.f3dSourceGoals &&
+       this.stage.metadata.id === 'undertow-t21d-partial-connectivity-qa' &&
