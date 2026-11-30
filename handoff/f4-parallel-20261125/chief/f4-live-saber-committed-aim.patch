@@ -1,0 +1,42 @@
+diff --git a/src/projectile/ProjectileSystem.ts b/src/projectile/ProjectileSystem.ts
+--- a/src/projectile/ProjectileSystem.ts
++++ b/src/projectile/ProjectileSystem.ts
+@@ -3242,14 +3242,33 @@
+         continue;
+       }
+       const plan = saberPlan(swing.lunge ? 'LUNGE' : swing.charged ? 'CHARGED' : 'HORIZONTAL');
+-      const frame = this.b367NativeFrame - swing.frame;
+-      if (frame !== plan.slashStartF && frame !== plan.projectileStartF) continue;
+-      const slash = frame === plan.slashStartF;
++      const frame = this.b367NativeFrame - swing.frame;
++      // Do not strand reserved slots if a committed phase was skipped.
++      if ((!swing.slashEmitted && frame > plan.slashStartF) || frame > plan.projectileStartF) {
++        this.cancelSaberSwing(actor);
++        continue;
++      }
++      if (frame !== plan.slashStartF && frame !== plan.projectileStartF) continue;
++      const slash = frame === plan.slashStartF;
+       const desired = foot ? foot.clone().add(new Vec3(0, GAME_CONFIG.cpu.muzzleHeightMeters, 0)) : muzzle;
+       const body = foot ?? humanBody;
+       const origin = this.clipF4Muzzle(this.f4MainMuzzleAnchor(body,desired,!request), desired);
+-      const profile = swing.profile;
+-      const slot = swing.slots[slash ? 0 : 1];
++      const profile = swing.profile;
++      if (slash && request?.f4Opponent && !request.sourceFloorPaint) {
++        // Same living opponent, current exposed body point and real muzzle
++        // as the other F4 windups. No prediction for the blade itself.
++        const target = request.f4Opponent.id === 'HUMAN' && this.resources.currentHp <= 0
++          ? null : this.cpuAgents.aimF4ShotAtLaunch(request,origin,cpuWeaponRangeMeters(profile),()=>null);
++        const direction = target?.clone().sub(origin);
++        if (!direction || !Number.isFinite(direction.lengthSq()) || direction.lengthSq() <= 1e-8) {
++          this.cancelSaberSwing(actor);
++          continue;
++        }
++        // Both parts of one swing share its committed direction. Do not
++        // retarget the ink wave after the blade has actually been emitted.
++        swing.aim.copy(direction.normalize());
++      }
++      const slot = swing.slots[slash ? 0 : 1];
+       this.spawnProjectile(slot, profile, origin, swing.aim, swing.team,
+         slash ? 21 : profile.speedMetersPerSecond * (swing.charged ? profile.chargeSpeedMultiplier : 1),
+         slash ? 0 : profile.gravityMetersPerSecond2,
