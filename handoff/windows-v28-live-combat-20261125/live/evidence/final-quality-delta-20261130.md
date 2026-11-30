@@ -15,9 +15,10 @@
 
 ## Real input spot checks (local candidate only)
 
-- Isolated Chrome with genuine Pointer Lock and trusted CDP input; 25-second active round. 35 human main shots registered; W+Shift recorded 23.25 m planar travel with 77 squid ticks; F reduced ink from 100 to 55; G activated the naturally charged Chariot special. No player HP loss occurred.
-- The trial recorded 0 human projectile contacts and 0 CPU hits. This short sample verifies input and action execution, not successful aim or a full combat balance pass.
-- Focused pointer-locked frame observations: P95 12.6 ms, maximum 112.4 ms. One 109.3 ms long animation frame attributed to PlayCanvas; this does not identify the OS/GPU cause.
+- Isolated Chrome with genuine Pointer Lock and trusted CDP input; a 40-second active round with close approach recorded 35 human main shots and 3 human projectile-to-CPU contacts. CPU fire recorded 5 hits, 1 splat and 72 HP loss; the player remained alive at 28 HP.
+- W+Shift recorded 59.07 m planar travel with squid movement; F reduced ink from 100 to 55; G activated the naturally charged Chariot special. No resource or actor state was injected.
+- A separate 25-second far-range sample had 0 human projectile contacts at a 77 m target range; it is not treated as evidence of an aiming failure. The close-approach contact at 33 m confirms the actual projectile path can connect.
+- Focused pointer-locked frame observations in the 40-second round: P95 12.5 ms, maximum 108.3 ms. One 107.9 ms long animation frame was attributed to PlayCanvas; this does not identify the OS/GPU cause.
 - Wall attempt stopped at the read-only route gate: no connected Recast route with Rapier support. No wall shot or climb was claimed. This is inconclusive for top transfer and does not classify the normal unpainted-wall gate as a defect.
 
 ## Validation and remaining work
