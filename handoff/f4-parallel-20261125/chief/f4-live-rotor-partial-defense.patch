@@ -1,0 +1,105 @@
+diff --git a/src/ai/CpuAgentSystem.ts b/src/ai/CpuAgentSystem.ts
+--- a/src/ai/CpuAgentSystem.ts
++++ b/src/ai/CpuAgentSystem.ts
+@@ -299,7 +299,9 @@
+   fireRemaining: number;
+   weaponId: WeaponId;
+   weaponChargeSeconds: number;
+-  weaponBurstShotsRemaining: number;
++  weaponBurstShotsRemaining: number;
++  /** Fraction of the actually committed F4 rotor charge for every shot. */
++  f4RotorBurstCharge?: number;
+   weaponBurstCooldown: number;
+   weaponRollPaintCooldown: number;
+   contactMovingFrames?: number;
+@@ -4736,10 +4738,12 @@
+       }
+       if (bot.weaponBurstCooldown > (profile.shooter ? 1e-8 : 0)) return;
+ 
+-      if (this.queueCpuWeaponRequest(
+-      bot,target,1,'PROJECTILE',undefined,turfShot)) {
+-        if (turfShot) this.recordQaSourceTurfShot(bot);
+-        bot.weaponBurstShotsRemaining -= 1;
++      const charge=this.f4WholeNavigation&&profile.shooter?
++        bot.f4RotorBurstCharge??1:1;
++      if (this.queueCpuWeaponRequest(
++      bot,target,charge,'PROJECTILE',undefined,turfShot)) {
++        if (turfShot) this.recordQaSourceTurfShot(bot);
++        bot.weaponBurstShotsRemaining -= 1;
+         bot.weaponBurstCooldown = profile.burstIntervalSeconds;
+       } else {
+         bot.weaponBurstShotsRemaining = 0;
+@@ -4763,8 +4767,17 @@
+       bot.weaponChargeSeconds=0;
+       return; // Permit the ordinary low-ink recovery policy.
+     }
+-    const fullBurst = this.f4WholeNavigation && !turfShot && affordable>=profile.burstMaxShots;
+-    const chargeGoal = fullBurst ? profile.chargeSeconds : profile.firstChargeSeconds;
++    const fullBurst = this.f4WholeNavigation && !turfShot && affordable>=profile.burstMaxShots;
++    const firstRingShots=Math.max(3,Math.round(profile.burstMaxShots*.5));
++    let chargeGoal = fullBurst ? profile.chargeSeconds : profile.firstChargeSeconds;
++    // Local CPU tactic: a short partial ring for low ink at close range only.
++    // Preserve the existing first ring for turf and distant combat.
++    if(this.f4WholeNavigation&&profile.shooter&&!turfShot&&affordable<firstRingShots&&
++       this.f4CombatMuzzleDistance(bot,target)<=3){
++      const progress=Math.min(1,Math.max(3,affordable)/firstRingShots);
++      chargeGoal=profile.minChargeSeconds+
++        (profile.firstChargeSeconds-profile.minChargeSeconds)*progress;
++    }
+     bot.weaponChargeSeconds = Math.min(chargeGoal, bot.weaponChargeSeconds + dt);
+     if (bot.weaponChargeSeconds + 1e-6 < Math.max(profile.minChargeSeconds, chargeGoal)) {
+       return;
+@@ -4770,11 +4783,13 @@
+       return;
+     }
+ 
+-    const planned=fullBurst ? profile.burstMaxShots : Math.max(
+-      3,
+-      Math.round(profile.burstMaxShots * 0.5)
+-    );
+-    bot.weaponBurstShotsRemaining=this.f4WholeNavigation?Math.min(planned,affordable):planned;
++    const firstProgress=clamp01((chargeGoal-profile.minChargeSeconds)/
++      Math.max(profile.firstChargeSeconds-profile.minChargeSeconds,1e-6));
++    const planned=fullBurst?profile.burstMaxShots:
++      Math.max(3,Math.round(firstRingShots*firstProgress));
++    bot.f4RotorBurstCharge=this.f4WholeNavigation&&profile.shooter?
++      clamp01(bot.weaponChargeSeconds/Math.max(profile.chargeSeconds,1e-6)):undefined;
++    bot.weaponBurstShotsRemaining=this.f4WholeNavigation?Math.min(planned,affordable):firstRingShots;
+     bot.weaponBurstCooldown = profile.shooter ? profile.burstIntervalSeconds : 0;
+     bot.weaponChargeSeconds = 0;
+     bot.fireRemaining = profile.fireIntervalSeconds;
+@@ -5918,8 +5933,9 @@
+     if (countCancel) this.stats.cpuSuperJumpCancels += 1;
+   }
+ 
+-  private resetCpuWeaponRuntime(bot: CpuBot, resetGuard = false): void {
+-    this.sourceCommittedPaintAims.delete(bot.id);
++  private resetCpuWeaponRuntime(bot: CpuBot, resetGuard = false): void {
++    bot.f4RotorBurstCharge=undefined;
++    this.sourceCommittedPaintAims.delete(bot.id);
+     this.selectedSourceEmptyAimStreak.delete(bot.id);
+     bot.weaponChargeSeconds = 0;
+     bot.weaponBurstShotsRemaining = 0;
+diff --git a/src/projectile/ProjectileSystem.ts b/src/projectile/ProjectileSystem.ts
+--- a/src/projectile/ProjectileSystem.ts
++++ b/src/projectile/ProjectileSystem.ts
+@@ -3622,9 +3622,16 @@
+       if(request.sourceInkTransaction&&
+          !this.cpuAgents.approveQueuedSourceCpuMainShotAtLaunch(request))
+         continue;
+-      const profile = weaponProfile(request.weaponId, this.physics?.hasF4WholeResearchTrimesh);
+-
+-      if (profile.canopy) {
++      const baseProfile = weaponProfile(request.weaponId, this.physics?.hasF4WholeResearchTrimesh);
++      // Apply the human partial-ring speed and coast curve to both
++      // the CPU aim solver and its actual projectile flight.
++      const profile = this.physics?.hasF4WholeResearchTrimesh&&
++        baseProfile.id==='rotor-splatling'&&baseProfile.shooter
++        ?rotorLaunchProfile(baseProfile,chargeStageProgress(baseProfile,
++          clamp(request.charge,0,1)*baseProfile.chargeSeconds).first)
++        :baseProfile;
++
++      if (profile.canopy) {
+         if (!this.reserveCanopyVolley(profile, request.team, request.sourceId, request) && request.sourceInkTransaction)
+           this.cpuAgents.rollbackUndeliveredSourceCpuMainShot(request);
+         continue;
