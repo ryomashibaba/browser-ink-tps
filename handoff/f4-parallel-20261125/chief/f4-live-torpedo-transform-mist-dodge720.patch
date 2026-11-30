@@ -1,0 +1,238 @@
+diff --git a/src/subweapon/SubWeaponSystem.ts b/src/subweapon/SubWeaponSystem.ts
+--- a/src/subweapon/SubWeaponSystem.ts
++++ b/src/subweapon/SubWeaponSystem.ts
+@@ -49,7 +49,8 @@
+   curling?: { plan: ReturnType<typeof curlingPlan>; lastContact: Map<string,number>; trail: number };
+   device?: { normal: Vec3; hp: number; age: number; emitted: number };
+   mist?: { age:number };
+-  torpedo?: { mode:'THROWN'|'ROLL'|'CHASE'; target?:string; supportTicks:number; hp:number };
++  torpedo?: { mode:'THROWN'|'ROLL'|'TRANSFORM'|'CHASE'; target?:string;
++    targetLife?:string;targetPoint?:Vec3;searchTicks:number;transformTicks:number;supportTicks:number;hp:number };
+  launchId:number;
+  launchPoint:Vec3;
+  initialNativeVelocity:Vec3;
+@@ -224,7 +225,7 @@
+     slot.curling = curling ? {plan:curling,lastContact:new Map(),trail:0} : undefined;
+     slot.device = undefined;
+     slot.mist = undefined;
+-    slot.torpedo = subId==='torpedo' ? {mode:'THROWN',supportTicks:0,hp:20} : undefined;
++    slot.torpedo = subId==='torpedo' ? {mode:'THROWN',searchTicks:0,transformTicks:0,supportTicks:0,hp:20} : undefined;
+ 
+     const aim = direction.clone().normalize();
+     slot.active = true;
+@@ -408,7 +409,8 @@
+     let distance = Infinity;
+     for (const slot of this.bombs) {
+       if (!slot.active || slot.team===team ||
+-          !(slot.device && this.deviceOwnerAlive(slot) || slot.torpedo?.mode==='CHASE')) continue;
++          !(slot.device && this.deviceOwnerAlive(slot) ||
++            slot.torpedo?.mode==='TRANSFORM' || slot.torpedo?.mode==='CHASE')) continue;
+       const contact = segmentSphereDistance(from,to,slot.position,slot.device?.hp ? .27 : .19);
+       if (contact!==null && contact<distance) {hit=slot;distance=contact;}
+     }
+@@ -577,72 +579,105 @@
+     slot.entity.setPosition(slot.position);
+   }
+ 
+-  private stepF4Torpedo(slot:BombSlot,profile:SubWeaponProfile,dt:number):void {
+-    const state=slot.torpedo!;
+-    const runtime=this.f4Runtime!;
+-    slot.ttl-=dt;
+-    if (slot.ttl<=0||slot.position.y < -35) {this.deactivate(slot);return;}
+-    if (state.mode==='CHASE') {
+-      const target=runtime.findF4SubOpponent(slot.position,slot.team,12,state.target);
+-      if (!target) {this.deactivate(slot);return;}
+-      const desired=target.point.sub(slot.position).normalize().mulScalar(12.5);
+-      slot.velocity.lerp(slot.velocity,desired,.28);
+-    } else {
+-      slot.velocity.y-=profile.gravityMetersPerSecond2*dt;
+-    }
+-
+-    const next=slot.position.clone().add(slot.velocity.clone().mulScalar(dt));
+-    const stage=this.physics.castStageSegment(slot.position,next,'thrown-sub');
+-    if (state.mode==='CHASE') {
+-      const shield=runtime.findF4CanopyHit(slot.position,next,slot.team,.14);
+-      const cpu=this.cpuAgents.findNearestCombatHit(slot.position,next,slot.team,
+-        {radius:.14,resolvedTargets:new Set()});
+-      const human=slot.f4?.actor?runtime.findNativeSourceHumanPhysicalHit(slot.position,next,slot.team,.14):null;
+-      const cpuClear=cpu&&(!cpu.targetPoint||!this.physics.castStageSegment(cpu.point,cpu.targetPoint,'thrown-sub'));
+-      const body=cpuClear&&cpu&&cpu.distance<=(human?.distance??Infinity)?cpu:human;
+-      if (shield&&shield.distance<Math.min(stage?.distance??Infinity,body?.distance??Infinity)) {
+-        slot.position.copy(shield.point).sub(slot.velocity.clone().normalize().mulScalar(.035));
+-        this.burstF4Torpedo(slot,profile,null,true);
+-        return;
+-      }
+-      if (body&&body.distance+1e-5<(stage?.distance??Infinity)) {
+-        slot.position.copy(body.point);
+-        this.burstF4Torpedo(slot,profile,null,true);
+-        return;
+-      }
+-      if (stage?.normal) {
+-        slot.position.copy(stage.point).add(stage.normal.clone().mulScalar(.065));
+-        this.burstF4Torpedo(slot,profile,stage,true);
+-        return;
+-      }
+-    }
+-
+-    if (stage?.normal) {
+-      slot.position.copy(stage.point).add(stage.normal.clone().mulScalar(.07));
+-      if (stage.normal.y>=.55) {
+-        if (state.mode==='THROWN') slot.velocity.mulScalar(.60);
+-        state.mode='ROLL';
+-        slot.velocity.y=0;
+-      } else {
+-        const speed=slot.velocity.dot(stage.normal);
+-        if (speed<0) slot.velocity.sub(stage.normal.clone().mulScalar(1.5*speed));
+-      }
+-    } else slot.position.copy(next);
+-
+-    if (state.mode==='ROLL') {
+-      const floor=this.physics.castStageSegment(slot.position,
+-        slot.position.clone().add(new Vec3(0,-.16,0)),'thrown-sub');
+-      if (floor?.normal && floor.normal.y>=.55) {
+-        slot.position.y=floor.point.y+.07;
+-        slot.velocity.y=0;
+-        if (++state.supportTicks>=30) {this.burstF4Torpedo(slot,profile,floor,false);return;}
+-      }
+-    } else if (state.mode==='THROWN') {
+-      const target=runtime.findF4SubOpponent(slot.position,slot.team,6);
+-      if (target) {state.mode='CHASE';state.target=target.id;}
+-    }
+-    slot.entity.setPosition(slot.position);
+-  }
++  private stepF4Torpedo(slot:BombSlot,profile:SubWeaponProfile,dt:number):void {
++    const state=slot.torpedo!;
++    const runtime=this.f4Runtime!;
++    if (slot.position.y < -35) {this.deactivate(slot);return;}
++    if (state.mode==='TRANSFORM') {
++      // Aim only at the original living life during transformation.
++      // A later respawn never inherits this lock. Retain the last real point.
++      if(state.target && runtime.f4TargetLifeKey(state.target)===state.targetLife){
++        const target=runtime.findF4SubOpponent(slot.position,slot.team,12,state.target);
++        if(target)state.targetPoint=target.point.clone();
++      }
++      if(++state.transformTicks<40)return; // provisional 7.2.0: 9.2.0 added 5f to ~45f
++      const direction=state.targetPoint?.clone().sub(slot.position);
++      if(!direction||!Number.isFinite(direction.lengthSq())||direction.lengthSq()<1e-8){
++        this.deactivate(slot);return;
++      }
++      slot.velocity.copy(direction.normalize().mulScalar(12.5));
++      state.mode='CHASE';
++      slot.ttl=2.5; // provisional flight timeout, independent of transform duration
++      return;
++    }
++    slot.ttl-=dt;
++    if(slot.ttl<=0){
++      // A launched transformed torpedo has a real timed burst, not a silent vanish.
++      if(state.mode==='CHASE')this.burstF4Torpedo(slot,profile,null,true);
++      else this.deactivate(slot);
++      return;
++    }
++    if (state.mode!=='CHASE') slot.velocity.y-=profile.gravityMetersPerSecond2*dt;
++
++    const next=slot.position.clone().add(slot.velocity.clone().mulScalar(dt));
++    const stage=this.physics.castStageSegment(slot.position,next,'thrown-sub');
++    if (state.mode==='CHASE') {
++      const shield=runtime.findF4CanopyHit(slot.position,next,slot.team,.14);
++      const cpu=this.cpuAgents.findNearestCombatHit(slot.position,next,slot.team,
++        {radius:.14,resolvedTargets:new Set()});
++      const human=slot.f4?.actor?runtime.findNativeSourceHumanPhysicalHit(slot.position,next,slot.team,.14):null;
++      const cpuClear=cpu&&(!cpu.targetPoint||!this.physics.castStageSegment(cpu.point,cpu.targetPoint,'thrown-sub'));
++      const body=cpuClear&&cpu&&cpu.distance<=(human?.distance??Infinity)?cpu:human;
++      if (shield&&shield.distance<Math.min(stage?.distance??Infinity,body?.distance??Infinity)) {
++        slot.position.copy(shield.point).sub(slot.velocity.clone().normalize().mulScalar(.035));
++        this.burstF4Torpedo(slot,profile,null,true);
++        return;
++      }
++      if (body&&body.distance+1e-5<(stage?.distance??Infinity)) {
++        slot.position.copy(body.point);
++        this.burstF4Torpedo(slot,profile,null,true);
++        return;
++      }
++      if (stage?.normal) {
++        slot.position.copy(stage.point).add(stage.normal.clone().mulScalar(.065));
++        this.burstF4Torpedo(slot,profile,stage,true);
++        return;
++      }
++    }
++
++    if (stage?.normal) {
++      slot.position.copy(stage.point).add(stage.normal.clone().mulScalar(.07));
++      if (stage.normal.y>=.55) {
++        if (state.mode==='THROWN') slot.velocity.mulScalar(.60);
++        state.mode='ROLL';
++        slot.velocity.y=0;
++      } else {
++        // Any terrain touch disables airborne target search, even a wall rebound.
++        state.mode='ROLL';
++        const speed=slot.velocity.dot(stage.normal);
++        if (speed<0) slot.velocity.sub(stage.normal.clone().mulScalar(1.5*speed));
++      }
++    } else slot.position.copy(next);
++
++    if (state.mode==='ROLL') {
++      const floor=this.physics.castStageSegment(slot.position,
++        slot.position.clone().add(new Vec3(0,-.16,0)),'thrown-sub');
++      if (floor?.normal && floor.normal.y>=.55) {
++        slot.position.y=floor.point.y+.07;
++        slot.velocity.y=0;
++        if (++state.supportTicks>=30) {this.burstF4Torpedo(slot,profile,floor,false);return;}
++      }
++    } else if (state.mode==='THROWN') {
++      if(++state.searchTicks>=6){
++        const target=runtime.findF4SubOpponent(slot.position,slot.team,6);
++        const life=target&&runtime.f4TargetLifeKey(target.id);
++        if(target&&life&&target.point.distance(slot.position)>1e-4){
++          state.mode='TRANSFORM';state.target=target.id;state.targetLife=life;
++          state.targetPoint=target.point.clone();state.transformTicks=0;
++          slot.velocity.set(0,0,0);
++          // 720 data defines six small paint droplets at acquisition. Emit
++          // actual ballistic drops via the existing paid-sub provenance.
++          for(let i=0;i<6;i++){
++            const angle=i*Math.PI/3;
++            runtime.launchF4SprinklerDrop(slot.position,new Vec3(
++              Math.cos(angle)*2.0,1.6,Math.sin(angle)*2.0),
++              slot.team,slot.f4?.actor,0,.14,slot.f4?.gaugeLaunchLife);
++          }
++        }
++      }
++    }
++    slot.entity.setPosition(slot.position);
++  }
+ 
+   private burstF4Torpedo(slot:BombSlot,profile:SubWeaponProfile,
+     stage:ReturnType<RapierStagePhysics['castStageSegment']>, chase:boolean):void {
+diff --git a/src/app/UndertowF3PlayablePreviewApp.ts b/src/app/UndertowF3PlayablePreviewApp.ts
+--- a/src/app/UndertowF3PlayablePreviewApp.ts
++++ b/src/app/UndertowF3PlayablePreviewApp.ts
+@@ -6740,7 +6740,9 @@
+      (this.f4Special.ownsWeaponInput('human',nextSpecialTick)||
+       (f4SpecialPressed&&(this.f4SpecialProbe||this.f4Special.naturalReady('human',nextSpecialTick))&&alive&&this.player.canShoot&&this.matchState==='PLAYING'&&
+        !this.stopReason&&document.pointerLockElement===this.canvas)));
+-    const b379Mobility=applyB379NativePlayerWeaponMobility({
++    const mist=this.f4SharedBombsEnabled?this.humanSub.sampleF4Mist('human',Team.A,
++     alive?this.player.getPosition(this.p):null,this.stats.playerInk):undefined;
++    const b379Mobility=applyB379NativePlayerWeaponMobility({
+      input:this.input,player:this.player,weapons:this.projectiles,
+      realPointerLocked:document.pointerLockElement===this.canvas,
+      humanAlive:alive,sourceRoundPhase:this.matchState,
+@@ -6748,15 +6750,15 @@
+      canonicalSourceRound:this.nativeLiveSourcePrestart,
+      weaponInputBlocked:f4SpecialOwnsMobility,
+      payTwinCometsDodgeInk:twin?()=>this.resources.tryConsumeContactInk(
+-      7,profile.shooter!.recoveryLockSeconds):undefined
++      // 720 mist slows ordinary movement and increases dodge ink usage.
++      // 3.5x is a provisional local multiplier pending exact 720 extraction.
++      mist?7*3.5:7,profile.shooter!.recoveryLockSeconds):undefined
+     });
+     const contactStart=alive&&!f4SpecialOwnsMobility&&this.stats.playerGrounded&&this.player.currentMode==='HUMAN'&&
+      (twin||this.input.fireHeld&&profile.contactWeapon)?
+      this.player.getPosition().sub(new Vec3(0,PLAYER_CHARACTER_PHYSICS.humanFootOffsetMeters,0)):
+      undefined;
+-    const mist=this.f4SharedBombsEnabled?this.humanSub.sampleF4Mist('human',Team.A,
+-     alive?this.player.getPosition(this.p):null,this.stats.playerInk):undefined;
+-    const observeHuman=alive&&this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe&&this.matchState==='PLAYING';
++    const observeHuman=alive&&this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe&&this.matchState==='PLAYING';
+     if(observeHuman)this.player.getPosition(this.f4HumanMotionStart);
+     if(alive)this.player.computeFixed(seconds,twin&&!f4SpecialOwnsMobility?this.input.fireHeld:undefined,
+      f4SpecialOwnsMobility?undefined:this.projectiles.f4SaberLungeVelocity(),mist?.speedScale);
