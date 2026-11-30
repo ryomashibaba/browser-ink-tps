@@ -1,0 +1,134 @@
+diff --git a/src/projectile/ProjectileSystem.ts b/src/projectile/ProjectileSystem.ts
+--- a/src/projectile/ProjectileSystem.ts
++++ b/src/projectile/ProjectileSystem.ts
+@@ -3315,7 +3315,11 @@
+     const range = rail?.range ?? lerp(11, 30, charge);
+     const damage = rail?.damage ?? lerp(profile.damage * 0.72, profile.damage * profile.chargeDamageMultiplier, charge);
+     const paintRadius = profile.paintRadiusMeters * lerp(0.72, profile.chargePaintMultiplier, charge);
+-    const result = this.resolveDirectRay(origin, direction, range, team, damage);
++    const piercing=rail&&charge>=1-1e-8&&this.f4PlayableShooterControls&&
++      this.physics.hasF4WholeResearchTrimesh&&this.nativeSourceHumanPhysicalMode!==null;
++    const result = piercing
++      ?this.resolveF4RailPiercing(origin,direction,range,team,damage,'human',profile)
++      :this.resolveDirectRay(origin, direction, range, team, damage);
+ 
+     if (rail) {
+       this.enqueueRailTrack(origin, result.point, result.paintHit, team, 'human', rail);
+@@ -3328,8 +3332,92 @@
+     return true;
+   }
+ 
+-  private resolveDirectRay(
+-    origin: Vec3,
++  // Full-charge F4 rail: query each real opponent at most once. The
++  // terminal solid, paint plane, shield or device remains authoritative.
++  // Never reuse this path for partial charge, legacy T20 or formal QA.
++  private resolveF4RailPiercing(origin:Vec3,direction:Vec3,range:number,team:Team.A|Team.B,
++    damage:number,actor:string,profile:WeaponProfile,
++    human?:{team:Team.A|Team.B;position:Vec3;damageable:boolean;guarding:boolean;aim:Vec3}):DirectRayResult {
++    const end=origin.clone().add(direction.clone().normalize().mulScalar(range));
++    const blocker=this.physics.castStageSegment(origin,end,'ink-projectile');
++    const paint=this.physics.f4PaintAtStageHit(blocker,this.surfaces);
++    const paintWins=originalSourcePaintBeforeRapier(paint,blocker,true);
++    const worldDistance=Math.min(blocker?.distance??range,paint?.distance??range);
++    const shield=this.findF4CanopyHit(origin,end,team);
++    const device=this.findF4ProjectileObjectContact(origin,end,team);
++    const excluded=new Set<string>();
++    const epsilon=GAME_CONFIG.combat.hitPriorityEpsilonMeters;
++    let hitCombat=false,humanResolved=false;
++    const finish=(distance:number)=>({point:pointOnSegment(origin,end,distance),paintHit:null,hitCombat});
++    // Seven CPU bodies and at most one human; terminal query gets a
++    // separate iteration. Exclusion is local to this one paid ray.
++    for(let i=0;i<9;i++){
++      const cpu=this.cpuAgents.findNearestCombatHit(origin,end,team,{radius:0,resolvedTargets:excluded});
++      const player=human&&!humanResolved&&human.damageable&&human.team!==team&&this.resources.currentHp>0
++        ?this.findNativeSourceHumanPhysicalHit(origin,end,team):null;
++      const bodyDistance=Math.min(cpu?.distance??Infinity,player?.distance??Infinity);
++      if(device&&device.distance<Math.min(worldDistance,bodyDistance,shield?.distance??Infinity)){
++        device.damage(damage);
++        return finish(device.distance);
++      }
++      if(shield&&shield.distance<worldDistance&&shield.distance<=bodyDistance){
++        this.damageF4Canopy(shield,damage);
++        return {point:shield.point,paintHit:null,hitCombat};
++      }
++      if(!Number.isFinite(bodyDistance)||bodyDistance+epsilon>=worldDistance)break;
++      if(player&&player.distance<(cpu?.distance??Infinity)&&human){
++        humanResolved=true;
++        if(human.guarding&&this.isNativeSourceGuardBlockingIncoming(direction,player.point,human.position,human.aim)){
++          this.guardHp=Math.max(0,this.guardHp-damage);
++          this.stats.playerWeaponGuardBlocks++;
++          this.stats.playerWeaponGuardHp=this.guardHp;
++          if(this.guardHp<=0){
++            this.guardBreakSeconds=2.5;this.guardEntity.enabled=false;
++            this.stats.playerWeaponAction='GUARD_BREAK';
++          }
++          return finish(player.distance);
++        }
++        const hpLoss=this.resources.applyDamage(damage);
++        this.confirmNativeHumanDamage(hpLoss,player.point,team);
++        this.recordCpuPlayerDamageHit(hpLoss);
++        hitCombat=true;
++        continue;
++      }
++      if(!cpu||excluded.has(cpu.botId))break;
++      excluded.add(cpu.botId);
++      const local=actor==='human';
++      const beforeHit=this.stats.humanCpuDirectHits;
++      const resolved=this.cpuAgents.applyProjectileHit(cpu,damage,local?'HUMAN':'CPU',local?undefined:actor);
++      hitCombat=true;
++      if(local){
++        this.recordB367RealCpuDamage(resolved,profile.id,cpu.botId,'HUMAN');
++        const originalConfirmedCue=b351RealCpuDamageCue(this.b351CueOn,'HUMAN',profile.id,
++          beforeHit,this.stats.humanCpuDirectHits,this.b367SelectedRealLoadout);
++        if(resolved!==null&&resolved.realHpLoss>0&&!resolved.shieldAbsorbed&&
++           resolved.botId===cpu.botId&&resolved.sourceKind==='HUMAN'&&
++           (originalConfirmedCue||this.f4PhysicalHitCueOn)){
++          if(originalConfirmedCue)this.b351TrueDamageCues++;
++          if(this.f4PhysicalHitCueOn)this.f4ConfirmedDamageCues++;
++          this.feedback.confirmedHumanCpuDamage(team,cpu.point,profile);
++        }
++      }
++      // A physical guard is not a penetrable body. Do not award a
++      // second hit behind it, even when this shot breaks the guard.
++      if(cpu.guarded||resolved?.shieldAbsorbed)return finish(cpu.distance);
++    }
++    if(actor==='human'&&blocker?.normal&&Math.abs(blocker.normal.y)<.4){
++      const mapped=paintWins?paint:null;
++      this.f4WallContacts.push({frame:this.b367NativeFrame,weapon:profile.id,
++        point:blocker.point.toArray(),normal:blocker.normal.toArray(),
++        surfaceId:mapped?.surface.id??null,u:mapped?.u??null,v:mapped?.v??null});
++      if(this.f4WallContacts.length>64)this.f4WallContacts.shift();
++    }
++    if(paintWins&&paint)return {point:paint.worldPoint.clone(),paintHit:paint,hitCombat};
++    return {point:blocker?blocker.point.clone():end,paintHit:null,hitCombat};
++  }
++
++  private resolveDirectRay(
++    origin: Vec3,
+     direction: Vec3,
+     range: number,
+     team: Team.A | Team.B,
+@@ -4158,9 +4246,19 @@
+     const paintRadius =
+       profile.paintRadiusMeters *
+       lerp(0.72, profile.chargePaintMultiplier, charge);
+-    const end = request.origin.clone().add(direction.clone().mulScalar(range));
+-
+-    const blockerHit = this.physics.castStageSegment(
++    if(rail&&charge>=1-1e-8&&this.f4PlayableShooterControls&&
++       this.physics.hasF4WholeResearchTrimesh&&this.nativeSourceHumanPhysicalMode!==null){
++      const result=this.resolveF4RailPiercing(request.origin,direction,range,request.team,damage,
++        request.sourceId,profile,{team:humanTeam,position:playerPosition,
++          damageable:playerDamageable,guarding,aim:playerAimDirection});
++      this.enqueueRailTrack(request.origin,result.point,result.paintHit,request.team,request.sourceId,rail);
++      this.noteF4VisualShot(request.sourceId,profile);
++      this.feedback.beam(request.team,request.origin,result.point,profile);
++      return;
++    }
++    const end = request.origin.clone().add(direction.clone().mulScalar(range));
++
++    const blockerHit = this.physics.castStageSegment(
+       request.origin,
+       end,
+       'ink-projectile'
