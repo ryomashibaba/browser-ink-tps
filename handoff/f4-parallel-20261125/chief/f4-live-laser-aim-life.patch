@@ -1,0 +1,109 @@
+diff --git a/src/projectile/ProjectileSystem.ts b/src/projectile/ProjectileSystem.ts
+--- a/src/projectile/ProjectileSystem.ts
++++ b/src/projectile/ProjectileSystem.ts
+@@ -1290,13 +1290,27 @@
+    * sphere, current HP and team authority. Never a synthetic player hit.
+    * CPU kit runs AFTER ProjectileSystem has captured this tick's KCC. */
+   public findF4SubOpponent(from: Vec3, team: Team.A|Team.B, range: number,
+-    tracked?: string): {id:string;point:Vec3}|null {
++    tracked?: string, aim?: Vec3): {id:string;point:Vec3}|null {
+     let nearest: {id:string;point:Vec3}|null = null;
+     let distance = range;
++    let alignment = -Infinity;
++    // F4 laser-only acquisition: provisional 20-degree half-angle, within
++    // the existing local range and initial physical visibility gate.
++    // Other sub searches and existing tracked searches remain unchanged.
++    const aimLength=aim?Math.hypot(aim.x,aim.y,aim.z):0;
++    if(aim&&(!Number.isFinite(aimLength)||aimLength<=1e-8))return null;
+     const consider = (id:string,point:Vec3) => {
+       if (tracked && tracked!==id) return;
+       const span = point.distance(from);
+-      if (span >= distance || (!tracked && this.physics.castStageSegment(from,point,'thrown-sub'))) return;
++      if(aim){
++        if(!Number.isFinite(span)||span<=1e-8||span>=range)return;
++        const dot=((point.x-from.x)*aim.x+(point.y-from.y)*aim.y+
++          (point.z-from.z)*aim.z)/(span*aimLength);
++        if(dot<Math.cos(Math.PI/9)||dot<alignment||
++           (dot===alignment&&span>=distance))return;
++        if(!tracked&&this.physics.castStageSegment(from,point,'thrown-sub'))return;
++        alignment=dot;
++      }else if(span>=distance||(!tracked&&this.physics.castStageSegment(from,point,'thrown-sub')))return;
+       distance=span;
+       nearest={id,point};
+     };
+diff --git a/src/special/F4SpecialRuntime.ts b/src/special/F4SpecialRuntime.ts
+--- a/src/special/F4SpecialRuntime.ts
++++ b/src/special/F4SpecialRuntime.ts
+@@ -441,17 +441,32 @@
+           return true;
+         }});
+       }
+-      case 'microLaser':
+-        return reserve({pairIntervalF:30,actionLockF:40},{launchPair:pair=>{
++      case 'microLaser': {
++        // One lock per pair, sampled from the real aim. Remember the last
++        // acquired living target in this cast (7.2.0 inherits the 5.0.0 fallback).
++        let lastLock:{id:string;lifeId:string}|undefined;
++        const sampleLock=()=>{
++          const input=this.input;
++          if(!input)return;
++          const candidate=this.projectiles.findF4SubOpponent(input.origin,team,18,undefined,input.forward);
++          const lifeId=candidate&&this.projectiles.f4TargetLifeKey(candidate.id);
++          if(candidate&&lifeId)lastLock={id:candidate.id,lifeId};
++        };
++        const plan=reserve({pairIntervalF:30,actionLockF:40},{launchPair:pair=>{
+           const input=this.input??initial;
++          sampleLock();
+           const start=input.origin.clone();
+           const forward=input.forward.clone().normalize();
+           const right=new Vec3().cross(Math.abs(forward.y)>.98?Vec3.RIGHT:Vec3.UP,forward).normalize();
++          const lock=lastLock&&this.projectiles.f4TargetLifeKey(lastLock.id)===lastLock.lifeId?
++            lastLock:undefined;
++          const target=lock&&this.projectiles.findF4SubOpponent(start,team,18,lock.id);
+           const beams=[-1,1].map(side=>{
+             const position=start.clone().add(right.clone().mulScalar(side*.42));
+-            return {position,visual:this.visual('F4 beam','box',team),
+-              direction:forward.clone().add(right.clone().mulScalar(side*.05)).normalize(),
+-              target:this.projectiles.findF4SubOpponent(position,team,18)?.id};
++            const direction=target?target.point.clone().sub(position).normalize():
++              forward.clone().add(right.clone().mulScalar(side*.05)).normalize();
++            return {position,visual:this.visual('F4 beam','box',team),direction,
++              target:target&&lock?lock:undefined};
+           });
+           const handler=pair.factory({physicalLaunchAccepted:true});
+           this.laser(beams,handler,pair.tick,team,actorId);
+@@ -459,6 +474,15 @@
+           this.emitF4Presentation('microLaser',team,start,'pulse');
+           return true;
+         }});
++        const clean=()=>{this.livePose.delete(actorId);lastLock=undefined;};
++        return {...plan,commit:()=>{
++          const accepted=plan.commit();
++          if(accepted)this.livePose.set(actorId,sampleLock);
++          return accepted;
++        },abort:()=>{clean();plan.abort();},finish:(reason,tick,details)=>{
++          clean();plan.finish(reason,tick,details);
++        }};
++      }
+       case 'ultraStamp':
+         return reserve({firstSwingF:18,repeatF:24,throwDelayF:14},{
+           swing:({swingId})=>{
+@@ -801,13 +825,16 @@
+     },dispose:()=>visual.destroy()});
+   }
+ 
+-  private laser(beams:{position:Vec3;visual:Entity;direction:Vec3;target?:string}[],
++  private laser(beams:{position:Vec3;visual:Entity;direction:Vec3;target?:{id:string;lifeId:string}}[],
+     pair:LaserPair, start:number, team:Team.A|Team.B, actor:string): void {
+     this.effects.push({step:tick=>{
+       if(pair.finished(tick))return false;
+       const age=tick-start;
+       for(const [index,beam] of beams.entries()){
+-        const target=beam.target&&this.projectiles.findF4SubOpponent(beam.position,team,30,beam.target);
++        // A splatted target never transfers its lock to the next life.
++        if(beam.target&&this.projectiles.f4TargetLifeKey(beam.target.id)!==beam.target.lifeId)
++          beam.target=undefined;
++        const target=beam.target&&this.projectiles.findF4SubOpponent(beam.position,team,30,beam.target.id);
+         if(target){
+           const desired=target.point.clone().sub(beam.position).normalize();
+           beam.direction.lerp(beam.direction,desired,.045).normalize();
