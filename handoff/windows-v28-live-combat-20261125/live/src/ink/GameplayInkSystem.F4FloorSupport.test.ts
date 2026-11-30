@@ -17,7 +17,7 @@ function scanOneCell(surface:PaintSurface){
 }
 
 describe('F4 provisional floor backing precheck',()=>{
- it('confirms source-mask-covered floor cells with one live backing query',()=>{
+ it('keeps one live backing query for a provisional floor cell',()=>{
   const result=scanOneCell(oneCellSurface('F4ProvisionalFloor:source'));
   expect(result.physicalQueries).toBe(1);
   expect(result.score?.status).toBe('LIVE');
@@ -26,6 +26,20 @@ describe('F4 provisional floor backing precheck',()=>{
   const result=scanOneCell(oneCellSurface('original-source-floor'));
   expect(result.physicalQueries).toBe(5);
   expect(result.score?.status).toBe('LIVE');
+ });
+ it('finishes score preparation over sparse active cells without scanning masked tile space',()=>{
+  const surface=new PaintSurface('sparse-source-floor',new Vec3(0,0,0),
+   new Vec3(1,0,0),new Vec3(0,0,-1),.25,.25,.125,
+   SurfaceFlags.Paintable|SurfaceFlags.Floor,4);
+  surface.flagsGrid.fill(0);
+  surface.flagsGrid[surface.index(1,1)]=SurfaceFlags.Paintable|SurfaceFlags.Floor;
+  const ink=new GameplayInkSystem();
+  ink.setPhysicalPaintBacking(()=>true);ink.registerSurface(surface);
+  ink.enableF4ProvisionalTurf();ink.scanF4ProvisionalTurf(1,()=>true);
+  const score=ink.readF4ProvisionalTurf();
+  expect(score?.status).toBe('LIVE');
+  expect(score?.progress).toBe(1);
+  expect(score?.totalProjectedM2).toBeCloseTo(.015625);
  });
  it('uses one exact Rapier witness only for its measured wall cell',()=>{
   const witness={u:.02,v:.03};

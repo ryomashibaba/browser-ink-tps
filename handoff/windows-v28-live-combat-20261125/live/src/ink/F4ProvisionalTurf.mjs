@@ -9,16 +9,22 @@ export class F4ProvisionalTurf {
       !Number.isFinite(s.normal.y)||Math.abs(s.normal.y)<.1)continue;
    const n=s.widthCells*s.heightCells;
    if(!Number.isSafeInteger(n)||n<=0||s.ownerGrid.length!==n||s.flagsGrid.length!==n)throw Error('invalid provisional raster');
+   let activeCount=0;
+   for(let i=0;i<n;i++)if((s.flagsGrid[i]&PAINT)&&!(s.flagsGrid[i]&WALL))activeCount++;
+   if(!activeCount)continue;
+   const activeIndices=new Uint32Array(activeCount);
+   for(let i=0,j=0;i<n;i++)if((s.flagsGrid[i]&PAINT)&&!(s.flagsGrid[i]&WALL))activeIndices[j++]=i;
    // 0 = unvisited, 1 = zero weight, 2 = positive weight. Dimensions
    // and normal are immutable for the registered PaintSurface lifetime.
-   // One byte per cell, plus separable exact axis extents.
+   // Keep random-access cell state for paint deltas, but scan only active
+   // paint cells; large extracted F4 tiles are deliberately sparse.
    const state=new Uint8Array(n);
    const u=new Float64Array(s.widthCells),v=new Float64Array(s.heightCells);
    for(let x=0;x<u.length;x++)u[x]=Math.max(0,Math.min(s.cellSize,s.widthMeters-x*s.cellSize));
    for(let y=0;y<v.length;y++)v[y]=Math.max(0,Math.min(s.cellSize,s.heightMeters-y*s.cellSize));
    const extra=typeof s.id==='string'&&s.id.startsWith('F4ProvisionalFloor:');
    if(extra)this.#extraTiles++;
-   const row={s,state,u,v,normalY:Math.abs(s.normal.y),extra};this.#rows.set(s,row);this.#queue.push(row);this.#count+=n;
+   const row={s,state,activeIndices,u,v,normalY:Math.abs(s.normal.y),extra};this.#rows.set(s,row);this.#queue.push(row);this.#count+=activeCount;
   }
  }
  #visit(row,index){
@@ -28,6 +34,9 @@ export class F4ProvisionalTurf {
   const x=index%s.widthCells,y=Math.floor(index/s.widthCells);
   if(status===2)return u[x]*v[y]*normalY;
   let w=0;
+  // flagsGrid is initialized to zero outside PaintSurface's immutable active
+  // mask, so this paintability gate already excludes inactive cells. Avoid
+  // re-indexing that same mask through isCellActive for every startup cell.
   if((s.flagsGrid[index]&PAINT)&&!(s.flagsGrid[index]&WALL)&&this.#backed(s,x,y,index)){
    w=u[x]*v[y]*normalY;
    if(!Number.isFinite(w)||w<0)throw Error('invalid projected weight');
@@ -40,8 +49,8 @@ export class F4ProvisionalTurf {
  scan(limit,keepGoing=()=>true){
   if(this.#final||!Number.isSafeInteger(limit)||limit<=0)return;
   for(let i=0;i<limit&&this.#row<this.#queue.length&&keepGoing();i++){
-   const row=this.#queue[this.#row];this.#visit(row,this.#cursor++);
-   if(this.#cursor===row.state.length){this.#row++;this.#cursor=0}
+   const row=this.#queue[this.#row];this.#visit(row,row.activeIndices[this.#cursor++]);
+   if(this.#cursor===row.activeIndices.length){this.#row++;this.#cursor=0}
   }
  }
  // Called immediately before the actual raster writes ownerGrid[index].
