@@ -1,0 +1,31 @@
+diff --git a/src/special/F4SpecialRuntime.ts b/src/special/F4SpecialRuntime.ts
+--- a/src/special/F4SpecialRuntime.ts
++++ b/src/special/F4SpecialRuntime.ts
+@@ -371,8 +371,15 @@
+         const v=(p:Vec3):[number,number,number]=>[p.x,p.y,p.z];
+         const corrected=cpuSpecialLaunchAim(v(input.origin),input.cpuTarget?v(input.cpuTarget):undefined,
+           flight.speed,flight.gravity,flight.lifeSeconds,cpuSpecialLob);
+-        if(!corrected)return false;
+-        direction=new Vec3(...corrected);
++        if(corrected)direction=new Vec3(...corrected);
++        else if(special==='blower'){
++          // Ink Vac must still discharge at its real port deadline even
++          // if the opponent left sight or the targeted arc is infeasible.
++          // Use the current physical facing, not a synthetic target.
++          const fallback=input.forward.clone();
++          if(!Number.isFinite(fallback.lengthSq())||fallback.lengthSq()<1e-8)return false;
++          direction=fallback.normalize();
++        }else return false;
+       }
+       if(!this.projectiles.launchF4Special(input.origin,direction,team,actorId,weapon,flight,count))return false;
+       this.launches+=count;
+diff --git a/src/special/F4CpuSpecialTactics.mjs b/src/special/F4CpuSpecialTactics.mjs
+--- a/src/special/F4CpuSpecialTactics.mjs
++++ b/src/special/F4CpuSpecialTactics.mjs
+@@ -1,5 +1,5 @@
+ // Provisional AI only. Chooses real controls; never writes HP, geometry, paint or score.
+-const ranges=Object.freeze({ultraShot:[2,24],chariot:[2,17],blower:[2,12],greatBarrier:[0,7],waveBreaker:[0,7],microLaser:[2,18],tripleTornado:[3,11],ultraStamp:[0,14]});
++const ranges=Object.freeze({ultraShot:[0,24],chariot:[0,17],blower:[2,12],greatBarrier:[0,7],waveBreaker:[0,7],microLaser:[2,18],tripleTornado:[3,11],ultraStamp:[0,14]});
+ const minTime=Object.freeze({ultraShot:100,chariot:140,blower:420,greatBarrier:50,waveBreaker:110,microLaser:110,tripleTornado:120,ultraStamp:85});
+ // Reuse the actual tactical envelope, not the generic 32m kit sight.
+ export function cpuSpecialSightRange(special){return ranges[special]?.[1]??32;}
