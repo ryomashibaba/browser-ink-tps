@@ -1,0 +1,137 @@
+diff --git a/src/subweapon/SubWeaponSystem.ts b/src/subweapon/SubWeaponSystem.ts
+--- a/src/subweapon/SubWeaponSystem.ts
++++ b/src/subweapon/SubWeaponSystem.ts
+@@ -268,7 +268,7 @@
+       this.stats.playerSubThrows++;
+       this.stats.playerSubWeaponName = profile.displayName;
+     }
+-    this.feedback.subThrow(team, origin);
++    this.feedback.subThrow(team, origin, f4&&!cpuActor);
+     return true;
+   }
+ 
+@@ -559,7 +559,8 @@
+     const hit=this.physics.castStageSegment(slot.position,next,'thrown-sub');
+     if (hit) {
+       slot.position.copy(hit.point);
+-      slot.mist={age:0};
++      slot.mist={age:0};
++      this.feedback.f4SubCue('mist-deploy',slot.position);
+       if (!this.mistMaterial) {
+         const material=makeBombMaterial([.44,.53,.38]);
+         material.opacity=.23;
+@@ -596,8 +597,9 @@
+         this.deactivate(slot);return;
+       }
+       slot.velocity.copy(direction.normalize().mulScalar(12.5));
+-      state.mode='CHASE';
+-      slot.ttl=2.5; // provisional flight timeout, independent of transform duration
++      state.mode='CHASE';
++      this.feedback.f4SubCue('torpedo-launch',slot.position);
++      slot.ttl=2.5; // provisional flight timeout, independent of transform duration
+       return;
+     }
+     slot.ttl-=dt;
+@@ -663,8 +665,10 @@
+         const life=target&&runtime.f4TargetLifeKey(target.id);
+         if(target&&life&&target.point.distance(slot.position)>1e-4){
+           state.mode='TRANSFORM';state.target=target.id;state.targetLife=life;
+-          state.targetPoint=target.point.clone();state.transformTicks=0;
+-          slot.velocity.set(0,0,0);
++          state.targetPoint=target.point.clone();state.transformTicks=0;
++          slot.velocity.set(0,0,0);
++          slot.entity.setLocalScale(.38,.38,.38); // visual diameter of existing .19m hit sphere
++          this.feedback.f4SubCue('torpedo-lock',slot.position);
+           // 720 data defines six small paint droplets at acquisition. Emit
+           // actual ballistic drops via the existing paid-sub provenance.
+           for(let i=0;i<6;i++){
+@@ -692,7 +696,7 @@
+       const velocity=new Vec3(Math.cos(angle)*5,4.2,Math.sin(angle)*5);
+       this.f4Runtime!.launchF4SprinklerDrop(origin,velocity,slot.team,actor,12,.35,slot.f4?.gaugeLaunchLife);
+     }
+-    this.feedback.subBurst(slot.team,origin,profile.paintRadiusMeters);
++    this.feedback.subBurst(slot.team,origin,profile.paintRadiusMeters,!actor);
+     if (actor) this.stats.cpuSubExplosions++;
+     else this.stats.playerSubExplosions++;
+     this.deactivate(slot);
+@@ -829,7 +833,7 @@
+         ...(slot.f4?.gaugeLaunchLife!==undefined?{f4GaugeLaunchLife:slot.f4.gaugeLaunchLife}:{}),
+         radiusU:radius,radiusV:radius,angle:a,strength:1,type:PaintEventType.Bomb });
+     }
+-    this.feedback.subBurst(slot.team,origin,profile.paintRadiusMeters);
++    this.feedback.subBurst(slot.team,origin,profile.paintRadiusMeters,!actor);
+     if (actor) this.stats.cpuSubExplosions++;
+     else this.stats.playerSubExplosions++;
+     this.deactivate(slot);
+diff --git a/src/feedback/GameFeedback.ts b/src/feedback/GameFeedback.ts
+--- a/src/feedback/GameFeedback.ts
++++ b/src/feedback/GameFeedback.ts
+@@ -61,7 +61,13 @@
+     const [frequency,multiplier,duration,wave]=eventTone(kind);
+     this.playTone(frequency,.026,duration,wave,multiplier,2,position);
+   }
+-  public enableF4Presentation():void {this.f4Presentation=true;}
++  /** Genuine sub phase transitions: audible warning without fake paint/HP FX. */
++  public f4SubCue(kind:'torpedo-lock'|'torpedo-launch'|'mist-deploy',position:Vec3):void {
++    if(!this.f4Presentation)return;
++    const [frequency,multiplier,duration,wave]=eventTone(kind);
++    this.playTone(frequency,.031,duration,wave,multiplier,2,position,undefined,'sub-'+kind);
++  }
++  public enableF4Presentation():void {this.f4Presentation=true;}
+   public resetF4Presentation():void {
+     if(!this.f4Presentation)return;
+     for(const slot of this.fx){slot.ttl=0;slot.entity.enabled=false;slot.motion=undefined;}
+@@ -310,9 +316,11 @@
+     this.playTone(96 * profile.audioPitch, 0.042, 0.13, 'sawtooth', 0.52,2,position);
+   }
+ 
+-  public subThrow(team: Team.A | Team.B, position: Vec3): void {
+-    this.spawnFx(team, position, 0.12, 0.11);
+-    this.playTone(280, 0.022, 0.055, 'triangle', 1.35,0,position);
++  public subThrow(team: Team.A | Team.B, position: Vec3,local=false): void {
++    this.spawnFx(team, position, 0.12, 0.11);
++    if(this.playTone(280, 0.022, 0.055, 'triangle', 1.35,0,position,undefined,
++      this.f4Presentation&&local?'local-sub-throw':undefined)&&this.f4Presentation&&local)
++      this.handledCues.add('THROW');
+   }
+ 
+   public subFuse(
+@@ -327,9 +335,9 @@
+   public subBurst(
+     team: Team.A | Team.B,
+     position: Vec3,
+-    radius: number
+-  ): void {
+-    const base = Math.max(0.30, radius * 0.22);
++    radius: number,local=false
++  ): void {
++    const base = Math.max(0.30, radius * 0.22);
+     this.spawnFx(team, position, base, 0.32,'BURST',3);
+     for (let i = 0; i < 4; i += 1) {
+       const angle = i * Math.PI * 0.5;
+@@ -341,7 +349,9 @@
+       );
+     }
+     this.spray(team,position,8,.13,Math.min(5,radius*2),2.4,.38,2);
+-    this.playTone(82, 0.050, 0.15, 'sawtooth', 0.44,2,position,{volume:.05,lowpassHz:450},'blast');
++    if(this.playTone(82, 0.050, 0.15, 'sawtooth', 0.44,2,position,{volume:.05,lowpassHz:450},
++      this.f4Presentation&&local?'local-sub-burst':'blast')&&this.f4Presentation&&local)
++      this.handledCues.add('EXPLODE');
+   }
+ 
+   public specialReady(): void {
+diff --git a/src/feedback/F4SpatialAudio.mjs b/src/feedback/F4SpatialAudio.mjs
+--- a/src/feedback/F4SpatialAudio.mjs
++++ b/src/feedback/F4SpatialAudio.mjs
+@@ -19,7 +19,10 @@
+  case 'greatBarrier':return [330,1.65,.24,'sine'];
+  case 'microLaser':return [630,.65,.16,'triangle'];
+  case 'ultraStamp':return [115,.46,.19,'triangle'];
+- case 'zipcaster':return [520,1.5,.15,'triangle'];
++ case 'zipcaster':return [520,1.5,.15,'triangle'];
++ case 'torpedo-lock':return [410,2.15,.21,'triangle'];
++ case 'torpedo-launch':return [820,.52,.16,'sawtooth'];
++ case 'mist-deploy':return [235,.68,.19,'triangle'];
+  default:return [350,1.2,.12,'sine'];
+  }
+ }
