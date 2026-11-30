@@ -10,6 +10,10 @@ import {cpuTornadoAim} from './F4CpuSpecialAim.mjs';
 import {F4NaturalCastLease,cpuSpecialLaunchAim} from './F4NaturalCastLease.mjs';
 import { CertifiedTurf720, KIT720, type F4SpecialId } from './f4/shared-special-score720-20261125/shared-special-score720.mjs';
 import { PhysicalSpecialPort720, type SpecialPlan, type LaserPair, type TornadoPulse, type WaveDevice, type BarrierDevice } from './f4/shared-special-score720-20261125/physical-special-port720.mjs';
+import {markWaveBreakerHit,markWaveBreakerUntil,liveWaveBreakerMarkIds,
+ type WaveBreakerMark} from './F4WaveBreakerMarking.mjs';
+import {f4WavePlacementContains,f4WavePlacementExpiry}
+ from './F4WavePlacementSensor.mjs';
 
 const HUMAN = 'human';
 
@@ -153,6 +157,7 @@ export class F4SpecialRuntime {
   private barrierShellMesh?: Mesh;
   private readonly barrierMaterials = new Map<Team.A|Team.B,StandardMaterial>();
   private frame = 0;
+  private waveBreakerMarks:WaveBreakerMark[]=[];
   private lastEffectTick=-1;
   private f4PresentationCue?: (kind:string,team:Team.A|Team.B,point:Vec3,phase:'activation'|'pulse')=>void;
   public useF4PresentationCue(fn:NonNullable<F4SpecialRuntime['f4PresentationCue']>):void {this.f4PresentationCue=fn;}
@@ -196,6 +201,7 @@ export class F4SpecialRuntime {
     this.turf=new CertifiedTurf720({roundId:this.roundId});
     this.completedProbeLives.clear();
     this.naturalGauge.reset();this.cpuZipLives.clear();
+    this.waveBreakerMarks=[];
     this.cpuTactics.reset();
     this.cpuDecisions=this.cpuAdmissions=this.cpuCannonCommands=this.cpuRollCommands=this.cpuThrowReleaseCommands=0;
     this.naturalOpen=false;
@@ -224,6 +230,7 @@ export class F4SpecialRuntime {
     this.effects.length=0;
     this.devices.clear();
     this.suctionQueries.clear();
+    this.waveBreakerMarks=[];
     if (legalRoundEnd) {
       this.naturalOpen=false;this.naturalGauge.close();this.cpuTactics.reset();this.cpuZipLives.clear();
       this.score=this.turf.result({roundId:this.roundId,tick,roundEnded:true});
@@ -259,6 +266,16 @@ export class F4SpecialRuntime {
       suction:{...this.suctionEvidence},provisionalGauge:this.naturalGauge.snapshot(),
       cpuSpecialTactics:{decisions:this.cpuDecisions,admissions:this.cpuAdmissions,
        cannonCommands:this.cpuCannonCommands,rollCommands:this.cpuRollCommands,throwReleaseCommands:this.cpuThrowReleaseCommands}};
+  }
+
+  /** Opponent markers for the F4 battle map, tied to the live actor life. */
+  markedEnemyIds(tick:number):readonly string[]{
+    const lifeIdFor=(id:string)=>this.projectiles.f4TargetLifeKey(id);
+    const ids=liveWaveBreakerMarkIds(this.waveBreakerMarks,tick,lifeIdFor);
+    const liveIds=new Set(ids);
+    this.waveBreakerMarks=this.waveBreakerMarks.filter(mark=>
+      liveIds.has(mark.id)&&lifeIdFor(mark.id)===mark.lifeId&&tick<mark.expiresAt);
+    return ids;
   }
 
   update(tick: number): void {
@@ -416,7 +433,7 @@ export class F4SpecialRuntime {
           if(!foot)return false;
           const device=factory({deviceId:this.roundId+':device:'+ ++this.deviceSequence,
             physicalPlacementAccepted:true});
-          if(wave)this.waveDevice(device as WaveDevice,foot,team,actorId);
+          if(wave)this.waveDevice(device as WaveDevice,foot,team,actorId,tick);
           else this.barrier(device as BarrierDevice,foot,team,tick);
           this.anchors++;
           this.emitF4Presentation(special,team,foot,'pulse');
@@ -650,8 +667,9 @@ export class F4SpecialRuntime {
     return ground.point;
   }
 
-  private waveDevice(device:WaveDevice,foot:Vec3,team:Team.A|Team.B,actor:string):void {
-    let hp=480;
+  private waveDevice(device:WaveDevice,foot:Vec3,team:Team.A|Team.B,actor:string,
+    placedTick:number):void {
+    let hp=400; // Ver. 7.2.0, before the 10.0.0 durability buff.
     const body=foot.clone().add(new Vec3(0,.26,0));
     const visual=this.visual('F4 wave device','cylinder',team);
     visual.setPosition(body);
@@ -675,6 +693,17 @@ export class F4SpecialRuntime {
     const emitted=new Set<number>();
     this.effects.push({step:tick=>{
       if(device.finished(tick))return false;
+      const placementAge=tick-placedTick;
+      if(hp>0&&placementAge>=4&&placementAge<=57){
+        this.projectiles.forEachF4WavePlacementOpponent(team,(id,lifeKey,opponentFoot)=>{
+          if(!f4WavePlacementContains(foot,opponentFoot,placementAge,5.6))return;
+          const existing=this.waveBreakerMarks.find(mark=>
+            mark.id===id&&mark.lifeId===lifeKey)?.expiresAt??0;
+          const expiresAt=f4WavePlacementExpiry(placedTick,tick,existing);
+          if(expiresAt!==null)
+            markWaveBreakerUntil(this.waveBreakerMarks,id,lifeKey,expiresAt);
+        });
+      }
       for(const ring of rings)ring.enabled=false;
       for(const wave of device.fronts(tick,this.roundId)){
         if(!emitted.has(wave.index)){
@@ -689,8 +718,11 @@ export class F4SpecialRuntime {
         this.sweptHpLoss+=this.projectiles.applyF4GroundWave(foot,wave.previousRadiusMeters,wave.radiusMeters,
           team,actor,(id)=>{
             const targetLifeId=this.projectiles.f4TargetLifeKey(id);
-            return targetLifeId?device.hit({tick,roundId:this.roundId,waveIndex:wave.index,targetLifeId,
-              liveEnemy:true,physicalWaveContact:true}):0;
+            if(!targetLifeId)return 0;
+            const damage=device.hit({tick,roundId:this.roundId,waveIndex:wave.index,targetLifeId,
+              liveEnemy:true,physicalWaveContact:true});
+            if(damage>0)markWaveBreakerHit(this.waveBreakerMarks,id,targetLifeId,tick);
+            return damage;
           });
       }
       return true;

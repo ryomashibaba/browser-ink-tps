@@ -408,6 +408,20 @@ export class ProjectileSystem {
     return special && special.distance < (sub?.distance ?? Infinity) ? special : sub;
   }
 
+  /** Read real living opponent feet for the 720 placement sensor, not a damage sweep. */
+  public forEachF4WavePlacementOpponent(team:Team.A|Team.B, visit:(id:string,lifeKey:string,foot:Vec3)=>void):void {
+    if(!this.physics.hasF4WholeResearchTrimesh)return;
+    this.cpuAgents.forEachMapAgent((id,targetTeam,foot,active)=>{
+      if(!active||targetTeam===team)return;
+      const key=this.f4TargetLifeKey(id);
+      if(key)visit(id,key,foot);
+    });
+    if(this.currentHumanDamageable&&team!==this.currentHumanTeam&&this.resources.currentHp>0){
+      const key=this.f4TargetLifeKey('human');
+      if(key)visit('human',key,this.currentHumanPosition.clone().sub(new Vec3(0,PLAYER_CHARACTER_PHYSICS.humanFootOffsetMeters,0)));
+    }
+  }
+
   public applyF4GroundWave(center: Vec3, oldRadius: number, radius: number,
     team: Team.A|Team.B, actor: string, accept: (id:string) => number): number {
     if (!this.physics.hasF4WholeResearchTrimesh) return 0;

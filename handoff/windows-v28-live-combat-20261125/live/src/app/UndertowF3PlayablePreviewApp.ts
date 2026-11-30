@@ -3057,7 +3057,8 @@ export class UndertowF3PlayablePreviewApp{
   // authority: F4's true 51-solid collision/Recast worlds stay separate.
   this.radar=createF3SourceRadar(ui,this.rawStage,this.b45SourceSurfaces,
    ()=>this.f4ProvisionalTurfEnabled&&this.f4WholeTrimeshInstalled,
-   ()=>this.f4PhysicalPaintSurfaces);
+   ()=>this.f4PhysicalPaintSurfaces,
+   ()=>this.f4Special?.markedEnemyIds(this.clock.tick)??[]);
   // B245 player view preserves all QA nodes, snapshots, physics and controls.
   installB245SourcePresentation(ui,()=>{
    // The existing B441 SOURCE browser runner is a real 7-CPU human mode

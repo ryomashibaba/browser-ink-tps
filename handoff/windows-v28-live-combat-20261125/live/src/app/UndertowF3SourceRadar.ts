@@ -9,7 +9,7 @@ import {f4FloorRadarSamples,type F4FloorRadarDot} from './F4FloorRadarSamples.mj
 import {b402OriginalSourceInkRadarSamples,b402NativeRadarProofIsFresh,
  type B402RadarProof} from './B402NativeSourceInkRadarSamples';
 import {b247ShouldCompactSourceRadar,
- b245VisibleNativeSourceRadarCpu} from './B245SourcePresentation';
+ b245VisibleF4RadarActor} from './B245SourcePresentation';
 import {sourceRadarHeightBand,sourceRadarOffscreenFootMarker}
  from './UndertowF3RadarElevation';
 
@@ -19,7 +19,8 @@ type View={player:{position:number[]};cpu:{cpu:readonly Actor[];
 const WIDTH=300,HEIGHT=310,HALF=32,GRID=8;
 export function createF3SourceRadar(ui:HTMLElement,stage:StageDefinition,
  actualPaintGrids:readonly PaintSurface[]=[],f4AffineRadar:()=>boolean=()=>false,
- provisionalFloors:()=>readonly PaintSurface[]=()=>[]){
+ provisionalFloors:()=>readonly PaintSurface[]=()=>[],
+ markedEnemies:()=>readonly string[]=()=>[]){
  if(stage.metadata.id!=='undertow-t21d-partial-connectivity-qa'||
     stage.solids.length!==25||stage.navigationLinks?.length!==26||
     stage.paintSurfaces.length!==17)
@@ -43,6 +44,15 @@ export function createF3SourceRadar(ui:HTMLElement,stage:StageDefinition,
   'letter-spacing:.2px">'+
   '25 original solids · ● real feet / ◌ audited goals · no cross-gap route</div>';
  ui.appendChild(shell);
+ const route=new URLSearchParams(location.search);
+ const f4HumanMatch=route.get('t21Play')==='preview'&&
+  route.get('t21QaDrive')==='source'&&route.get('t21W10B203')==='fullRound'&&
+  route.get('t21F4Central')==='research'&&route.get('t21F4Terrain')==='original'&&
+  route.get('t21F4Trimesh')==='full'&&route.get('t21QaInput')!=='deterministic';
+ if(f4HumanMatch){
+  shell.querySelector('strong')!.textContent='BATTLE MAP';
+  shell.querySelector('span')!.textContent='TEAM';
+ }
  shell.dataset.t21B52RadarMode='FULL';
  shell.dataset.t21B52HeightAuthority='REAL_RAPIER_FOOT_Y_ONLY';
  const heightStatus=document.createElement('div');
@@ -92,14 +102,16 @@ export function createF3SourceRadar(ui:HTMLElement,stage:StageDefinition,
   const pointerLocked=document.pointerLockElement===document.querySelector('#app-canvas');
   const playerView=ui.dataset.t21B245Presentation==='PLAYER';
   const inspectingQa=ui.dataset.t21B245Inspect==='true';
+  const markedIds=new Set(f4HumanMatch?markedEnemies():[]);
   setPlayFocus(b247ShouldCompactSourceRadar(pointerLocked,
    playerView,inspectingQa));
-  const showActor=(id:string)=>
-   b245VisibleNativeSourceRadarCpu(id,playerView,inspectingQa);
+  const showActor=(id:string)=>b245VisibleF4RadarActor(
+   id,playerView,inspectingQa,f4HumanMatch,markedIds);
   radarKey.textContent=playerView&&!inspectingQa?
    '● REAL ALLY FEET · ▶ OFF-MAP DIRECT BEARING, NOT A PATH · NO SCORE':
    '25 original solids · ● real feet / ◌ audited goals · no cross-gap route';
-  canvas.setAttribute('aria-label',playerView&&!inspectingQa?
+  canvas.setAttribute('aria-label',f4HumanMatch?
+   'Live F4 battle map showing actual teammate positions':playerView&&!inspectingQa?
    'Real original source teammate positions and original floor bounds':
    'Real original source actor positions and original floor bounds');
   frame++;
@@ -173,6 +185,8 @@ export function createF3SourceRadar(ui:HTMLElement,stage:StageDefinition,
    }
    if(playerView&&!inspectingQa)radarKey.textContent='● 味方位置 / 実インクの点表示（暫定）';
   }else floorInk=null;
+  if(f4HumanMatch&&playerView&&!inspectingQa&&markedIds.size>0)
+   radarKey.textContent='● 味方位置 / 実インク · WAVE BREAKER 敵マーク';
   canvas.dataset.t21F4ProvisionalFloorDots=String(floorInk?.dots.length??0);
   canvas.dataset.t21B402SourceInk=ink?.status??'OFF';
   canvas.dataset.t21B402NativeTick=String(ink?.nativeTick??-1);
@@ -227,10 +241,18 @@ export function createF3SourceRadar(ui:HTMLElement,stage:StageDefinition,
     continue;
    }
    const xx=px(a.physicalFoot[0]),zz=pz(a.physicalFoot[2]);
+   const marked=f4HumanMatch&&playerView&&!inspectingQa&&markedIds.has(a.id);
    const color=a.id.startsWith('A')?'#38e4f3':'#ff448d';
    ctx.shadowColor=color;ctx.shadowBlur=a.rejoined?13:5;
    ctx.fillStyle=color;ctx.beginPath();ctx.arc(xx,zz,a.rejoined?4.1:3.2,0,Math.PI*2);ctx.fill();
    ctx.shadowBlur=0;
+   if(marked){
+    const pulse=.8+.2*Math.sin(frame*.32);
+    ctx.strokeStyle=`rgba(255,239,151,${pulse})`;ctx.lineWidth=2.2;
+    ctx.beginPath();ctx.arc(xx,zz,9,0,Math.PI*2);ctx.stroke();
+    ctx.fillStyle='#fff1a2';ctx.font='bold 8px ui-monospace,monospace';
+    ctx.fillText('!',xx-2.5,zz-10);
+   }
    if(band!=='LEVEL'){
     ctx.strokeStyle=band==='ABOVE'?'#ffe7a2':'#9cbbff';
     ctx.lineWidth=1.6;ctx.setLineDash(band==='BELOW'?[2,3]:[]);

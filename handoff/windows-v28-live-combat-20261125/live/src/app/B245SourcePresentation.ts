@@ -44,6 +44,14 @@ export function b245VisibleNativeSourceRadarCpu(
  return !playerView||inspectingQa||
   actorId==='A1'||actorId==='A2'||actorId==='A3';
 }
+/** F4 PLAYER adds only real, currently Wave Breaker-marked enemy lives. */
+export function b245VisibleF4RadarActor(
+ actorId:string,playerView:boolean,inspectingQa:boolean,
+ f4HumanMatch:boolean,markedEnemyIds:ReadonlySet<string>
+):boolean{
+ return b245VisibleNativeSourceRadarCpu(actorId,playerView,inspectingQa)||
+  f4HumanMatch&&playerView&&!inspectingQa&&markedEnemyIds.has(actorId);
+}
 /** B480: undo B338's global PLAYER "display:none!important" ONLY
  * for actual B441 SOURCE focused B476 player practice.
  * No QA/ordinary B207/B384/A1/production change; this is CSS only.

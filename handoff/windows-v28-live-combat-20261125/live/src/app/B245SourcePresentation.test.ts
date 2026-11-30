@@ -4,7 +4,7 @@ import {nativeSourcePhysicallyContactedInk}
 import {sourceHumanFullRoundPrestartGuard,sourcePlayPortalDestinations,
  sourcePlayFrontlineResearchUrl} from './SourcePlayPortal';
 import {b245InitialSourceView,b247ShouldCompactSourceRadar,
- b245VisibleNativeSourceRadarCpu,b245ShouldShowSourceCircuitGoal,
+ b245VisibleNativeSourceRadarCpu,b245VisibleF4RadarActor,b245ShouldShowSourceCircuitGoal,
  b245SourceFullRoundA1Choice,b245PlayerSightlineCss,
  b245F4PlayerChromeCss,
  b245RealFrontlineLiveHudDockCss,b245RealFrontlineCombatReadabilityCss,
@@ -34,6 +34,18 @@ describe('B245 original-source player and QA view policy',()=>{
   expect(b245InitialSourceView(
    '?t21W10B203=fullRound&t21Presentation=qa'
   )).toBe('QA');
+ });
+});
+
+describe('Wave Breaker radar reveal',()=>{
+ it('shows only actual marked enemies in F4 PLAYER while keeping allies and QA view intact',()=>{
+  const marked=new Set(['B2']);
+  expect(b245VisibleF4RadarActor('A1',true,false,true,marked)).toBe(true);
+  expect(b245VisibleF4RadarActor('B1',true,false,true,marked)).toBe(false);
+  expect(b245VisibleF4RadarActor('B2',true,false,true,marked)).toBe(true);
+  expect(b245VisibleF4RadarActor('B1',false,false,true,marked)).toBe(true);
+  expect(b245VisibleF4RadarActor('B1',true,true,true,marked)).toBe(true);
+  expect(b245VisibleF4RadarActor('B2',true,false,false,marked)).toBe(false);
  });
 });
 
