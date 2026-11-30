@@ -1,0 +1,85 @@
+diff --git a/src/projectile/ProjectileSystem.ts b/src/projectile/ProjectileSystem.ts
+--- a/src/projectile/ProjectileSystem.ts
++++ b/src/projectile/ProjectileSystem.ts
+@@ -210,11 +210,12 @@
+   firstFrame: number;
+   next: number;
+   reserved: ProjectileSlot[];
+-  resolvedTargets: Set<string>;
+-  request?: CpuFireRequest;
+-}
+-
+-interface CanopyVolley {
++  resolvedTargets: Set<string>;
++  request?: CpuFireRequest;
++  committedCpuAim?: Vec3;
++}
++
++interface CanopyVolley {
+   profile: WeaponProfile;
+   team: Team.A | Team.B;
+   fireAt: number;
+@@ -2659,14 +2660,21 @@
+         : humanBody;
+       const anchor = this.f4MainMuzzleAnchor(body,origin,!request);
+       const launch = this.clipF4Muzzle(anchor, origin);
+-      const target = request && this.f4CpuLaunchTarget(request,swing.profile,launch);
+-      if (request && !target) {
+-        if (swing.next === 0 && request.sourceInkTransaction&&request.f4SourceLifeSerial===undefined)
+-          this.cpuAgents.rollbackUndeliveredSourceCpuMainShot(request);
+-        this.cancelSlosh(swing);
+-        continue;
+-      }
+-      const direction = target ? aimSlosherHead(launch,target,swing.profile.lifeSeconds) : aim;
++      // Revalidate at the first real release, then keep one coherent CPU stream.
++      if (request && !swing.committedCpuAim) {
++        const target = this.f4CpuLaunchTarget(request,swing.profile,launch);
++        const direction = target && aimSlosherHead(launch,target,swing.profile.lifeSeconds);
++        if (!direction || !Number.isFinite(direction.lengthSq()) || direction.lengthSq() <= 1e-8) {
++          if (swing.next === 0 && request.sourceInkTransaction&&request.f4SourceLifeSerial===undefined)
++            this.cpuAgents.rollbackUndeliveredSourceCpuMainShot(request);
++          this.cancelSlosh(swing);
++          continue;
++        }
++        swing.committedCpuAim=direction.clone();
++      }
++      // Human input remains live. A CPU's paid swing is not truncated just
++      // because its first real droplet splatted the intended opponent.
++      const direction = swing.committedCpuAim?.clone() ?? aim;
+       const velocity = slosherVelocity(direction, droplet, grounded);
+       const slot = swing.reserved[swing.next]!;
+       this.spawnProjectile(slot, swing.profile, launch, velocity, swing.team,
+@@ -3914,14 +3922,25 @@
+     this.feedback.melee(request.team, center, profile, 0.82);
+   }
+ 
+-  private executeCpuContactSwing(request: CpuFireRequest, profile: WeaponProfile): void {
+-    const aim = new Vec3().sub2(request.target, request.origin).normalize();
+-    const body = request.bodyPosition.clone().add(new Vec3(0, PLAYER_CHARACTER_PHYSICS.humanFootOffsetMeters, 0));
+-    if (!this.launchContactSwing(profile, request.origin, body, aim,
+-      request.team, request.sourceId, false)) {
+-      this.cpuAgents.rollbackUndeliveredSourceCpuMainShot(request);
+-    }
+-  }
++  private executeCpuContactSwing(request: CpuFireRequest, profile: WeaponProfile): void {
++    const body = request.bodyPosition.clone().add(new Vec3(0, PLAYER_CHARACTER_PHYSICS.humanFootOffsetMeters, 0));
++    // Same actual origin as launchContactSwing if the muzzle is obstructed.
++    const launch = this.physics.castStageSegment(body,request.origin,'ink-projectile') ? body : request.origin;
++    const target = request.f4Opponent && !request.sourceFloorPaint
++      ? request.f4Opponent.id==='HUMAN' && this.resources.currentHp<=0
++        ? null : this.cpuAgents.aimF4ShotAtLaunch(request,launch,cpuWeaponRangeMeters(profile),()=>null)
++      : request.target;
++    const aim = target?.clone().sub(launch);
++    if (!aim || !Number.isFinite(aim.lengthSq()) || aim.lengthSq()<=1e-8 ||
++        !this.launchContactSwing(profile,request.origin,body,aim.normalize(),
++          request.team,request.sourceId,false)) {
++      this.cpuAgents.rollbackUndeliveredSourceCpuMainShot(request);
++      return;
++    }
++    // Rotate the existing fairness priority only for real launched slots.
++    this.noteActualSourceCpuPhysicalGrant(request,
++      profile.contactWeapon!.horizontal.reduce((sum,group)=>sum+group.count,0));
++  }
+ 
+   private f4CpuLaunchTarget(request: CpuFireRequest, profile: WeaponProfile, origin: Vec3): Vec3 | null {
+     if (!request.f4Opponent || !(profile.shooter || profile.arrowFlight || profile.blaster || profile.slosher || profile.canopy))
