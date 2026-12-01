@@ -1,0 +1,115 @@
+diff --git a/src/ai/CpuAgentSystem.ts b/src/ai/CpuAgentSystem.ts
+--- a/src/ai/CpuAgentSystem.ts
++++ b/src/ai/CpuAgentSystem.ts
+@@ -381,6 +381,8 @@
+   /** Source-only expensive failed recovery probes are bounded to 90 ticks. */
+   private readonly sourceLastRecoveryAuditTick=new Map<string,number>();
+   private sourceNativeMotionTick=0;
++  // Optical-only current KCC witness, never a movement authority.
++  private readonly f4ShadowGroundedThisTick=new Set<string>();
+   private b35OptInNativeRefresh=false;
+   private b35RealNativeRequests=0;
+   private b35DuplicateNativeRequestsSuppressed=0;
+@@ -1241,6 +1243,7 @@
+     this.sourceCrowdProjectionHold.clear();
+     this.sourceLastRecoveryAuditTick.clear();
+     this.sourceNativeMotionTick=0;
++    this.f4ShadowGroundedThisTick.clear();
+     this.b35LastNativeTarget.clear();
+     this.b35RealNativeRequests=0;
+     this.b35DuplicateNativeRequestsSuppressed=0;
+@@ -1396,6 +1399,7 @@
+     }
+ 
+     this.activeLastTick = true;
++    this.f4ShadowGroundedThisTick.clear();
+     if(this.f3dSourceGoals&&this.phase14qF2RecoverableSteps)
+       this.sourceNativeMotionTick++;
+     // The same actual 60Hz player collider mode is passed to the shared
+@@ -2103,6 +2107,8 @@
+           }));
+         }
+       }
++      if(this.f4WholeNavigation&&accepted.kccGrounded===true)
++        this.f4ShadowGroundedThisTick.add(bot.id);
+       this.observeSourceGroundStep(bot,'KCC_APPROVED',accepted);
+       this.f3dSourceGoals?.noteRealSourceKccApprovedStep?.(
+         bot.id,bot.position,accepted);
+@@ -2879,6 +2885,14 @@
+       JSON.stringify([bot.id,bot.f4LifeSerial]):null;
+   }
+ 
++  /** Optical snapshot of real current accepted KCC contact and live foot. */
++  public f4ContactShadowActors():{id:string;foot:Vec3;grounded:boolean;radius:number}[]{
++    if(!this.f4WholeNavigation)return [];
++    return this.bots.filter(bot=>this.f4ShadowGroundedThisTick.has(bot.id)&&
++      bot.lifeState==='ACTIVE'&&bot.hp>0&&bot.mobilityState==='GROUND'&&bot.entity.enabled)
++      .map(bot=>({id:bot.id,foot:bot.position.clone(),grounded:true,radius:.26}));
++  }
++
+   public f4IsGroundedLife(actorId:string):boolean {
+     const bot=this.bots.find(row=>row.id===actorId);
+     return !!bot&&bot.lifeState==='ACTIVE'&&bot.hp>0&&bot.mobilityState==='GROUND';
+diff --git a/src/app/UndertowF3PlayablePreviewApp.ts b/src/app/UndertowF3PlayablePreviewApp.ts
+--- a/src/app/UndertowF3PlayablePreviewApp.ts
++++ b/src/app/UndertowF3PlayablePreviewApp.ts
+@@ -7848,16 +7848,15 @@
+   const eligible=this.canvas.dataset.t21F4VisualPolish==='ON'&&this.f4ProvisionalTurfEnabled&&
+    this.f4WholeTrimeshInstalled&&!this.f4SpecialProbe&&!this.paused&&!this.stopReason&&
+    this.matchState==='PLAYING'&&document.pointerLockElement===this.canvas&&
+-   document.getElementById('ui-root')?.dataset.t21B245Presentation==='PLAYER';
++   document.getElementById('ui-root')?.dataset.t21B245Presentation==='PLAYER'&&
++   document.getElementById('ui-root')?.dataset.t21B245Inspect!=='true'&&
++   this.canvas.dataset.t21B262QaFocus!=='ON'&&
++   !this.survey.snapshot().active&&this.galleryIndex<0&&
++   !new URLSearchParams(location.search).has('t21QaInput');
+   if(!eligible||this.f4ContactShadowFailed){this.f4ContactShadowArt?.hide();return;}
+   try{
+    this.f4ContactShadowArt??=new F4ContactShadowArt(this.app.root,this.physics);
+-   const native=(this.cpu as unknown as {bots:readonly {
+-    id:string;hp:number;lifeState:string;mobilityState:string;lastF4KccGrounded?:boolean;position:Vec3;entity:Entity
+-   }[]}).bots;
+-   const rows=native.filter(b=>b.lifeState==='ACTIVE'&&b.hp>0&&b.entity.enabled&&
+-    b.mobilityState==='GROUND'&&b.lastF4KccGrounded===true).map(b=>({
+-    id:b.id,foot:b.position.clone(),grounded:true,radius:.26}));
++   const rows=this.cpu.f4ContactShadowActors();
+    if(this.resources.currentHp>0&&this.stats.playerGrounded&&this.stats.playerMode==='HUMAN'){
+     const foot=this.player.getPosition(new Vec3());
+     foot.y-=PLAYER_CHARACTER_PHYSICS.humanFootOffsetMeters;
+@@ -9025,9 +9024,11 @@
+    if(this.f4PredictedStageMarker)this.f4PredictedStageMarker.hidden=true;
+    this.f4AimSample=null;this.f4AimLastSampleTick=-Infinity;return;
+   }
++  // Special runtime uses round-relative ticks, not the cumulative clock.
++  const roundTick=Math.round((180-this.remainingSeconds)*60);
+   const playableAim=!!(aimPoint&&this.f4ProvisionalTurfEnabled&&
+-   !this.f4SpecialProbe&&this.player.canShoot&&
+-   !this.f4Special?.ownsWeaponInput('human',tick));
++   !this.f4SpecialProbe&&this.player.canShoot&&!this.player.f4ZipNaturalActive&&
++   !this.f4Special?.ownsWeaponInput('human',roundTick));
+   const forward=this.camera.getAimDirection(new Vec3());
+   const body=this.player.getPosition(new Vec3());
+   const muzzle=this.player.getMuzzlePosition(forward,new Vec3());
+diff --git a/src/app/CompactF4Hud.mjs b/src/app/CompactF4Hud.mjs
+--- a/src/app/CompactF4Hud.mjs
++++ b/src/app/CompactF4Hud.mjs
+@@ -91,13 +91,15 @@
+   for(const key of ['clock','scoreLabel','weapon','special','specialStatus'])set(nodes[key],v[key]);
+   const action=f4CompactAction(frame,kit,special);
+   const contextual=action?[action.status,action.hint].filter(Boolean).join(' · '):v.controls;
+-  const specialGuide=special?.ready===true&&special?.readyControls?label(special.readyControls):null;
++  const specialGuide=cue.ready&&special?.readyControls?label(special.readyControls):null;
+   const controls=action&&v.alive&&specialGuide?[contextual,specialGuide].filter(Boolean).join(' · '):contextual;
+   set(nodes.controls,controls);show(nodes.controls,controls.length>0);
+   set(nodes.hp,v.hpLabel);set(nodes.ink,v.inkLabel);bar(bars.hp,v.hp);bar(bars.ink,v.ink);bar(bars.specialPercent,v.specialPercent);show(track,v.specialPercent!==null);
+-  const subCue=action?action.sub:kit?.probe!==true&&special?.provisional&&v.subReady?'F 使用可':'';
+-  set(nodes.sub,v.sub+(v.subCost===null?'':` · ${v.subCost}%`)+(subCue?' · '+subCue:''));if(nodes.sub.dataset.ready!==String(v.subReady))nodes.sub.dataset.ready=String(v.subReady);
+-  setData(nodes.sub,'f4SubState',action?.sub==='F インク不足'?'LOW':v.subReady?'READY':'WAIT');
++  const subCue=action?(action.sub==='F 使用可'&&!v.subReady?'F 待機':action.sub):
++   kit?.probe!==true&&special?.provisional&&v.subReady?'F 使用可':'';
++  const subReady=v.subReady&&(!action||subCue==='F 使用可');
++  set(nodes.sub,v.sub+(v.subCost===null?'':` · ${v.subCost}%`)+(subCue?' · '+subCue:''));if(nodes.sub.dataset.ready!==String(subReady))nodes.sub.dataset.ready=String(subReady);
++  setData(nodes.sub,'f4SubState',action?.sub==='F インク不足'?'LOW':subReady?'READY':'WAIT');
+   const notice=v.respawn!==null?`復活まで ${v.respawn}秒`:v.danger;set(nodes.notice,notice);show(nodes.notice,notice.length>0);
+  };
+  return {...legacy,refreshCompactVisibility(){if(lastFrame)update(lastFrame)},renderNativeCombat(frame){legacy.renderNativeCombat(frame);update(frame)},render(state){legacy.render(state);update({hp:state.player.hp,ink:state.player.ink,inkRelation:state.player.inkRelation,remainingSeconds:state.timeRemainingSeconds,respawnTicks:state.humanRespawnTicksRemaining,matchState:state.matchState,paused:state.paused,stopReason:state.stopReason})},disposeCompact(){box.remove();style.remove();delete root.dataset.f4CompactActive}};
