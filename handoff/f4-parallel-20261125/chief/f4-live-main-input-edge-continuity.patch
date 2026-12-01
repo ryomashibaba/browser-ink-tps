@@ -1,0 +1,123 @@
+diff --git a/src/projectile/ProjectileSystem.ts b/src/projectile/ProjectileSystem.ts
+--- a/src/projectile/ProjectileSystem.ts
++++ b/src/projectile/ProjectileSystem.ts
+@@ -52,6 +52,7 @@
+   weaponProfile,
+   F4_SABER_TIMING,
+ } from '../weapons/WeaponCatalog';
++import {f4MainInputEdges,f4BufferedMainIntent} from '../weapons/F4MainInputEdges.mjs';
+ 
+ /**
+  * Real SOURCE MAIN/CHARGER projectile hit order: physical original Rapier
+@@ -969,6 +970,10 @@
+    * Recovery cooldown alone does not bar F; released physical projectiles remain active. */
+   public canStartF4HumanSub(): boolean {
+     return this.chargeSeconds <= 0 && this.burstShotsRemaining <= 0 &&
++      (!this.f4PlayableShooterControls||!f4BufferedMainIntent({frame:this.b367NativeFrame,
++        instantUntil:this.f4InstantPressUntil,pressUntil:this.f4PressBufferedUntil,
++        chargeUntil:this.f4ChargeReleaseUntil,saberUntil:this.f4SaberReleaseUntil,
++        railTap:this.f4RailTapPending,stringerTap:this.f4StringerTapPending})) &&
+       !this.pendingSloshes?.has('human') && !this.pendingSaberSwings?.has('human') &&
+       !this.pendingCanopyVolleys?.has('human') &&
+       this.canopies?.lookup('human')?.phase !== 'OPEN';
+@@ -982,7 +987,7 @@
+     // Preserve one real click through a normal 5–6 frame shooter recovery.
+     // Never queue more than one action; accepted/dry fire and cancellation
+     // retain their existing clearing rules.
+-    if (held && pressed) this.f4InstantPressUntil = this.b367NativeFrame +
++    if (pressed && (held || this.f4PlayableShooterControls)) this.f4InstantPressUntil = this.b367NativeFrame +
+       (this.f4PlayableShooterControls?6:3);
+     return held || this.b367NativeFrame <= this.f4InstantPressUntil;
+   }
+@@ -1447,11 +1452,16 @@
+     this.b367NativeFrame++;
+     this.saberForwardHeld = saberForwardHeld;
+     const profile = this.currentPlayerWeapon;
+-    const risingFire = fireHeld && !this.wasFireHeld;
+-    const fallingFire = !fireHeld && this.wasFireHeld;
+     const f4 = this.physics.hasF4WholeResearchTrimesh;
+     const f4HumanAllowed = playerWeaponEnabled && playerDamageable &&
+       this.nativeSourceHumanPhysicalMode?.() !== 'SQUID';
++    const playableEdges=f4&&this.f4PlayableShooterControls?
++      f4MainInputEdges({allowed:f4HumanAllowed,held:fireHeld,pressed:primaryPressed,
++        previousHeld:this.wasFireHeld,weaponClass:profile.weaponClass}):null;
++    const risingFire=playableEdges?.rising??(fireHeld&&!this.wasFireHeld);
++    const fallingFire=playableEdges?.falling??(!fireHeld&&this.wasFireHeld);
++    const effectiveHeld=playableEdges?.held??fireHeld;
++    const realPress=playableEdges?.pressed??primaryPressed;
+     if (f4 && !f4HumanAllowed) this.clearF4WeaponInputBuffers();
+ 
+     this.fireCooldown = Math.max(-0.5, this.fireCooldown - dt);
+@@ -1474,7 +1484,7 @@
+     this.guardBreakSeconds = Math.max(0, this.guardBreakSeconds - dt);
+     const f4InstantRequested = f4 ? this.f4InstantTrigger(profile,
+       f4HumanAllowed && (!profile.twinComets || twinComets?.phase !== 'ROLL_LOCK'),
+-      fireHeld, risingFire || primaryPressed) : fireHeld;
++      effectiveHeld, risingFire || realPress) : fireHeld;
+     const f4InstantShotsBefore = this.stats.shotsFired;
+     const f4InstantCooldownBefore = this.fireCooldown;
+ 
+@@ -1503,7 +1513,7 @@
+       this.stats.playerWeaponAction = 'READY';
+       const open = this.canopies?.lookup('human')?.phase === 'OPEN';
+       if (f4 && open) this.f4PressBufferedUntil = -1;
+-      if (f4 && f4HumanAllowed && !open && fireHeld && (risingFire || primaryPressed))
++      if (f4 && f4HumanAllowed && !open && (fireHeld||playableEdges?.instantTap) && (risingFire || realPress))
+         this.f4PressBufferedUntil = this.b367NativeFrame + 6;
+       const requested = f4 ? f4HumanAllowed && this.b367NativeFrame <= this.f4PressBufferedUntil
+         : playerWeaponEnabled && playerDamageable && (risingFire || primaryPressed) && fireHeld;
+@@ -1532,7 +1542,7 @@
+     } else if (profile.contactWeapon) {
+       this.stats.playerWeaponAction = 'LOCKED';
+       if (playerWeaponEnabled && playerDamageable && (!f4 || f4HumanAllowed)) {
+-        this.updateContactWeapon(profile, fireHeld, risingFire || primaryPressed,
++        this.updateContactWeapon(profile, fireHeld, risingFire || realPress,
+           muzzlePosition, aimDirection, team, playerPosition, groundTravel);
+       } else {
+         this.clearHumanContactInput();
+@@ -1586,7 +1596,7 @@
+       chargeFraction(profile, this.chargeSeconds),
+       chargeVisualActive,guideLimit
+     );
+-    this.wasFireHeld = fireHeld && (!this.physics.hasF4WholeResearchTrimesh ||
++    this.wasFireHeld = effectiveHeld && (!this.physics.hasF4WholeResearchTrimesh ||
+       (playerWeaponEnabled && playerDamageable && this.nativeSourceHumanPhysicalMode?.() !== 'SQUID'));
+ 
+     this.processDelayedBursts(dt);
+@@ -2383,7 +2393,7 @@
+     this.stats.playerWeaponAction = 'READY';
+     this.stats.playerWeaponChargePercent = 0;
+     const f4 = this.physics.hasF4WholeResearchTrimesh;
+-    if (pressed && f4 && fireHeld) this.f4PressBufferedUntil = this.b367NativeFrame + 6;
++    if (pressed && f4 && (fireHeld||this.f4PlayableShooterControls)) this.f4PressBufferedUntil = this.b367NativeFrame + 6;
+     const requested = f4 ? this.b367NativeFrame <= this.f4PressBufferedUntil : pressed && fireHeld;
+     if (!fireHeld || pressed) this.clearHumanContactInput();
+     if (!fireHeld && !requested) return;
+diff --git a/src/weapons/F4MainInputEdges.mjs b/src/weapons/F4MainInputEdges.mjs
+new file mode 100644
+--- /dev/null
++++ b/src/weapons/F4MainInputEdges.mjs
+@@ -0,0 +1,15 @@
++// A real latched press may end between fixed updates. Instant weapons use
++// that edge directly. Charge weapons preserve one native input sample;
++// their existing minimum windup and paid release remain authoritative.
++export function f4MainInputEdges({allowed,held,pressed,previousHeld,weaponClass}){
++ if(allowed!==true)return {held:false,pressed:false,rising:false,falling:false,instantTap:false};
++ const realHeld=held===true,was=previousHeld===true,press=pressed===true;
++ const instantTap=press&&!realHeld&&!was;
++ const effective=realHeld||instantTap&&['CHARGER','STRINGER','SPLATANA'].includes(weaponClass);
++ return {held:effective,pressed:press,rising:effective&&!was,falling:!effective&&was,instantTap};
++}
++export function f4BufferedMainIntent({frame,instantUntil,pressUntil,chargeUntil,saberUntil,railTap,stringerTap}){
++ if(!Number.isSafeInteger(frame)||frame<0)return false;
++ return railTap===true||stringerTap===true||
++  [instantUntil,pressUntil,chargeUntil,saberUntil].some(t=>Number.isSafeInteger(t)&&t>=frame);
++}
+diff --git a/src/weapons/F4MainInputEdges.d.mts b/src/weapons/F4MainInputEdges.d.mts
+new file mode 100644
+--- /dev/null
++++ b/src/weapons/F4MainInputEdges.d.mts
+@@ -0,0 +1,3 @@
++type State={allowed:boolean;held:boolean;pressed:boolean;previousHeld:boolean;weaponClass:string};
++export function f4MainInputEdges(s:State):{held:boolean;pressed:boolean;rising:boolean;falling:boolean;instantTap:boolean};
++export function f4BufferedMainIntent(s:{frame:number;instantUntil:number;pressUntil:number;chargeUntil:number;saberUntil:number;railTap:boolean;stringerTap:boolean}):boolean;
