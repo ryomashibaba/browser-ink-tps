@@ -1,0 +1,74 @@
+diff --git a/src/app/UndertowF3PlayablePreviewApp.ts b/src/app/UndertowF3PlayablePreviewApp.ts
+--- a/src/app/UndertowF3PlayablePreviewApp.ts
++++ b/src/app/UndertowF3PlayablePreviewApp.ts
+@@ -7853,7 +7853,7 @@
+   try{
+    this.f4ContactShadowArt??=new F4ContactShadowArt(this.app.root,this.physics);
+    const rows=this.cpu.f4ContactShadowActors();
+-   if(this.resources.currentHp>0&&this.stats.playerGrounded&&this.stats.playerMode==='HUMAN'){
++   if(this.resources.currentHp>0&&this.stats.playerGrounded&&this.player.currentMode==='HUMAN'){
+     const foot=this.player.getPosition(new Vec3());
+     foot.y-=PLAYER_CHARACTER_PHYSICS.humanFootOffsetMeters;
+     rows.push({id:'human',foot,grounded:true,radius:.30});
+@@ -9031,8 +9031,9 @@
+   const originalMuzzle=muzzle.clone();
+   const barrelBlocked=playableAim&&!!this.projectiles.clipF4PlayerShooterMuzzle(body,muzzle);
+   const envelope=playableAim?this.projectiles.f4MainAimEnvelope():null;
+-  const cue=f4AimCue({splat:tick-this.f4ReticleSplatTick<18,hit:tick-this.f4ReticleHitTick<8,
+-   blocked:barrelBlocked,visible:!!target,guarded:playableAim&&target?.guarded===true,
++  const visibleForCue=!!target&&(!this.f4ProvisionalTurfEnabled||this.f4SpecialProbe||playableAim);
++  const cue=f4AimCue({splat:tick-this.f4ReticleSplatTick<18,hit:tick-this.f4ReticleHitTick<8,
++   blocked:barrelBlocked,visible:visibleForCue,guarded:playableAim&&target?.guarded===true,
+    distance:target&&aimPoint?muzzle.distance(aimPoint):null,
+    range:envelope?.range??null,exactRange:envelope?.exactRange??false});
+   this.refreshF4PredictedStageMarker(playableAim&&!!aimPoint&&!target&&!barrelBlocked,
+diff --git a/src/projectile/ProjectileSystem.ts b/src/projectile/ProjectileSystem.ts
+--- a/src/projectile/ProjectileSystem.ts
++++ b/src/projectile/ProjectileSystem.ts
+@@ -1084,11 +1084,12 @@
+    * not promises of a hit or maximum possible projectile travel. */
+   public f4MainAimEnvelope(){
+     const profile=this.currentPlayerWeapon;
+-    const charge=profile.charger?chargeFraction(profile,this.chargeSeconds):0;
+-    const ordinal=(this.shooterCadence?.get('human')?.weaponId===profile.id?
+-      this.shooterCadence.get('human')!.shots:0)+1;
+-    return {range:profile.charger?railCharge(charge).range:cpuWeaponRangeMeters(profile),
+-      exactRange:profile.charger===true,charge,ordinal};
++    const rail=profile.weaponClass==='CHARGER'&&!!profile.charger;
++    const charge=rail?chargeFraction(profile,this.chargeSeconds):0;
++    const ordinal=(this.shooterCadence?.get('human')?.weaponId===profile.id?
++      this.shooterCadence.get('human')!.shots:0)+1;
++    return {range:rail?railCharge(charge).range:cpuWeaponRangeMeters(profile),
++      exactRange:rail,charge,ordinal};
+   }
+ 
+   /** Predict the next ordinary human shooter stage contact without firing.
+diff --git a/src/ai/CpuAgentSystem.ts b/src/ai/CpuAgentSystem.ts
+--- a/src/ai/CpuAgentSystem.ts
++++ b/src/ai/CpuAgentSystem.ts
+@@ -3802,9 +3802,22 @@
+       committed:false,recovering:bot.f4RecoveringInk===true||playable&&bot.f4RecoveringHp===true,ink:bot.ink,cost,capacity,distance,
+       mainRange:range,subMin:GAME_CONFIG.cpu.kit.subMinTargetDistanceMeters,
+       subMax:GAME_CONFIG.cpu.kit.subMaxTargetDistanceMeters};
+-    if(playable){
+-      const intent=f4CombatSubIntent({...situation,hp:bot.hp,
+-        heightDelta:target.y-bot.position.y-GAME_CONFIG.cpu.muzzleHeightMeters,
++    // Kit sight is a hit-volume sample, not the enemy foot.
++    // Optional curling lane throws require current CPU floor support.
++    let heightDelta=target.y-bot.position.y-GAME_CONFIG.cpu.muzzleHeightMeters;
++    if(playable&&subId==='curling-bomb'){
++      const id=this.b181CachedCombat.get(bot.id+':kit')?.actorId;
++      const opponent=this.bots.find(a=>a.id===id&&a.team!==bot.team&&
++        a.lifeState==='ACTIVE'&&a.hp>0&&a.mobilityState==='GROUND'&&this.liveSourceCombatOpponent(a));
++      if(!opponent)return false;
++      const own=this.phase14qGroundCollision?.sourceFootSupport?.(bot.id,bot.position);
++      const other=this.phase14qGroundCollision?.sourceFootSupport?.(opponent.id,opponent.position);
++      if(!own||!other||Math.abs(own.point.y-bot.position.y)>.25||
++         Math.abs(other.point.y-opponent.position.y)>.25)return false;
++      heightDelta=other.point.y-own.point.y;
++    }
++    if(playable){
++      const intent=f4CombatSubIntent({...situation,hp:bot.hp,heightDelta,
+         recentHit:bot.b213ActualHitTick>=0&&this.b181NativeFrame>=bot.b213ActualHitTick&&
+           this.b181NativeFrame-bot.b213ActualHitTick<=60});
+       if(intent==='NONE')return false;
