@@ -1,0 +1,17 @@
+type Point = Readonly<{x:number;y:number;z:number}>;
+export type F4InkRelation='OWN'|'NEUTRAL'|'ENEMY'|'UNKNOWN';
+type Band={near:number;far:number;ideal:number};
+export type F4TeamPosture='EVEN'|'REGROUP'|'PRESS';
+export type F4WeaponRole='FRONT'|'MID'|'ANCHOR';
+export function f4WeaponRole(weaponClass:string):F4WeaponRole;
+export function f4TeamPosture(own:number,enemy:number):F4TeamPosture;
+export function f4FormationBias(state:{foot:Point;forwardSign:1|-1;role:F4WeaponRole;posture:F4TeamPosture;recovering:boolean;allies:readonly Point[]},candidate:{point:Point;ink:F4InkRelation}):number;
+export function f4ChooseFlankActor(actors:readonly {id:string;role:F4WeaponRole;eligible:boolean}[],posture:F4TeamPosture):string|null;
+type State={f4:boolean;alive:boolean;grounded:boolean;rejoined:boolean;localWalkingAllowed:boolean;centerTransferPending:boolean;respawnPending:boolean;currentSupport:boolean;foot:Point;hp:number|undefined;ink:number|undefined;weaponClass:string;rangeM:number;enemy:{alive:boolean;visibleNow:boolean;foot:Point;hitPoint?:Point};muzzleHeight?:number;inkRelation:F4InkRelation;recovering?:boolean;recentlyHit?:boolean;allyFeet?:readonly Point[];allyReservations?:readonly Point[];posture?:F4TeamPosture;committedAction?:boolean;specialActive?:boolean};
+export function preferredBand(weaponClass:string,rangeM:number):Band|null;
+export function combatSpacing(weaponClass:string,rangeM:number,d:number,visible:boolean,recovering:boolean,posture?:F4TeamPosture):{band:Band;advance:-1|0|1}|null;
+export function f4CombatGoalFitsSpacing(plan:{band:Band;advance:-1|0|1}|null,currentDistance:number,nextDistance:number):boolean;
+export function rankCombatCandidate(input:{distance:number;band:Band;covered:boolean;ownInk:boolean;recovering:boolean;lateral:number;recentlyHit:boolean}):number;
+export function combatAllySeparation(foot:Point,allies?:readonly Point[],reservations?:readonly Point[]):number;
+export function tacticalIntent(state:State):{mode:'BASELINE'}|{mode:'RETREAT'|'APPROACH'|'HOLD_RANGE';band:Band;distance:number;recovering:boolean};
+export function chooseLocalCombatGoal(state:State,candidates:ReadonlyArray<{foot:Point;existingNativePoint:boolean;localTrafficAllowed:boolean;inkRelation:F4InkRelation;coveredFromEnemy?:boolean}>,admit:(foot:Point,mode:'APPROACH'|'RETREAT'|'HOLD_RANGE')=>{reached:boolean;staticSupport:boolean;trafficAllowed:boolean;step:Point;inkRelation?:F4InkRelation;coveredFromEnemy?:boolean}|null,options?:{maxChecks?:number}):{mode:'APPROACH'|'RETREAT'|'HOLD_RANGE';step:Point;checks:number}|null;

@@ -1,0 +1,31 @@
+// F4 presentation only. No actor or hit, paint, score, input authority.
+export function f4AimCue({splat,hit,blocked,visible,guarded,distance,range,exactRange}){
+ if(splat===true)return 'SPLAT';
+ if(hit===true)return 'HIT';
+ if(blocked===true)return 'BARREL_BLOCKED';
+ if(visible!==true)return 'NEUTRAL';
+ if(Number.isFinite(distance)&&distance>=0&&Number.isFinite(range)&&range>0&&distance>range+0.05)
+  return exactRange===true?'OUT_OF_RANGE':'DISTANT_TARGET';
+ return guarded===true?'GUARDED_TARGET':'ON_TARGET';
+}
+const point=p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite);
+const delta=(a,b)=>Math.hypot(...a.map((x,i)=>x-b[i]));
+// Prediction from an old view must not masquerade as the current ray.
+// Sample at most once per six real ticks; hide stale pose/charge samples.
+export function f4AimSampleUsable(sample,now){
+ return !!sample&&!!now&&Number.isInteger(now.tick)&&Number.isInteger(sample.tick)&&
+  now.tick>=sample.tick&&now.tick-sample.tick<=6&&sample.weapon===now.weapon&&
+  sample.ordinal===now.ordinal&&sample.grounded===now.grounded&&
+  [sample.origin,now.origin,sample.target,now.target,sample.forward,now.forward].every(point)&&
+  delta(sample.origin,now.origin)<=.045&&delta(sample.target,now.target)<=.08&&
+  delta(sample.forward,now.forward)<=.004&&
+  Number.isFinite(sample.charge)&&Number.isFinite(now.charge)&&Math.abs(sample.charge-now.charge)<=.005;
+}
+export function f4AimSampleDue(lastTick,tick){
+ return Number.isSafeInteger(tick)&&tick>=0&&
+  (!Number.isSafeInteger(lastTick)||tick<lastTick||tick-lastTick>=6);
+}
+export function f4AimMarkerVisible(p,depth,width,height){
+ return !!p&&[p.x,p.y,depth,width,height].every(Number.isFinite)&&depth<0&&
+  width>0&&height>0&&p.x>=0&&p.y>=0&&p.x<=width&&p.y<=height;
+}

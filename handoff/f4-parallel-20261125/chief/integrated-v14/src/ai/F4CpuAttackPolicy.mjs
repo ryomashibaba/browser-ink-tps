@@ -1,0 +1,137 @@
+// F4 CPU decision policy only; the caller owns real weapon/ink/physical authority.
+export function chooseRailRelease(s,rail){
+ const reset={heldSeconds:0,releaseFraction:null};
+ if(!s||typeof rail!=="function"||![s.heldSeconds,s.dt,s.fullSeconds,s.minSeconds,s.distance,s.ink].every(Number.isFinite)||
+  s.heldSeconds<0||s.dt<=0||s.fullSeconds<=0||s.minSeconds<0||s.minSeconds>s.fullSeconds||s.distance<=0||s.ink<0)return reset;
+ const min=s.minSeconds/s.fullSeconds;
+ const full=rail(1),minimum=rail(min);
+ if(!full||!minimum||![full.range,full.inkCost,minimum.inkCost].every(Number.isFinite)||
+  s.distance>full.range||s.ink+1e-6<minimum.inkCost)return reset;
+ const heldSeconds=Math.min(s.fullSeconds,s.heldSeconds+s.dt);
+ const fraction=heldSeconds/s.fullSeconds;
+ const waiting={heldSeconds,releaseFraction:null};
+ if(fraction+1e-8<min)return waiting;
+ const shot=rail(fraction);
+ if(!shot||![shot.range,shot.inkCost].every(Number.isFinite))return reset;
+ const affordable=shot.inkCost<=s.ink+1e-6;
+ const reaches=shot.range>=s.distance;
+ const fullAffordable=full.inkCost<=s.ink+1e-6;
+ // Prefer a full real shot, except when close under pressure or when the
+ // actual current tank cannot afford full charge. Never invent a charge.
+ const emergency=s.distance<=5||(s.recentlyHit===true&&s.distance<=11);
+ const ready=fraction>=1-1e-8||!fullAffordable||emergency&&fraction>=Math.max(min,.35);
+ if(ready&&affordable&&reaches)return {heldSeconds,releaseFraction:fraction};
+ // An already held charge cannot be dialled down to bypass actual ink cost.
+ // Release only if paid; allow recovery rather than locking a dry gun.
+ if(!affordable&&!fullAffordable)return reset;
+ return waiting;
+}
+
+export function reachablePreference(origin,candidates,preferred,range){
+ if(!preferred||!origin||!Array.isArray(candidates)||!Number.isFinite(range)||range<=0)return null;
+ const c=candidates.find(e=>e.id===preferred),p=c?.body;
+ if(!p||![origin.x,origin.y,origin.z,p.x,p.y,p.z].every(Number.isFinite))return null;
+ return Math.hypot(p.x-origin.x,p.y-origin.y,p.z-origin.z)<=range?preferred:null;
+}
+
+
+// Provisional weapon-class tactics: rank only real body samples that the
+// existing physical sight selector subsequently verifies. Never grant a hit.
+// Short-range weapons favor closing threats; anchors favor a usable lane
+// near their outer envelope, but still respond to immediate pressure.
+const tacticalProfiles=Object.freeze({
+ SHOOTER:[.48,.30,.14],DUALIES:[.37,.22,.13],
+ CHARGER:[.79,.85,.10],SPLATLING:[.72,.70,.12],
+ SLOSHER:[.55,.45,.15],BLASTER:[.66,.65,.12],
+ ROLLER:[.30,.20,.11],BRUSH:[.24,.15,.10],
+ BRELLA:[.48,.40,.20],STRINGER:[.78,.78,.12],
+ SPLATANA:[.40,.32,.14]
+});
+function f4TargetOrder(id,d,reach,tactics){
+ const profile=tacticalProfiles[tactics?.weaponClass];
+ if(!Array.isArray(profile))return {urgent:0,score:d};
+ const [ideal,bandWeight,focus]=profile;
+ const fraction=d/reach;
+ // A threat near the muzzle outranks strategic preferences. The caller's
+ // actual stage ray still decides whether that threat is exposed.
+ const urgent=d<=Math.min(2.4,Math.max(.85,reach*.22))?1:0;
+ if(urgent)return {urgent,score:fraction};
+ const votes=Array.isArray(tactics.allyTargets)?
+  tactics.allyTargets.filter(x=>x===id).length:0;
+ // One existing ally engagement is useful. Avoid three bots committing to
+ // a single target when another nearly equivalent exposed lane exists.
+ const teamwork=votes===1?-focus:votes>=2?.12:0;
+ const retained=tactics.retainedTarget===id?-.055:0;
+ return {urgent,score:fraction*.55+Math.abs(fraction-ideal)*bandWeight+teamwork+retained};
+}
+
+// F4 terrain is multi-level. A fixed original-source vertical band can
+// exclude a genuinely reachable exposed body. Use a conservative 3D
+// weapon envelope and the caller's actual stage ray, never a hit grant.
+export function chooseF4PhysicalSight(origin,candidates,blocked,preferred=null,range=32,preferenceRange=12,tactics){
+ const empty={actorId:null,target:null,rays:0,coverRejects:0};
+ const valid=p=>!!p&&[p.x,p.y,p.z].every(Number.isFinite);
+ if(!valid(origin)||!Array.isArray(candidates)||typeof blocked!=='function'||!Number.isFinite(range)||range<=0)return empty;
+ const reach=Math.min(32,range),pref=Number.isFinite(preferenceRange)?Math.max(0,Math.min(reach,preferenceRange)):0;
+ const dist=p=>Math.hypot(p.x-origin.x,p.y-origin.y,p.z-origin.z);
+ const ordered=candidates.filter(c=>c?.id&&valid(c.body)).map((c,i)=>({c,i,d:dist(c.body)}))
+  .filter(({c})=>[c.body,...(c.alternateHitPoints??[])].some((p,i)=>valid(p)&&
+   (i===0||p.x===c.body.x&&p.z===c.body.z&&Math.abs(p.y-c.body.y)<=.4)&&dist(p)>=.2&&dist(p)<=reach))
+  .map(row=>({...row,order:f4TargetOrder(row.c.id,row.d,reach,tactics)}))
+  .sort((a,b)=>b.order.urgent-a.order.urgent||
+   Number(b.c.id===preferred&&b.d<=pref)-Number(a.c.id===preferred&&a.d<=pref)||
+   a.order.score-b.order.score||a.d-b.d||a.i-b.i);
+ let rays=0,coverRejects=0;
+ for(const {c} of ordered){
+  for(const [i,p] of [c.body,...(c.alternateHitPoints??[])].entries()){
+   if(!valid(p)||(i>0&&(p.x!==c.body.x||p.z!==c.body.z||Math.abs(p.y-c.body.y)>.4)))continue;
+   const distance=dist(p);if(distance<.2||distance>reach)continue;
+   rays++;
+   if(blocked(origin,p)){coverRejects++;continue;}
+   return {actorId:c.id,target:p,rays,coverRejects};
+  }
+ }
+ return {actorId:null,target:null,rays,coverRejects};
+}
+
+// Try only the caller's current real hit-volume sample offsets, in order.
+// A ray is optical admission only; actual weapon collision still owns damage.
+export function chooseF4LaunchPoint(origin,body,offsets,range,blocked){
+ const valid=p=>!!p&&[p.x,p.y,p.z].every(Number.isFinite);
+ if(!valid(origin)||!valid(body)||!Array.isArray(offsets)||!Number.isFinite(range)||range<=0||typeof blocked!=='function')
+  return {point:null,offsetY:null,reason:'OUT_OF_RANGE'};
+ const seen=new Set();
+ let inRange=false;
+ for(const offsetY of offsets){
+  if(!Number.isFinite(offsetY)||seen.has(offsetY))continue;
+  seen.add(offsetY);
+  const point={x:body.x,y:body.y+offsetY,z:body.z};
+  const d=Math.hypot(point.x-origin.x,point.y-origin.y,point.z-origin.z);
+  if(!Number.isFinite(d)||d<1e-6||d>range)continue;
+  inRange=true;
+  if(!blocked(origin,point))return {point,offsetY,reason:null};
+ }
+ return {point:null,offsetY:null,reason:inRange?'COVERED':'OUT_OF_RANGE'};
+}
+
+// F4 cache uses the same 3D envelope as fresh sight. The caller MUST
+// reray the returned current physical point; cached visibility is not authority.
+export function reuseF4PhysicalSight(cached,frame,origin,candidates,range){
+ const valid=p=>!!p&&[p.x,p.y,p.z].every(Number.isFinite);
+ const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
+ if(!cached?.actorId||!Number.isSafeInteger(cached.frame)||!Number.isSafeInteger(frame)||
+    frame<cached.frame||frame-cached.frame>=8||!valid(origin)||!valid(cached.origin)||
+    !valid(cached.target)||!Array.isArray(candidates)||!Number.isFinite(range)||range<=0||
+    distance(origin,cached.origin)>.20)return null;
+ const actor=candidates.find(c=>c?.id===cached.actorId);
+ if(!valid(actor?.body))return null;
+ const reach=Math.min(32,range);
+ let best=null,bestDelta=Infinity;
+ for(const [i,p] of [actor.body,...(actor.alternateHitPoints??[])].entries()){
+  if(!valid(p)||(i>0&&(p.x!==actor.body.x||p.z!==actor.body.z||Math.abs(p.y-actor.body.y)>.4)))continue;
+  const d=distance(origin,p),delta=distance(cached.target,p);
+  if(d<.2||d>reach||delta>.20||delta>=bestDelta)continue;
+  best=p;bestDelta=delta;
+ }
+ return best;
+}
