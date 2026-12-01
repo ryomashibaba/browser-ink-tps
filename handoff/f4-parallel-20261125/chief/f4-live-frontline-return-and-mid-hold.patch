@@ -1,0 +1,221 @@
+diff --git a/src/app/UndertowF3SourceTraffic.ts b/src/app/UndertowF3SourceTraffic.ts
+--- a/src/app/UndertowF3SourceTraffic.ts
++++ b/src/app/UndertowF3SourceTraffic.ts
+@@ -73,6 +73,7 @@
+ import {combatSpacing,rankCombatCandidate,f4CombatGoalFitsSpacing,combatAllySeparation,f4WeaponRole,f4TeamPosture,f4FormationBias,f4ChooseFlankActor,type F4TeamPosture} from './F4LocalCombat.mjs';
+ 
+ import {chooseLocalCombatGoal,type F4InkRelation} from './F4LocalCombat.mjs';
++import {f4RankReturnAllies,f4ReturnJoined,f4CenterHoldCandidates} from '../ai/F4FrontlineReturn.mjs';
+ 
+ // Existing F4 center step approaches from the project's physical jump
+ // trial (4a52eb81). Whole-mesh Recast and Rapier both recheck these points.
+@@ -622,10 +623,12 @@
+  private readonly f4WholeIngress=new Map<number,readonly StageVector3[]>();
+  private readonly f4WholeGoals=new Map<string,{
+   point:Vec3;issued:number;local:boolean;bestDistance:number;advanced:number;
+-  opponent?:string;recovering?:boolean;patrolTrail?:PatrolPoint[];patrolVeto?:boolean
++  opponent?:string;recovering?:boolean;returnAlly?:string;patrolTrail?:PatrolPoint[];patrolVeto?:boolean
+  }>();
+  private readonly f4LastSeenOpponent=new Map<string,{id:string;point:Vec3;tick:number}>();
+  private readonly f4WholeDirections=new Map<string,number>();
++ private readonly f4ReturnUntil=new Map<string,number>();
++ private readonly f4NextCenterHold=new Map<string,number>();
+  private readonly f4PatrolNavigation=new F4PatrolNavigation();
+  private readonly f4PatrolSurvey=new F4PatrolSurvey();
+  private f4PlayableRecovery=false;
+@@ -2012,6 +2015,16 @@
+   return count;
+  }
+ 
++ private f4FrontlineAllies(bot:F3TrafficCpu){
++  const rows=this.bots.filter(a=>a.id!==bot.id&&a.team===bot.team).map(a=>({
++   id:a.id,foot:a.position,eligible:sourceNativeLiveRejoinedCpu(a,this.physicallyRejoined)&&
++    !a.f4RecoveringHp&&!a.f4RecoveringInk
++  }));
++  if(bot.team===Team.A&&this.f4LiveHuman?.tick===this.b137NativeTick){
++   const h=this.f4LiveHuman;rows.push({id:'HUMAN',foot:new Vec3(h.x,h.y,h.z),eligible:true});
++  }
++  return rows;
++ }
+  private chooseF4WholeGoal(id:string,foot:Vec3,out:Vec3,localActionsOpen:boolean):boolean{
+   const bot=this.bots.find(candidate=>candidate.id===id);
+   if(!bot?.agent||!this.f4WholeSupport?.(id,foot))return false;
+@@ -2044,12 +2057,19 @@
+    this.f4RecoveryOwnFloor(foot,bot.team):this.sourceInk?.sampleWorld(
+    recoveryFloor.point,.10,SurfaceFlags.Swimmable,SurfaceFlags.Wall)?.owner===bot.team);
+   const reached=!!previous&&foot.distance(previous.point)<=.35;
++  const returnAllies=this.f4PlayableRecovery?this.f4FrontlineAllies(bot):[];
++  const returnUntil=this.f4ReturnUntil.get(id)??-1;
++  const forwardSign=bot.team===Team.A?-1:1;
++  if(returnUntil<this.b137NativeTick||f4ReturnJoined(foot,forwardSign,returnAllies))this.f4ReturnUntil.delete(id);
++  const retainedReturnValid=!previous?.returnAlly||this.f4ReturnUntil.has(id)&&
++   returnAllies.some(a=>a.id===previous.returnAlly&&a.eligible&&a.foot.distance(previous.point)<=6&&
++    Math.abs(a.foot.y-previous.point.y)<=.45);
+   if(reached&&!previous?.opponent)this.f4PatrolNavigation.noteReached(id,this.b137NativeTick,foot);
+   // A recovery destination can be repainted during travel. Revalidate
+   // its live ownership before retention; resume patrol when healed.
+   const retainedRecoveryValid=!this.f4PlayableRecovery||!previous?.recovering||
+    (quietRecovery&&this.f4RecoveryOwnFloor(previous.point,bot.team));
+-  if(previous&&!previous.opponent&&!reached&&retainedRecoveryValid&&
++  if(previous&&!previous.opponent&&!reached&&retainedRecoveryValid&&retainedReturnValid&&
+      (previous.local?!holdRecovery&&(!this.f4PlayableRecovery||!quietRecovery||previous.recovering===true)&&
+       localPatrolCanContinue(this.b137NativeTick,previous.issued,previous.advanced,previous.patrolVeto):
+       this.b137NativeTick-previous.advanced<48)){
+@@ -2064,10 +2084,11 @@
+   if(stalledOnRoute&&previous)this.f4PatrolNavigation.noteStalled(id,this.b137NativeTick,foot,previous.point);
+   this.f4WholeGoals.delete(id);
+   const avoids=(point:Vec3)=>this.f4PatrolNavigation.avoids(id,this.b137NativeTick,foot,point);
+-  const request=(point:Vec3,local:boolean,recovery=false)=>{
++  const request=(point:Vec3,local:boolean,recovery=false,returnAlly?:string)=>{
+    this.f4PatrolNavigation.newGoal(id);
+    this.f4WholeGoals.set(id,{point,local,issued:this.b137NativeTick,
+     ...(this.f4PlayableRecovery&&recovery?{recovering:true}:{}),
++    ...(returnAlly?{returnAlly}:{}),
+     advanced:this.b137NativeTick,bestDistance:foot.distance(point),
+     // Real horizontal progress around bends also counts on ingress routes.
+     patrolTrail:[{x:foot.x,y:foot.y,z:foot.z}]});
+@@ -2146,6 +2167,58 @@
+   const orderedFronts=stalledOnRoute?[]:this.f4PatrolNavigation.rank(id,this.b137NativeTick,foot,
+    frontsBySide.map((p,i)=>{const point=new Vec3(...p);return {point,ink:inkAt(point),order:i,index:i};}),
+    allies.map(a=>a.position),options).map(r=>[r.point.x,r.point.y,r.point.z] as const);
++  // Real post-respawn walking rejoin. Only after required approach legs,
++  // no enemy combat goal, and no recovery or current transfer commitment.
++  if(this.f4PlayableRecovery&&this.freeCombat&&localActionsOpen&&!recovering&&
++     !stalledOnRoute&&ahead.length===0&&this.f4ReturnUntil.has(id)&&
++     this.isLiveRejoinedSourceCpu(id)&&this.sourceInk){
++   const support=this.sourceNativeCharacterFootHit(foot);
++   if(support&&Math.abs(support.point.y-foot.y)<=.12){
++    const proposals=f4RankReturnAllies({foot,forwardSign:side as 1|-1,role,allies:returnAllies});
++    for(const c of proposals.slice(0,4)){
++     const projection=this.nav.auditNavMeshProjection(c.point),p=projection.nearestPoint;
++     if(!projection.success||!p||projection.distanceMeters===null||projection.distanceMeters>.25||
++        Math.abs(p.y-foot.y)>.45)continue;
++     const point=new Vec3(p.x,p.y,p.z),floor=this.sourceNativeCharacterFootHit(point);
++     if(!floor||floor.solidId!==support.solidId||Math.abs(floor.point.y-p.y)>.12||
++        avoids(point)||inkAt(point)!=='OWN')continue;
++     const walk=this.f4WholeWalkTarget(foot,point,false,12);
++     if(walk&&walk.distance(point)<=.25&&!avoids(walk)&&inkAt(walk)==='OWN'&&
++        returnAllies.some(a=>a.id===c.allyId&&a.eligible&&a.foot.distance(walk)>=1.8&&a.foot.distance(walk)<=6))
++      return request(walk,true,false,c.allyId);
++    }
++   }
++  }
++  // Bounded midfield guard patrol: a supported lateral own-ink step,
++  // not a stationary wait and never a jump/center-transfer override.
++  if(this.f4PlayableRecovery&&this.freeCombat&&localActionsOpen&&!recovering&&!stalledOnRoute&&
++     ahead.length===0&&this.isLiveRejoinedSourceCpu(id)&&this.sourceInk){
++   const transferPoints=[own.takeoff,own.upper,own.shoulder,own.low,
++    far.takeoff,far.upper,far.shoulder,far.low].map(p=>new Vec3(...p));
++   const support=this.sourceNativeCharacterFootHit(foot);
++   if(support&&Math.abs(support.point.y-foot.y)<=.12){
++    const probes=f4CenterHoldCandidates({foot,forwardSign:side as 1|-1,role,posture,recovering,
++     tick:this.b137NativeTick,nextTick:this.f4NextCenterHold.get(id)??0,
++     allies:returnAllies,transferPoints});
++    const candidates:PatrolCandidate<Vec3>[]=[];
++    for(const probe of probes){
++     const projection=this.nav.auditNavMeshProjection(probe),p=projection.nearestPoint;
++     if(!projection.success||!p||projection.distanceMeters===null||projection.distanceMeters>.2)continue;
++     const point=new Vec3(p.x,p.y,p.z),floor=this.sourceNativeCharacterFootHit(point);
++     if(!floor||floor.solidId!==support.solidId||Math.abs(floor.point.y-p.y)>.12||
++        Math.abs(p.y-foot.y)>.18||avoids(point)||inkAt(point)!=='OWN'||
++        transferPoints.some(a=>Math.hypot(a.x-p.x,a.z-p.z)<2))continue;
++     const index=candidates.length;candidates.push({point,ink:'OWN',order:index,index});
++    }
++    for(const c of this.f4PatrolNavigation.rank(id,this.b137NativeTick,foot,candidates,
++      formationAllies,options).slice(0,2)){
++     const walk=this.f4WholeWalkTarget(foot,c.point,false,3);
++     if(!walk||walk.distance(c.point)>.2||avoids(walk)||inkAt(walk)!=='OWN')continue;
++     this.f4NextCenterHold.set(id,this.b137NativeTick+240);
++     return request(walk,true);
++    }
++   }
++  }
+   // A single flank painter per team can take a short supported neutral
+   // side lane near mid, ONLY when no combat goal was admitted. Keep other
+   // actors and all ingress/transfer/respawn/recovery authority unchanged.
+@@ -4199,6 +4272,7 @@
+      this.physicallyRejoined.delete(bot.id);
+      this.f4WholeGoals.delete(bot.id);
+      this.f4LastSeenOpponent.delete(bot.id);
++     if(bot.lifeState==='SPLATTED'){this.f4ReturnUntil.delete(bot.id);this.f4NextCenterHold.delete(bot.id);}
+     }
+    }
+    if(this.physicallyRejoined.size===this.bots.length)this.freeCombat=true;
+@@ -4547,6 +4621,8 @@
+   if(this.f4WholeSupport){
+    this.f4WholeGoals.delete(id);
+    this.f4WholeDirections.delete(id);
++   this.f4ReturnUntil.set(id,this.b137NativeTick+720);
++   this.f4NextCenterHold.delete(id);
+    this.f4PatrolNavigation.clear(id);
+    this.f4PatrolSurvey.clear(id);
+    this.f4LastSeenOpponent.delete(id);
+diff --git a/src/ai/F4FrontlineReturn.mjs b/src/ai/F4FrontlineReturn.mjs
+new file mode 100644
+--- /dev/null
++++ b/src/ai/F4FrontlineReturn.mjs
+@@ -0,0 +1,50 @@
++// F4 native walking proposal policy only. No teleport, path, attack, HP,
++// floor ownership or lifecycle authority. All dimensions are provisional.
++const point=p=>p&&[p.x,p.y,p.z].every(Number.isFinite);
++const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
++const validSign=s=>s===1||s===-1;
++const ownDepth=(p,s)=>-p.z*s;
++export function f4RankReturnAllies({foot,forwardSign,role,allies}){
++ if(!point(foot)||!validSign(forwardSign)||!Array.isArray(allies)||
++    !['FRONT','MID','ANCHOR'].includes(role)||ownDepth(foot,forwardSign)<=12||
++    ownDepth(foot,forwardSign)>=36)return [];
++ const behind=role==='ANCHOR'?3.8:role==='MID'?3:2.5;
++ const out=[];
++ for(const a of allies){
++  if(!a||a.eligible!==true||typeof a.id!=='string'||!point(a.foot)||
++     Math.abs(a.foot.y-foot.y)>.45||ownDepth(a.foot,forwardSign)<8||
++     ownDepth(a.foot,forwardSign)>23||dist(foot,a.foot)>13||
++     (a.foot.z-foot.z)*forwardSign<1)continue;
++  // Stay behind the live ally, never route to their occupied capsule.
++  for(const lateral of [-1.35,1.35]){
++   const p={x:a.foot.x+lateral,y:a.foot.y,z:a.foot.z-forwardSign*behind};
++   const travel=dist(foot,p),progress=(p.z-foot.z)*forwardSign;
++   if(travel<.7||travel>10||progress<.5||ownDepth(p,forwardSign)<=12)continue;
++   out.push({allyId:a.id,point:p,score:progress*.25-travel*.12});
++  }
++ }
++ return out.sort((a,b)=>b.score-a.score||(a.allyId<b.allyId?-1:a.allyId>b.allyId?1:0));
++}
++export function f4ReturnJoined(foot,forwardSign,allies){
++ return point(foot)&&validSign(forwardSign)&&Array.isArray(allies)&&
++  allies.some(a=>a?.eligible===true&&point(a.foot)&&ownDepth(a.foot,forwardSign)>=6&&
++   ownDepth(a.foot,forwardSign)<=20&&Math.abs(a.foot.y-foot.y)<=.45&&dist(foot,a.foot)<=3.5);
++}
++export function f4CenterHoldDue(s){
++ if(!s||!point(s.foot)||!validSign(s.forwardSign)||s.recovering||
++    !['ANCHOR','MID','FRONT'].includes(s.role)||!['EVEN','PRESS','REGROUP'].includes(s.posture)||
++    !Number.isSafeInteger(s.tick)||!Number.isSafeInteger(s.nextTick)||s.tick<s.nextTick||
++    !Array.isArray(s.allies)||!Array.isArray(s.transferPoints))return false;
++ const depth=ownDepth(s.foot,s.forwardSign);
++ if(depth<6.5||depth>10||s.posture==='PRESS'||s.posture!=='REGROUP'&&s.role!=='ANCHOR')return false;
++ if(s.transferPoints.some(p=>point(p)&&dist(p,s.foot)<2))return false;
++ // A rear guard is useful only if a real nearby ally is ahead.
++ return s.allies.some(a=>a?.eligible===true&&point(a.foot)&&Math.abs(a.foot.y-s.foot.y)<=.65&&
++  dist(s.foot,a.foot)<=9&&(a.foot.z-s.foot.z)*s.forwardSign>1.5);
++}
++export function f4CenterHoldCandidates(s){
++ if(!f4CenterHoldDue(s))return [];
++ return [-2,2,-1,1].map(dx=>({x:s.foot.x+dx,y:s.foot.y,z:s.foot.z}))
++  .filter(p=>!s.transferPoints.some(a=>point(a)&&dist(p,a)<2)&&
++    !s.allies.some(a=>a?.eligible===true&&point(a.foot)&&Math.abs(a.foot.y-p.y)<=.65&&dist(a.foot,p)<1.5));
++}
+diff --git a/src/ai/F4FrontlineReturn.d.mts b/src/ai/F4FrontlineReturn.d.mts
+new file mode 100644
+--- /dev/null
++++ b/src/ai/F4FrontlineReturn.d.mts
+@@ -0,0 +1,9 @@
++type Point=Readonly<{x:number;y:number;z:number}>;
++type Ally=Readonly<{id:string;foot:Point;eligible:boolean}>;
++type Role='FRONT'|'MID'|'ANCHOR';
++type Posture='EVEN'|'PRESS'|'REGROUP';
++type HoldState={foot:Point;forwardSign:1|-1;role:Role;posture:Posture;recovering:boolean;tick:number;nextTick:number;allies:readonly Ally[];transferPoints:readonly Point[]};
++export function f4RankReturnAllies(s:{foot:Point;forwardSign:1|-1;role:Role;allies:readonly Ally[]}):{allyId:string;point:Point;score:number}[];
++export function f4ReturnJoined(foot:Point,forwardSign:1|-1,allies:readonly Ally[]):boolean;
++export function f4CenterHoldDue(s:HoldState):boolean;
++export function f4CenterHoldCandidates(s:HoldState):Point[];
