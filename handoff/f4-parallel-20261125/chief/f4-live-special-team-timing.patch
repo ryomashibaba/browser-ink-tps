@@ -1,0 +1,209 @@
+diff --git a/src/ai/CpuAgentSystem.ts b/src/ai/CpuAgentSystem.ts
+--- a/src/ai/CpuAgentSystem.ts
++++ b/src/ai/CpuAgentSystem.ts
+@@ -602,7 +602,7 @@
+     zipActivated?(actor:{actorId:string;team:Team.A|Team.B;weapon:WeaponId;lifeId:string},foot:Vec3):void;
+     zipEnd(actorId:string):void;
+     wantsTick(actorId:string):boolean;
+-    step(input:{actorId:string;foot:Vec3;aim:Vec3;target:Vec3|null;team:Team.A|Team.B;weapon:WeaponId;hasOpponent:boolean;canStart:boolean;lifeId:string;distance:number|null;hp:number;ink:number;recentHit:boolean;grounded:boolean}):{owns:boolean;activated:boolean};
++    step(input:{actorId:string;foot:Vec3;aim:Vec3;target:Vec3|null;team:Team.A|Team.B;weapon:WeaponId;hasOpponent:boolean;canStart:boolean;lifeId:string;distance:number|null;hp:number;ink:number;recentHit:boolean;grounded:boolean;teamPopulation?:{ownAlive:number;enemyAlive:number;nearbyAllies:number}}):{owns:boolean;activated:boolean};
+     cancel(actorId:string):void;
+     splat(actor:{actorId:string;team:Team.A|Team.B;weapon:WeaponId;lifeId:string}):void;
+   };
+@@ -2266,7 +2266,16 @@
+     const origin=bot.position.clone().add(new Vec3(0,GAME_CONFIG.cpu.muzzleHeightMeters,0));
+     const aim=target?target.clone().sub(origin).normalize():bot.weaponFacing;
+     const canStart=!bot.weaponGuarding&&!bot.f4CanopyOpen&&bot.weaponChargeSeconds<=0&&bot.weaponBurstShotsRemaining<=0&&!this.hasF4MainWindup(bot);
+-    const result=natural.step({actorId:bot.id,foot:bot.position,aim,target,team:bot.team,weapon:bot.weaponId,
++    const live=(a:CpuBot)=>a.lifeState==='ACTIVE'&&Number.isFinite(a.hp)&&a.hp>0;
++    const ownAlive=this.bots.filter(a=>a.team===bot.team&&live(a)).length+Number(humanActive&&humanTeam===bot.team);
++    const enemyAlive=this.bots.filter(a=>a.team!==bot.team&&live(a)).length+Number(humanActive&&humanTeam!==bot.team);
++    const nearby=(p:Vec3)=>Math.abs(p.y-bot.position.y)<=2.4&&horizontalDistanceSq(p,bot.position)<=81;
++    const nearbyAllies=this.bots.filter(a=>a.id!==bot.id&&a.team===bot.team&&live(a)&&
++      this.liveSourceCombatOpponent(a)&&!a.f4RecoveringHp&&!a.f4RecoveringInk&&nearby(a.position)).length+
++      Number(humanActive&&humanTeam===bot.team&&nearby(humanPosition));
++    const teamPopulation=this.f4PlayableTactics&&this.f4WholeNavigation&&this.bots.length===7?
++      {ownAlive,enemyAlive,nearbyAllies}:undefined;
++    const result=natural.step({actorId:bot.id,foot:bot.position,aim,target,team:bot.team,weapon:bot.weaponId,teamPopulation,
+       hasOpponent:target!==null,canStart,lifeId:String(bot.f4LifeSerial),distance:target?origin.distance(target):null,
+       hp:bot.hp,ink:bot.ink,recentHit:bot.b213ActualHitTick>=0&&
+         this.b181NativeFrame>=bot.b213ActualHitTick&&this.b181NativeFrame-bot.b213ActualHitTick<=60,
+diff --git a/src/app/UndertowF3PlayablePreviewApp.ts b/src/app/UndertowF3PlayablePreviewApp.ts
+--- a/src/app/UndertowF3PlayablePreviewApp.ts
++++ b/src/app/UndertowF3PlayablePreviewApp.ts
+@@ -1434,7 +1434,7 @@
+     zipActivated:(actor,foot)=>this.feedback.f4SpecialEvent('zipcaster',actor.team,foot.clone().add(new Vec3(0,GAME_CONFIG.cpu.muzzleHeightMeters,0))),
+     zipEnd:id=>runtime.endCpuZip(id),
+     wantsTick:id=>runtime.wantsNaturalCpuTick(id,tick()),
+-    step:({actorId,lifeId,team,weapon,foot,aim,target,canStart,hp,ink,recentHit,grounded})=>{
++    step:({actorId,lifeId,team,weapon,foot,aim,target,canStart,hp,ink,recentHit,grounded,teamPopulation})=>{
+      const actor={actorId,lifeId,team,weapon};
+      const origin=this.projectiles.clipF4SpecialMuzzle(foot,foot.clone().add(new Vec3(0,GAME_CONFIG.cpu.muzzleHeightMeters,0)));
+      // Preserve the actual selected target through muzzle clipping.
+@@ -1443,7 +1443,7 @@
+      const forward=delta&&delta.lengthSq()>1e-8?delta.normalize():aim.clone();
+      return runtime.naturalCpuTick(tick(),actor,{origin,forward,foot:foot.clone(),cpuTarget:target?.clone(),
+       trigger:false,holdThrow:false,releaseThrow:false,cannon:false,airborne:!grounded},
+-      {canStart,distance,hp,ink,recentHit,grounded});
++      {canStart,distance,hp,ink,recentHit,grounded,teamPopulation});
+     },cancel:id=>runtime.cancelActor(id,tick()),
+     splat:actor=>{runtime.cancelActor(actor.actorId,tick());runtime.syncNaturalActor(actor,false);}
+    });
+diff --git a/src/special/F4SpecialRuntime.ts b/src/special/F4SpecialRuntime.ts
+--- a/src/special/F4SpecialRuntime.ts
++++ b/src/special/F4SpecialRuntime.ts
+@@ -58,6 +58,8 @@
+   private readonly cpuZipLives=new Map<string,string>();
+   private readonly naturalCastLease=new F4NaturalCastLease();
+   private readonly cpuTactics=new F4CpuSpecialTactics();
++  private readonly lastTeamCast=new Map<Team.A|Team.B,{actorId:string;tick:number;special:F4SpecialId}>();
++  private cpuStrategicDelays=0;
+   private cpuDecisions=0;
+   private cpuAdmissions=0;
+   private cpuCannonCommands=0;
+@@ -67,11 +69,17 @@
+     return tick<10800&&(this.ownsWeaponInput(actorId,tick)||
+       (this.naturalReady(actorId,tick)&&cpuSpecialDecisionDue(actorId,tick)));
+   }
+-  naturalCpuTick(tick:number,actor:Actor,input:Input,context:{canStart:boolean;grounded:boolean;hp:number;ink:number;recentHit:boolean;distance:number|null}) {
++  naturalCpuTick(tick:number,actor:Actor,input:Input,context:{canStart:boolean;grounded:boolean;hp:number;ink:number;recentHit:boolean;distance:number|null;teamPopulation?:{ownAlive:number;enemyAlive:number;nearbyAllies:number}}) {
+     this.syncNaturalActor(actor,context.hp>0);
+     const special=KIT720[actor.weapon].special,active=this.active.get(actor.actorId)===actor.lifeId;
++    const {teamPopulation,...decisionContext}=context;
++    const ally=this.lastTeamCast.get(actor.team);
++    const team=teamPopulation?{...teamPopulation,
++      allyCastAge:ally&&ally.actorId!==actor.actorId?tick-ally.tick:undefined,
++      allyCastSpecial:ally&&ally.actorId!==actor.actorId?ally.special:undefined}:undefined;
+     const command=this.cpuTactics.choose({id:actor.actorId,lifeId:actor.lifeId,special,tick,active,
+-      ready:this.naturalReady(actor.actorId,tick),...context,direction:[input.forward.x,input.forward.y,input.forward.z]});
++      ready:this.naturalReady(actor.actorId,tick),...decisionContext,team,direction:[input.forward.x,input.forward.y,input.forward.z]});
++    if(['STAGGER','REGROUP','SAVE_DEFENSE'].includes(command.reason))this.cpuStrategicDelays++;
+     this.cpuDecisions++;
+     const before=this.naturalActivations(actor.actorId);
+     // CPU host supplies its actual current selected body point, never a reconstructed approximation.
+@@ -118,7 +126,8 @@
+   }
+   consumeCpuZip(actor:Actor,tick:number):boolean {
+     if(!this.cpuZipReady(actor,tick)||!this.naturalGauge.consume(actor.actorId,actor.lifeId))return false;
+-    this.cpuZipLives.set(actor.actorId,actor.lifeId);return true;
++    this.cpuZipLives.set(actor.actorId,actor.lifeId);
++    this.lastTeamCast.set(actor.team,{actorId:actor.actorId,tick,special:'superHook'});return true;
+   }
+   endCpuZip(actorId:string):void {this.cpuZipLives.delete(actorId);}
+   naturalZipReady(actor:Actor,tick:number):boolean {
+@@ -128,7 +137,8 @@
+   }
+   consumeNaturalZip(actor:Actor,tick:number):boolean {
+     const accepted=this.naturalZipReady(actor,tick)&&this.naturalGauge.consume(actor.actorId,actor.lifeId);
+-    if(accepted){this.humanGaugeAnnouncedLife=null;this.humanActivationNotice=null;}
++    if(accepted){this.humanGaugeAnnouncedLife=null;this.humanActivationNotice=null;
++      this.lastTeamCast.set(actor.team,{actorId:actor.actorId,tick,special:'superHook'});}
+     return accepted;
+   }
+   naturalActivations(actorId:string):number {return this.naturalGauge.state(actorId)?.activations??0;}
+@@ -202,7 +212,7 @@
+     this.completedProbeLives.clear();
+     this.naturalGauge.reset();this.cpuZipLives.clear();
+     this.waveBreakerMarks=[];
+-    this.cpuTactics.reset();
++    this.cpuTactics.reset();this.lastTeamCast.clear();this.cpuStrategicDelays=0;
+     this.cpuDecisions=this.cpuAdmissions=this.cpuCannonCommands=this.cpuRollCommands=this.cpuThrowReleaseCommands=0;
+     this.naturalOpen=false;
+     this.humanGaugeAnnouncedLife=null;this.humanActivationNotice=null;
+@@ -264,7 +274,7 @@
+       castEnd:this.terminal,placementAttempts:this.placementAttempts,
+       lastPlacementReject:this.lastPlacementReject,guideTerrainRejected:this.guideTerrainRejected,
+       suction:{...this.suctionEvidence},provisionalGauge:this.naturalGauge.snapshot(),
+-      cpuSpecialTactics:{decisions:this.cpuDecisions,admissions:this.cpuAdmissions,
++      cpuSpecialTactics:{decisions:this.cpuDecisions,admissions:this.cpuAdmissions,strategicDelays:this.cpuStrategicDelays,
+        cannonCommands:this.cpuCannonCommands,rollCommands:this.cpuRollCommands,throwReleaseCommands:this.cpuThrowReleaseCommands}};
+   }
+ 
+@@ -320,6 +330,7 @@
+         if(placementOk&&guideOk&&this.port.begin({...key,team,special,input:{weapon}})){
+           if(this.naturalGauge.consume(actorId,lifeId)){
+             this.naturalCastLease.admit(actorId,lifeId,tick);
++            this.lastTeamCast.set(team,{actorId,tick,special});
+             if(actorId===HUMAN){this.humanGaugeAnnouncedLife=null;this.humanActivationNotice=null;}
+             this.emitF4Presentation(special,team,input.origin,'activation');
+           }else this.port.cancel({...key,reason:'natural-gauge-admission-rejected'});
+diff --git a/src/special/F4CpuSpecialTactics.mjs b/src/special/F4CpuSpecialTactics.mjs
+--- a/src/special/F4CpuSpecialTactics.mjs
++++ b/src/special/F4CpuSpecialTactics.mjs
+@@ -20,14 +20,35 @@
+  if(c<=0||x/(speed*c)>lifetime)return null;
+  return [dx/h*c,Math.sin(theta),dz/h*c]
+ }
++// Strategic activation only: preserve physical admission, duration and sight.
++export function cpuSpecialTeamDelay({special,tick,hp,ink,recentHit,distance,team}){
++ if(!team||!Number.isInteger(tick)||tick<0||tick>=10800||
++    !Number.isInteger(team.ownAlive)||team.ownAlive<1||team.ownAlive>4||
++    !Number.isInteger(team.enemyAlive)||team.enemyAlive<0||team.enemyAlive>4||
++    !Number.isInteger(team.nearbyAllies)||team.nearbyAllies<0||team.nearbyAllies>=team.ownAlive)return null;
++ if(10800-tick<=900)return null;
++ const near=Number.isFinite(distance)&&distance>=0&&distance<=3.5;
++ if(hp<=40||recentHit===true&&near||ink<=15&&near)return null;
++ const defensive=['greatBarrier','waveBreaker','blower'].includes(special);
++ const recent=Number.isInteger(team.allyCastAge)&&team.allyCastAge>=0;
++ if(recent&&team.allyCastAge<72&&
++    (team.allyCastSpecial===special||!defensive&&
++      !['greatBarrier','waveBreaker','blower'].includes(team.allyCastSpecial)))return 'STAGGER';
++ if(!defensive&&team.ownAlive+2<=team.enemyAlive&&team.nearbyAllies===0&&!near)return 'REGROUP';
++ if(defensive&&team.ownAlive>=team.enemyAlive+2&&!near&&hp>65&&!recentHit&&ink>35)return 'SAVE_DEFENSE';
++ return null;
++}
++
+ export class F4CpuSpecialTactics {
+  #state=new Map();
+- reset(){this.#state.clear()}
+- cancel(id){this.#state.delete(id)}
++ #holds=new Map();
++ reset(){this.#state.clear();this.#holds.clear()}
++ cancel(id){this.#state.delete(id);this.#holds.delete(id)}
+  accepted(id,lifeId,special,tick){
++  this.#holds.delete(id);
+   this.#state.set(id,{lifeId,special,start:tick,rollUntil:-1,nextRoll:tick,throwAt:null,released:false})
+  }
+- choose({id,lifeId,special,tick,active,ready,canStart,grounded,hp,ink,recentHit,distance,direction}){
++ choose({id,lifeId,special,tick,active,ready,canStart,grounded,hp,ink,recentHit,distance,direction,team}){
+   const neutral={request:false,trigger:false,cannon:false,holdThrow:false,releaseThrow:false,lob:null,reason:'WAIT'};
+   const range=ranges[special];
+   if(!range||!Number.isInteger(tick)||tick<0||tick>=10800||!Number.isFinite(hp)||hp<=0)return neutral;
+@@ -38,6 +59,8 @@
+   let row=this.#state.get(id);
+   if(row&&(row.lifeId!==lifeId||row.special!==special||!active)){this.#state.delete(id);row=null}
+   let request=false;
++  const hold=this.#holds.get(id);
++  if(active||!ready||hold&&(hold.lifeId!==lifeId||hold.special!==special||tick<hold.start))this.#holds.delete(id);
+   if(!active){
+    // A genuine recent HP hit may justify a defensive deployment even
+    // after the enemy has gone behind cover. Existing physical placement
+@@ -54,6 +77,13 @@
+     default:request=near;
+    }
+    if(!request)return neutral;
++   const delay=cpuSpecialTeamDelay({special,tick,hp,ink,recentHit,distance,team});
++   if(delay){
++    const row=this.#holds.get(id)??{lifeId,special,start:tick};
++    this.#holds.set(id,row);
++    // A changing reason or repeated teammate cast cannot renew the hold.
++    if(tick-row.start<120)return {...neutral,reason:delay};
++   }
+   }
+   if(active&&!row)return {...neutral,reason:'ACTIVE_WITHOUT_CPU_ADMISSION'};
+   const age=row?tick-row.start:0;
+diff --git a/src/special/F4CpuSpecialTactics.d.mts b/src/special/F4CpuSpecialTactics.d.mts
+--- a/src/special/F4CpuSpecialTactics.d.mts
++++ b/src/special/F4CpuSpecialTactics.d.mts
+@@ -2,8 +2,10 @@
+ export function cpuSpecialSightRange(special:F4SpecialId):number;
+ export function cpuSpecialDecisionDue(id:string,tick:number):boolean;
+ export function cpuSpecialLob(direction:readonly [number,number,number],distance:number,speed:number,gravity:number,lifetime:number):[number,number,number]|null;
++export type F4CpuSpecialTeamContext={ownAlive:number;enemyAlive:number;nearbyAllies:number;allyCastAge?:number;allyCastSpecial?:F4SpecialId};
++export function cpuSpecialTeamDelay(s:{special:F4SpecialId;tick:number;hp:number;ink:number;recentHit:boolean;distance:number|null;team?:F4CpuSpecialTeamContext}):'STAGGER'|'REGROUP'|'SAVE_DEFENSE'|null;
+ export class F4CpuSpecialTactics {
+  reset():void;cancel(id:string):void;accepted(id:string,lifeId:string,special:F4SpecialId,tick:number):void;
+- choose(input:{id:string;lifeId:string;special:F4SpecialId;tick:number;active:boolean;ready:boolean;canStart:boolean;grounded:boolean;hp:number;ink:number;recentHit:boolean;distance:number|null;direction:readonly [number,number,number]}):
++ choose(input:{id:string;lifeId:string;special:F4SpecialId;tick:number;active:boolean;ready:boolean;canStart:boolean;grounded:boolean;hp:number;ink:number;recentHit:boolean;distance:number|null;direction:readonly [number,number,number];team?:F4CpuSpecialTeamContext}):
+  {request:boolean;trigger:boolean;cannon:boolean;holdThrow:boolean;releaseThrow:boolean;lob:[number,number,number]|null;reason:string};
+ }
