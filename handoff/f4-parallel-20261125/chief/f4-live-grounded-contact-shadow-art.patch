@@ -1,0 +1,180 @@
+diff --git a/src/app/UndertowF3PlayablePreviewApp.ts b/src/app/UndertowF3PlayablePreviewApp.ts
+--- a/src/app/UndertowF3PlayablePreviewApp.ts
++++ b/src/app/UndertowF3PlayablePreviewApp.ts
+@@ -208,6 +208,7 @@
+ import {b255ActorReviewEligible,B255_ACTOR_REVIEW_AUTHORITY,
+  type B255ActorPresentation} from './B255SourceActorReview';
+ import {b248ExistingSourceActorVisual,b248SetF4ActorArt} from './B248SourceActorVisuals';
++import {F4ContactShadowArt} from './F4ContactShadowArt';
+ import {b399ActorIntersectsCameraAim,B399_CLEAR_SIGHT_AUTHORITY,
+  b399NativeRealVAllowed}
+  from './B399NativeCameraAimClearance';
+@@ -7801,6 +7802,8 @@
+  }
+  // Existing native actor entities and real equipped IDs; visual-only.
+  // WeakMap model cache is per actor, including any recreated CPU entity.
++ private f4ContactShadowArt:F4ContactShadowArt|null=null;
++ private f4ContactShadowFailed=false;
+  private syncF4ActorArt():void{
+   if(this.canvas.dataset.t21F4VisualPolish!=='ON'||
+      this.canvas.dataset.t21F4ActorArt==='ERROR'||this.stopReason)return;
+@@ -7822,6 +7825,31 @@
+    console.warn('F4_ACTOR_ART_FALLBACK',error);
+   }
+  }
++ private syncF4ContactShadows():void{
++  const eligible=this.canvas.dataset.t21F4VisualPolish==='ON'&&this.f4ProvisionalTurfEnabled&&
++   this.f4WholeTrimeshInstalled&&!this.f4SpecialProbe&&!this.paused&&!this.stopReason&&
++   this.matchState==='PLAYING'&&document.pointerLockElement===this.canvas&&
++   document.getElementById('ui-root')?.dataset.t21B245Presentation==='PLAYER';
++  if(!eligible||this.f4ContactShadowFailed){this.f4ContactShadowArt?.hide();return;}
++  try{
++   this.f4ContactShadowArt??=new F4ContactShadowArt(this.app.root,this.physics);
++   const native=(this.cpu as unknown as {bots:readonly {
++    id:string;hp:number;lifeState:string;mobilityState:string;lastF4KccGrounded?:boolean;position:Vec3;entity:Entity
++   }[]}).bots;
++   const rows=native.filter(b=>b.lifeState==='ACTIVE'&&b.hp>0&&b.entity.enabled&&
++    b.mobilityState==='GROUND'&&b.lastF4KccGrounded===true).map(b=>({
++    id:b.id,foot:b.position.clone(),grounded:true,radius:.26}));
++   if(this.resources.currentHp>0&&this.stats.playerGrounded&&this.stats.playerMode==='HUMAN'){
++    const foot=this.player.getPosition(new Vec3());
++    foot.y-=PLAYER_CHARACTER_PHYSICS.humanFootOffsetMeters;
++    rows.push({id:'human',foot,grounded:true,radius:.30});
++   }
++   this.f4ContactShadowArt.update(rows,this.clock.tick);
++  }catch(error){
++   this.f4ContactShadowFailed=true;this.f4ContactShadowArt?.hide();
++   console.warn('F4_CONTACT_SHADOW_FALLBACK',error);
++  }
++ }
+  private update(dt:number){
+   try{
+   const scoreScanStart=this.b20ProfileStart();
+@@ -7862,6 +7890,7 @@
+     this.coordinator.flushF4WallAtlas(16);
+    }
+    this.syncF4ActorArt(); // READY kit changes and paused state, without physics.
++   this.f4ContactShadowArt?.hide();
+    if(this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe)this.refreshF4ReadyStatus();
+    this.b399UpdateCameraAimClearance();
+    this.refreshF4CombatReticle();
+@@ -7916,6 +7945,7 @@
+    this.syncF4ActorArt();
+    this.player.render(report.alpha,this.visual);
+    this.cpu.render(report.alpha);
++   this.syncF4ContactShadows();
+    this.projectiles.render(report.alpha);
+    this.humanSub.render(report.alpha);
+    this.cpuKit?.render(report.alpha);
+diff --git a/src/app/F4ContactShadowPolicy.mjs b/src/app/F4ContactShadowPolicy.mjs
+new file mode 100644
+--- /dev/null
++++ b/src/app/F4ContactShadowPolicy.mjs
+@@ -0,0 +1,26 @@
++// Optical-only local contact shadows; no motion, surface or ink authority.
++const finite=p=>p&&[p.x,p.y,p.z].every(Number.isFinite);
++export function f4ContactShadowProbes(foot,radius){
++ if(!finite(foot)||!Number.isFinite(radius)||radius<.12||radius>.34)return [];
++ // Eight perimeter samples plus center. The visible disc is smaller
++ // than the sampled ring, allowing bounded interpolation without overhang.
++ return [{x:foot.x,z:foot.z},...Array.from({length:8},(_,i)=>({
++  x:foot.x+Math.cos(i*Math.PI/4)*radius,z:foot.z+Math.sin(i*Math.PI/4)*radius
++ }))].map(p=>({from:{x:p.x,y:foot.y+.18,z:p.z},to:{x:p.x,y:foot.y-.13,z:p.z}}));
++}
++export function f4ContactShadowSupport(foot,radius,hits){
++ if(!finite(foot)||!Number.isFinite(radius)||radius<.12||radius>.34||!Array.isArray(hits)||hits.length!==9)return null;
++ const c=hits[0];
++ if(!c||typeof c.solidId!=='string'||!c.solidId||!finite(c.point)||Math.abs(c.point.y-foot.y)>.10)return null;
++ for(const hit of hits){
++  if(!hit||hit.solidId!==c.solidId||!finite(hit.point)||!finite(hit.normal)||
++     hit.normal.y<.995||Math.abs(hit.point.y-c.point.y)>.018)return null;
++ }
++ return {x:foot.x,y:c.point.y+.012,z:foot.z,diameter:radius*1.3};
++}
++export function f4ContactShadowCacheValid(sample,foot,tick){
++ return !!sample&&finite(foot)&&finite(sample.foot)&&Number.isSafeInteger(tick)&&
++  Number.isSafeInteger(sample.tick)&&tick>=sample.tick&&tick-sample.tick<=12&&
++  Math.hypot(foot.x-sample.foot.x,foot.z-sample.foot.z)<=.035&&
++  Math.abs(foot.y-sample.foot.y)<=.015;
++}
+diff --git a/src/app/F4ContactShadowPolicy.d.mts b/src/app/F4ContactShadowPolicy.d.mts
+new file mode 100644
+--- /dev/null
++++ b/src/app/F4ContactShadowPolicy.d.mts
+@@ -0,0 +1,5 @@
++type Point={x:number;y:number;z:number};
++type Hit={point:Point;normal:Point;solidId:string|null};
++export function f4ContactShadowProbes(foot:Point,radius:number):{from:Point;to:Point}[];
++export function f4ContactShadowSupport(foot:Point,radius:number,hits:readonly (Hit|null)[]):{x:number;y:number;z:number;diameter:number}|null;
++export function f4ContactShadowCacheValid(sample:{foot:Point;tick:number}|null,foot:Point,tick:number):boolean;
+diff --git a/src/app/F4ContactShadowArt.ts b/src/app/F4ContactShadowArt.ts
+new file mode 100644
+--- /dev/null
++++ b/src/app/F4ContactShadowArt.ts
+@@ -0,0 +1,66 @@
++import {BLEND_NORMAL,Color,Entity,StandardMaterial,Vec3} from 'playcanvas';
++import type {RapierStagePhysics} from '../physics/RapierStagePhysics';
++import {f4ContactShadowProbes,f4ContactShadowSupport,f4ContactShadowCacheValid} from './F4ContactShadowPolicy.mjs';
++type Actor={id:string;foot:Vec3;grounded:boolean;radius:number};
++type Row={entity:Entity;sample:{foot:Vec3;tick:number}|null;radius:number;valid:boolean};
++export class F4ContactShadowArt{
++ private readonly root=new Entity('F4:OPTICAL_CONTACT_SHADOWS');
++ private readonly material=new StandardMaterial();
++ private readonly rows=new Map<string,Row>();
++ private lastTick=-1;
++ private cursor=0;
++ constructor(parent:Entity,private readonly physics:RapierStagePhysics){
++  this.material.diffuse=new Color(.025,.035,.045);
++  this.material.emissive=new Color(.025,.035,.045);
++  this.material.useLighting=false;
++  this.material.opacity=.24;this.material.blendType=BLEND_NORMAL;
++  this.material.depthWrite=false;this.material.update();
++  parent.addChild(this.root);
++ }
++ hide(){
++  this.root.enabled=false;
++  for(const row of this.rows.values()){row.entity.enabled=false;row.sample=null;row.valid=false;}
++  this.lastTick=-1;
++ }
++ update(actors:readonly Actor[],tick:number){
++  if(!Number.isSafeInteger(tick)||tick<0||actors.length>8){this.hide();return;}
++  if(tick<this.lastTick)this.hide();
++  this.root.enabled=true;
++  // Only two actors may request new physical samples per native tick.
++  // Static poses reuse their recent confirmed support; stale samples hide.
++  let budget=tick!==this.lastTick?2:0;
++  this.lastTick=tick;
++  const active=new Set(actors.map(a=>a.id));
++  for(const [id,row] of this.rows)if(!active.has(id)){row.entity.enabled=false;row.sample=null;row.valid=false;}
++  for(let i=0;i<actors.length;i++){
++   const a=actors[(this.cursor+i)%actors.length]!;
++   let row=this.rows.get(a.id);
++   if(!a.grounded){if(row){row.entity.enabled=false;row.sample=null;row.valid=false;}continue;}
++   if(!row){
++    const entity=new Entity('F4:CONTACT_SHADOW:'+a.id);
++    entity.addComponent('render',{type:'cylinder',material:this.material,castShadows:false,receiveShadows:false});
++    entity.enabled=false;this.root.addChild(entity);
++    row={entity,sample:null,radius:a.radius,valid:false};this.rows.set(a.id,row);
++   }
++   const current=row.radius===a.radius&&f4ContactShadowCacheValid(row.sample,a.foot,tick);
++   if(!current){
++    row.entity.enabled=false;
++    if(budget<=0)continue;
++    budget--;
++    const hits=f4ContactShadowProbes(a.foot,a.radius).map(p=>{
++     const h=this.physics.castStageSegment(new Vec3(p.from.x,p.from.y,p.from.z),
++      new Vec3(p.to.x,p.to.y,p.to.z),'ink-projectile');
++     return h?.normal?{point:h.point,normal:h.normal,solidId:h.solidId}:null;
++    });
++    const support=f4ContactShadowSupport(a.foot,a.radius,hits);
++    row.sample={foot:a.foot.clone(),tick};row.radius=a.radius;row.valid=!!support;
++    if(support){
++     row.entity.setPosition(support.x,support.y,support.z);
++     row.entity.setLocalScale(support.diameter,.004,support.diameter);
++    }
++   }
++   row.entity.enabled=row.valid;
++  }
++  if(actors.length&&budget<2)this.cursor=(this.cursor+2)%actors.length;
++ }
++}
