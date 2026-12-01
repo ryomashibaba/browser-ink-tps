@@ -300,6 +300,8 @@ export class ProjectileSystem {
   private f4PhysicalHitCueOn=false;
   private f4ConfirmedDamageCues=0;
   private f4SpecialSplashHits=0;
+  private f4HumanAreaHits=0;
+  public f4HumanAreaHitCount():number{return this.f4HumanAreaHits;}
   private readonly f4EnemyProjectileEvidence={spawned:0,terrain:0,expired:0,cpuContact:0,
     humanContact:0,canopy:0,device:0,absorbed:0,other:0,humanHpLossContacts:0,humanHpLoss:0};
 
@@ -1237,6 +1239,7 @@ export class ProjectileSystem {
     this.nativeHumanDamageCueFrame=-1;
     this.nativeSourceHumanSplashCueFrame=-1;
     this.f4SpecialSplashHits=0;
+    this.f4HumanAreaHits=0;
     for(const key of Object.keys(this.f4EnemyProjectileEvidence) as (keyof typeof this.f4EnemyProjectileEvidence)[])
       this.f4EnemyProjectileEvidence[key]=0;
     this.f4SpecialCueFrame=-1;
@@ -4829,11 +4832,16 @@ export class ProjectileSystem {
     const sourceHumanSplash=this.nativeSourceHumanPhysicalMode!==null&&
       sourceHumanExplosiveWeaponId!==undefined&&
       team===this.currentHumanTeam;
-    const realHitsBefore=sourceHumanSplash?this.stats.cpuCombatHits:NaN;
+    const humanArea=this.physics?.hasF4WholeResearchTrimesh===true&&
+      attackActor==='human'&&humanAttack!==undefined&&team===this.currentHumanTeam&&
+      !(sourceHumanMelee&&!!meleeClear&&this.nativeSourceHumanPhysicalMode!==null);
+    const realHitsBefore=sourceHumanSplash||humanArea?this.stats.cpuCombatHits:NaN;
     this.cpuAgents.applyAreaDamage(point,radius,damage,team,meleeClear,
       this.nativeSourceHumanPhysicalMode!==null,
       sourceHumanMelee&&!!meleeClear&&team===this.currentHumanTeam,near,
       humanAttack,attackActor);
+    if(humanArea&&Number.isFinite(realHitsBefore)&&this.stats.cpuCombatHits>realHitsBefore)
+      this.f4HumanAreaHits+=this.stats.cpuCombatHits-realHitsBefore;
     if(sourceHumanSplash&&Number.isFinite(realHitsBefore)&&
        this.stats.cpuCombatHits>realHitsBefore&&
        this.nativeSourceHumanSplashCueFrame!==this.b367NativeFrame){

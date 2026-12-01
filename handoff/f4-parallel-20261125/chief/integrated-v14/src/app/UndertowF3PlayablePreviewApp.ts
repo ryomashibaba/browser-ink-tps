@@ -8987,8 +8987,9 @@ export class UndertowF3PlayablePreviewApp{
  }
  private refreshF4CombatReticle():void{
   if(!this.f4ResearchMode||!this.b203FullRound)return;
-  const hits=this.stats.humanCpuDirectHits+this.projectiles.f4SpecialSplashHitCount();
-  const splats=this.stats.humanCpuDirectSplats;
+  const liveTurf=this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe;
+  const hits=this.stats.humanCpuDirectHits+(liveTurf?this.projectiles.f4HumanAreaHitCount():this.projectiles.f4SpecialSplashHitCount());
+  const splats=liveTurf?this.cpu.f4HumanAttributedSplatCount():this.stats.humanCpuDirectSplats;
   const tick=this.clock.tick;
   const active=this.matchState==='PLAYING'&&!this.paused&&!this.stopReason&&
    this.resources.currentHp>0&&document.pointerLockElement===this.canvas;

@@ -2,7 +2,9 @@
 const validAttack=a=>a&&['main','sub','special'].includes(a.kind)&&typeof a.id==='string'&&a.id.length>0;
 export class F4MatchCombatLedger {
   #events=new Map();
-  reset(){this.#events.clear();}
+  #kills=new Map();
+  reset(){this.#events.clear();this.#kills.clear();}
+  killsFor(actor){return this.#kills.get(actor)??0;}
   record(roster,victim,life,source,attack,reason='UNATTRIBUTED'){
     const target=roster.find(a=>a.id===victim);
     if(!target||typeof life!=='string'||!life)return false;
@@ -14,6 +16,7 @@ export class F4MatchCombatLedger {
     this.#events.set(key,{victim,life,source:attributed?attacker.id:null,
       attack:attributed?{kind:attack.kind,id:attack.id}:null,
       reason:attributed?'COMBAT':reason==='VOID'?'VOID':'UNATTRIBUTED'});
+    if(attributed)this.#kills.set(attacker.id,this.killsFor(attacker.id)+1);
     return true;
   }
   summary(roster){

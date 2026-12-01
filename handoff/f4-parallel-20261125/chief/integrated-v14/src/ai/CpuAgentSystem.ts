@@ -568,6 +568,7 @@ export class CpuAgentSystem {
   public f4CombatSummary(humanWeapon:string){
     return this.f4MatchCombat.summary(this.f4CombatRoster(humanWeapon));
   }
+  public f4HumanAttributedSplatCount():number{return this.f4MatchCombat.killsFor('human');}
   public f4HumanSplatSummary(){
     const human=this.f4CombatSummary('')[0]!;
     return {total:human.kills,main:human.main,sub:human.sub,special:human.special,byWeapon:human.byWeapon};
