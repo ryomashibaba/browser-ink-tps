@@ -60,7 +60,8 @@ export class CombatTargetSystem {
   public findNearestHit(
     from: Vec3,
     to: Vec3,
-    sourceTeam: Team.A | Team.B
+    sourceTeam: Team.A | Team.B,
+    slosher?: { radius: number; resolvedTargets: ReadonlySet<string> }
   ): CombatTargetHit | null {
     const segment = to.clone().sub(from);
     const length = segment.length();
@@ -71,6 +72,7 @@ export class CombatTargetSystem {
     for (const target of this.targets) {
       if (
         target.team === sourceTeam ||
+        slosher?.resolvedTargets.has('QA:' + target.id) ||
         target.downSeconds > 0 ||
         target.hp <= 0
       ) {
@@ -85,7 +87,7 @@ export class CombatTargetSystem {
           direction,
           length,
           center,
-          GAME_CONFIG.combat.targetHitRadiusMeters
+          GAME_CONFIG.combat.targetHitRadiusMeters + (slosher?.radius ?? 0)
         );
         if (distance === null || (best && distance >= best.distance)) continue;
 
@@ -99,10 +101,11 @@ export class CombatTargetSystem {
     return best;
   }
 
-  public applyProjectileHit(hit: CombatTargetHit, damage: number): void {
+  public applyProjectileHit(hit: CombatTargetHit, damage: number): number {
     const target = this.targets.find((candidate) => candidate.id === hit.targetId);
-    if (!target || target.downSeconds > 0 || target.hp <= 0) return;
+    if (!target || target.downSeconds > 0 || target.hp <= 0) return 0;
 
+    const previous = target.hp;
     target.hp = Math.max(0, target.hp - damage);
     this.stats.combatHits += 1;
 
@@ -113,6 +116,7 @@ export class CombatTargetSystem {
     }
 
     this.syncStats();
+    return previous - target.hp;
   }
 
   public applyAreaDamage(

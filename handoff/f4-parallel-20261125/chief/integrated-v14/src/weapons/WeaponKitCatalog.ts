@@ -3,7 +3,11 @@ import type { WeaponId } from './WeaponCatalog';
 export type SubWeaponId =
   | 'pulse-bomb'
   | 'snap-bomb'
-  | 'anchor-bomb';
+  | 'anchor-bomb'
+  | 'curling-bomb'
+  | 'sprinkler'
+  | 'poison-mist'
+  | 'torpedo';
 
 export type SpecialWeaponId =
   | 'turf-pulse'
@@ -99,6 +103,34 @@ export const SUB_WEAPONS: Readonly<Record<SubWeaponId, SubWeaponProfile>> = {
     innerExtraDamage: 70,
     detonateOnImpact: false,
     stickOnContact: true
+  },
+  'curling-bomb': {
+    id:'curling-bomb', displayName:'Curling Bomb', shortName:'CURLING', inkCost:65,
+    throwSpeedMetersPerSecond:8, upwardBoostMetersPerSecond:0, gravityMetersPerSecond2:21,
+    maxFlightSeconds:3.5, fuseSeconds:3.5, visualDiameterMeters:.28,
+    paintRadiusMeters:2.55, outerDamageRadiusMeters:2.65, outerDamage:30,
+    innerDamageRadiusMeters:1.05,innerExtraDamage:0,detonateOnImpact:false,stickOnContact:false
+  },
+  sprinkler: {
+    id:'sprinkler', displayName:'Sprinkler', shortName:'SPRINKLER', inkCost:60,
+    throwSpeedMetersPerSecond:10, upwardBoostMetersPerSecond:3.8, gravityMetersPerSecond2:18,
+    maxFlightSeconds:3.2, fuseSeconds:0, visualDiameterMeters:.55,
+    paintRadiusMeters:.9, outerDamageRadiusMeters:0, outerDamage:0,
+    innerDamageRadiusMeters:0,innerExtraDamage:0,detonateOnImpact:false,stickOnContact:true
+  },
+  'poison-mist': {
+    id:'poison-mist', displayName:'Poison Mist', shortName:'MIST',inkCost:60,
+    throwSpeedMetersPerSecond:11,upwardBoostMetersPerSecond:3.3,gravityMetersPerSecond2:19,
+    maxFlightSeconds:3,fuseSeconds:0,visualDiameterMeters:.20,paintRadiusMeters:0,
+    outerDamageRadiusMeters:0,outerDamage:0,innerDamageRadiusMeters:0,innerExtraDamage:0,
+    detonateOnImpact:false,stickOnContact:false
+  },
+  torpedo: {
+    id:'torpedo',displayName:'Torpedo',shortName:'TORPEDO',inkCost:65,
+    throwSpeedMetersPerSecond:9,upwardBoostMetersPerSecond:2.8,gravityMetersPerSecond2:19,
+    maxFlightSeconds:3.4,fuseSeconds:.5,visualDiameterMeters:.28,paintRadiusMeters:1.3,
+    outerDamageRadiusMeters:2.4,outerDamage:35,innerDamageRadiusMeters:1.04,innerExtraDamage:0,
+    detonateOnImpact:false,stickOnContact:false
   }
 };
 
@@ -138,8 +170,27 @@ export const WEAPON_KITS: Readonly<Record<WeaponId, WeaponKit>> = {
   'ink-saber': { sub: 'snap-bomb', special: 'turf-pulse' }
 };
 
-export function weaponKit(id: WeaponId): WeaponKit {
-  return WEAPON_KITS[id];
+// 720 normal-versus candidates from WeaponInfoMain. Entries omitted here
+// keep their provisional local substitutes and existing special runtime.
+const F4_SUB_OVERRIDES: Partial<Record<WeaponId, SubWeaponId>> = {
+  'pulse-sprayer': 'anchor-bomb',
+  'needle-smg': 'snap-bomb',
+  'twin-comets': 'anchor-bomb',
+  'rail-charger': 'pulse-bomb',
+  'arc-blaster': 'pulse-bomb',
+  'dash-brush': 'pulse-bomb',
+  'wave-slosher': 'pulse-bomb',
+  'metro-roller': 'curling-bomb',
+  'rotor-splatling': 'sprinkler',
+  'canopy-guard': 'sprinkler',
+  'chord-stringer': 'poison-mist',
+  'ink-saber': 'torpedo'
+};
+
+export function weaponKit(id: WeaponId, f4 = false): WeaponKit {
+  const kit = WEAPON_KITS[id];
+  const sub = f4 ? F4_SUB_OVERRIDES[id] : undefined;
+  return sub && sub !== kit.sub ? { ...kit, sub } : kit;
 }
 
 export function subWeaponProfile(id: SubWeaponId): SubWeaponProfile {

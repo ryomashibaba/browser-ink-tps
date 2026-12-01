@@ -5,7 +5,7 @@
 type PhysicalInput={readonly fireHeld:boolean;readonly secondaryHeld:boolean;
  consumeSecondaryPressed():boolean;};
 type PhysicalPlayer={setWeaponMoveMultiplier(v:number):void;
- requestWeaponDodge():boolean;};
+ requestWeaponDodge(payInk?:()=>boolean):boolean;};
 type PhysicalWeaponRuntime={readonly currentPlayerWeapon:{readonly weaponClass:string};
  getMovementMultiplier(fire:boolean,secondary:boolean):number;};
 export function applyB379NativePlayerWeaponMobility(input:{
@@ -15,11 +15,13 @@ export function applyB379NativePlayerWeaponMobility(input:{
  readonly stopped:boolean;
  /** Only the user-selected genuine 180-second original SOURCE round. */
  readonly canonicalSourceRound?:boolean;
+ readonly weaponInputBlocked?:boolean;
+ readonly payTwinCometsDodgeInk?:()=>boolean;
 }):{readonly movementMultiplier:number;readonly realDodgeAccepted:boolean;
  readonly realBrellaGuardTap:boolean}{
  // Consume a queued right-click even during death/timeout; no stale dodge.
  const secondaryPress=input.input.consumeSecondaryPressed();
- const eligible=input.humanAlive&&input.realPointerLocked&&!input.stopped&&
+ const eligible=!input.weaponInputBlocked&&input.humanAlive&&input.realPointerLocked&&!input.stopped&&
   (input.sourceRoundPhase==='STAGING'||input.sourceRoundPhase==='PLAYING');
  // A physical right-click can start AND finish between two 60Hz
  // ticks. B379 already consumes that edge for DUALIES, so the actual
@@ -36,6 +38,7 @@ export function applyB379NativePlayerWeaponMobility(input:{
  input.player.setWeaponMoveMultiplier(movementMultiplier);
  const realDodgeAccepted=Boolean(eligible&&secondaryPress&&
   input.weapons.currentPlayerWeapon.weaponClass==='DUALIES'&&
-  input.player.requestWeaponDodge());
+  (!input.payTwinCometsDodgeInk||input.sourceRoundPhase==='PLAYING')&&
+  input.player.requestWeaponDodge(input.payTwinCometsDodgeInk));
  return {movementMultiplier,realDodgeAccepted,realBrellaGuardTap};
 }

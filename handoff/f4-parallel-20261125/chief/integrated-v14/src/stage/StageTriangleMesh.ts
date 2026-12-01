@@ -77,6 +77,8 @@ export function validateStageTriangleMesh(
   for (const [index, vertex] of mesh.vertices.entries()) {
     if (vertex.some((value) => !Number.isFinite(value))) {
       errors.push(`triangle mesh vertex ${index} contains non-finite coordinates`);
+    } else if (vertex.some((value) => !Number.isFinite(Math.fround(value)))) {
+      errors.push(`triangle mesh vertex ${index} exceeds the float32 coordinate range`);
     }
   }
   for (const index of mesh.indices) {

@@ -16,7 +16,8 @@ export function chooseB181OriginalSourceSight(
   opponents:readonly B181SightOpponent[],
   originalStageRayBlocked:(from:B181SightPoint,to:B181SightPoint)=>boolean,
   preferActorId:string|null=null,
-  maxNativeWeaponRangeMeters=32
+  maxNativeWeaponRangeMeters=32,
+  preferenceRangeMeters=12
 ):{actorId:string|null;target:B181SightPoint|null;rays:number;coverRejects:number}{
   const valid=(p:B181SightPoint)=>[p.x,p.y,p.z].every(Number.isFinite);
   if(!valid(origin))return {actorId:null,target:null,rays:0,coverRejects:0};
@@ -25,6 +26,7 @@ export function chooseB181OriginalSourceSight(
   // Old B181 (4-arg) callers keep the original 32m optical envelope.
   const reachable=Number.isFinite(maxNativeWeaponRangeMeters)?
    Math.min(32,Math.max(0,maxNativeWeaponRangeMeters)):0;
+  const preferredRange=Math.min(reachable,Math.max(0,preferenceRangeMeters));
   let best:B181SightOpponent|null=null,bestPoint:B181SightPoint|null=null;
   let bestSq=Infinity,rays=0,coverRejects=0;
   let preferred:B181SightOpponent|null=null,preferredPoint:B181SightPoint|null=null;
@@ -56,7 +58,7 @@ export function chooseB181OriginalSourceSight(
     }
     if(!visible)continue;
     if(ds<bestSq){best=enemy;bestSq=ds;bestPoint=visible;}
-    if(enemy.id===preferActorId&&ds<=12*12){
+    if(enemy.id===preferActorId&&ds<=preferredRange**2){
       preferred=enemy;preferredPoint=visible;
     }
   }

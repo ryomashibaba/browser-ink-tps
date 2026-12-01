@@ -4,8 +4,7 @@
  * opposing-team 4v4 contact claim. Zero gameplay writes.
  */
 import type {sourceCpuInkTempo} from './UndertowF3CpuInkTempo';
-import {b400F4ResearchRegisteredCellLine,
- type B400SourceRecap} from './B400RealOriginalSourceGridRecap';
+import type {B400SourceRecap} from './B400RealOriginalSourceGridRecap';
 import {B463_LOCAL_KEY,b463FromRealTimeUp,b463ReadPreviousSourceRound,
  b463FormatSourceRoundComparison} from './B463SourceReplayMemory';
 
@@ -98,8 +97,6 @@ export interface SourceSessionMetrics {
  productionAuthorized:boolean;
  unrestricted4v4Certified:boolean;
  cpu:{physicalRejoins:readonly string[]};
- /** Label-only private F4 mode; never authorizes scoring or stage changes. */
- f4OriginalTerrainResearch?:boolean;
  b23HumanInkFeedback:{
   humanChangedCells:number;humanChangedImpactCount:number;
   /** Optional actual post-PaintCoordinator B41 source evidence. */
@@ -124,6 +121,7 @@ export interface SourceSessionMetrics {
  b384OpenLoadoutCircuit?:boolean;
  humanCpuDirectHits?:number;
  humanCpuDirectSplats?:number;
+ f4RealPhysicalHitFeedback?:{enabled:boolean}|null;
  b387RealRoundMilestones?:ReturnType<B387RoundMilestones['snapshot']>|null;
  /** Existing B186 authentic CURRENT-LIFE source-only goal, resets on real death. */
  b186RealOriginalHumanCircuit?:{
@@ -151,25 +149,8 @@ export function sourceSessionSummary(s:SourceSessionMetrics){
     !Number.isFinite(s.timeRemainingSeconds)||s.timeRemainingSeconds<0||
     s.timeRemainingSeconds>180.01||
     s.cpu.physicalRejoins.length>7||
-    new Set(s.cpu.physicalRejoins).size!==s.cpu.physicalRejoins.length||
-    s.cpu.physicalRejoins.some(id=>
-     !['A1','A2','A3','B1','B2','B3','B4'].includes(id)))
+    new Set(s.cpu.physicalRejoins).size!==s.cpu.physicalRejoins.length)
   throw Error('W10_B58_INVALID_NATIVE_SESSION_VALUES');
-
- // The ordinary 180s F4 combat round already supplies post-HP human
- // direct-hit and direct-splat counters. Expose them regardless of the
- // separately opted-in B343/B384 SOURCE circuit. Absent old callers are
- // UNKNOWN, never invented zero hits; malformed partial ledgers fail closed.
- const hasHumanDirect=s.humanCpuDirectHits!==undefined||
-  s.humanCpuDirectSplats!==undefined;
- if(hasHumanDirect&&(
-  !Number.isSafeInteger(s.humanCpuDirectHits)||
-  !Number.isSafeInteger(s.humanCpuDirectSplats)||
-  s.humanCpuDirectHits!<0||s.humanCpuDirectSplats!<0||
-  s.humanCpuDirectSplats!>s.humanCpuDirectHits!))
-  throw Error('W10_B58_INVALID_REAL_HUMAN_CPU_COMBAT');
- const realHumanCpuHits=hasHumanDirect?s.humanCpuDirectHits!:null;
- const realHumanCpuSplats=hasHumanDirect?s.humanCpuDirectSplats!:null;
 
  // B395: a native human bomb ledger is not an official score or CPU hit.
  // Missing historical data stays UNKNOWN rather than a fabricated zero.
@@ -273,16 +254,23 @@ export function sourceSessionSummary(s:SourceSessionMetrics){
   scoringPromotions:0 as const
  }:null;
  const done=s.matchState==='TIME_UP'&&!s.stopReason;
+ // The projectile cue counter excludes native melee HP reductions.
+ const f4Combat=done&&s.f4RealPhysicalHitFeedback?.enabled?{
+  hpReducingHits:s.humanCpuDirectHits??NaN,
+  directSplats:s.humanCpuDirectSplats??NaN
+ }:null;
+ if(f4Combat&&(!Number.isSafeInteger(f4Combat.hpReducingHits)||
+    !Number.isSafeInteger(f4Combat.directSplats)||f4Combat.hpReducingHits<0||
+    f4Combat.directSplats<0||f4Combat.directSplats>f4Combat.hpReducingHits))
+  throw Error('F4_UNTRUSTED_PHYSICAL_COMBAT_RECAP');
  return {sourceShooter,roundMilestones:memory??null,bombRecap,
+  f4Combat,
   state:s.stopReason?'SAFE_STOP' as const:
    done?'COMPLETE' as const:s.matchState,
   finished:done,
   headline:s.stopReason?'SOURCE SAFETY STOP':
-   s.f4OriginalTerrainResearch===true?
-    (done?'F4 RESEARCH ROUND FINISHED':s.matchState==='PLAYING'?
-     'LIVE F4 RESEARCH COMBAT':'F4 RESEARCH STAGING'):
-    done?'SOURCE SESSION FINISHED':s.matchState==='PLAYING'?
-     'LIVE SOURCE-LOCAL PLAY':'SOURCE-STAGED ENTRY',
+   done?'SOURCE SESSION FINISHED':s.matchState==='PLAYING'?
+    'LIVE SOURCE-LOCAL PLAY':'SOURCE-STAGED ENTRY',
   result:'NO OFFICIAL TURF RESULT' as const,
   timeRemainingSeconds:Number(s.timeRemainingSeconds.toFixed(2)),
   genuineHumanShots:s.shotsFired,
@@ -293,7 +281,6 @@ export function sourceSessionSummary(s:SourceSessionMetrics){
   actualCpuSplats:s.cpuSplats,
   actualHumanSplats:s.humanSplats,
   actualHumanRespawns:s.humanRespawns,
-  realHumanCpuHits,realHumanCpuSplats,
   cpuPhysicallyRejoined:s.cpu.physicalRejoins.length,
   sourcePaintableSurfaces:17 as const,
   officialScoreableSurfaces:0 as const,
@@ -426,7 +413,7 @@ export function createF3SourceSessionBoard(
  finish.querySelector<HTMLElement>('#t21-f3-b59-scroll-stats')!
   .appendChild(priorRecap);
  const sourceGrid=finish.querySelector<HTMLElement>('#t21-f3-b400-source-grid-recap')!;
- const setSourceGridRecap=(s:B400SourceRecap,f4Research=false)=>{
+ const setSourceGridRecap=(s:B400SourceRecap)=>{
   if(finish.dataset.t21B59State!=='FINISHED')return;
   sourceGrid.hidden=false;
   sourceGrid.replaceChildren();
@@ -461,16 +448,6 @@ export function createF3SourceSessionBoard(
    share('TEAM A',s.teamACells,s.teamAPercentOfRegisteredCells,'#6adbd2');
    share('TEAM B',s.teamBCells,s.teamBPercentOfRegisteredCells,'#d288c1');
    share('NEUTRAL',s.neutralCells,s.neutralPercentOfRegisteredCells,'#91a9b5');
-   // F4 may show a plain reference cell advantage; it is explicitly NOT
-   // the game's official result and has no effect on native paint/score.
-   const reference=f4Research?b400F4ResearchRegisteredCellLine(s):null;
-   if(reference){
-    const note=document.createElement('div');
-    note.style.cssText='margin-top:8px;color:#b6f0dc;'+
-     'font:750 11px/1.45 system-ui';
-    note.textContent=reference;
-    sourceGrid.appendChild(note);
-   }
   }
   finish.dataset.t21B400Status=s.status;
   finish.dataset.t21B400SourceOnly='true';
@@ -544,9 +521,6 @@ export function createF3SourceSessionBoard(
    v.actualCpuImpactInkCells+' changed impact cells\n'+
    'SPLATS · human '+v.actualHumanSplats+' / CPU '+v.actualCpuSplats+
    ' · human returns '+v.actualHumanRespawns+
-   (v.realHumanCpuHits!==null?
-    '\nHUMAN→CPU · '+v.realHumanCpuHits+' actual HP hits / '+
-     v.realHumanCpuSplats+' direct splats · NOT TURF SCORE':'')+
    (v.bombRecap?'\nHUMAN SUB · '+v.bombRecap.actualHumanExplosions+
     ' native bursts / '+v.bombRecap.actualSourceBombStamps+
     ' source stamps / '+v.bombRecap.actualChangedSourceCells+
@@ -581,14 +555,16 @@ export function createF3SourceSessionBoard(
   if(v.finished)finalStats.textContent=
    'HUMAN   '+v.genuineHumanShots+' shots · '+
    v.realHumanImpactInkCells+' changed source cells\n'+
-   'CPU 7   '+v.cpuPhysicallyRejoined+'/7 physically rejoined · '+
+   (v.f4Combat?'CPU   ':'CPU 7   ')+v.cpuPhysicallyRejoined+
+   (v.f4Combat?'/7 currently rejoined · ':'/7 physically rejoined · ')+
    v.actualCpuSourceShots+' source shots · '+
    v.actualCpuImpactInkCells+' changed source cells\n'+
-   'SPLATS   HUMAN '+v.actualHumanSplats+' / CPU '+v.actualCpuSplats+
+   (v.f4Combat?
+    'COMBAT   '+v.f4Combat.hpReducingHits+' HP-reducing hits · '+
+    'direct splats '+v.f4Combat.directSplats+'\n'+
+    'TIMES SPLATTED   HUMAN '+v.actualHumanSplats+' / CPU '+v.actualCpuSplats:
+    'SPLATS   HUMAN '+v.actualHumanSplats+' / CPU '+v.actualCpuSplats)+
    ' · HUMAN RESPAWNS '+v.actualHumanRespawns+
-   (v.realHumanCpuHits!==null?
-    '\nHUMAN→CPU ACTUAL HP HITS '+v.realHumanCpuHits+
-    ' · DIRECT SPLATS '+v.realHumanCpuSplats:'')+
    (v.bombRecap?'\nHUMAN SUB · '+v.bombRecap.actualHumanExplosions+
     ' native bursts · '+v.bombRecap.actualSourceBombStamps+
     ' source stamps · '+v.bombRecap.actualChangedSourceCells+
@@ -625,10 +601,6 @@ export function createF3SourceSessionBoard(
   finish.dataset.t21B59State=v.finished?'FINISHED':'HIDDEN';
   finish.dataset.t21B59OriginalWinner='NONE';
   finish.dataset.t21B59HumanInk=String(v.realHumanImpactInkCells);
-  finish.dataset.t21B59RealHumanCpuHits=
-   String(v.realHumanCpuHits??'NOT_MEASURED');
-  finish.dataset.t21B59RealHumanCpuSplats=
-   String(v.realHumanCpuSplats??'NOT_MEASURED');
   finish.dataset.b373RealSourceCircuit=
    v.sourceShooter?.currentLifeStatus??'UNSELECTED';
   finish.dataset.b373RealHumanCpuHits=

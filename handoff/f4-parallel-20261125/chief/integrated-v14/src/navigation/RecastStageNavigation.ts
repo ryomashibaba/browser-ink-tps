@@ -1,4 +1,4 @@
-import { Crowd, NavMeshQuery, init as initRecast, type CrowdAgent } from 'recast-navigation';
+import { Crowd, NavMeshQuery, init as initRecast, type CrowdAgent, type NavMesh } from 'recast-navigation';
 import { generateSoloNavMesh } from 'recast-navigation/generators';
 import { Quat, Vec3 } from 'playcanvas';
 import { GAME_CONFIG } from '../config/game/gameConfig';
@@ -55,13 +55,28 @@ export function stageNavigationOffMeshConnections(
 export class RecastStageNavigation {
   public readonly crowd: Crowd;
   private readonly query: NavMeshQuery;
+  private readonly navMesh: NavMesh;
 
   public constructor(
     definition: StageDefinition,
-    stats: PerformanceStats
+    stats: PerformanceStats,
+    originalWalkableWorld?: Float32Array
   ) {
     const started = performance.now();
-    const { positions, indices } = buildStageTriangleSoup(definition);
+    // A local whole-mesh F4 study uses the same world-space floor vertices
+    // as rendering and Rapier. Frozen SOURCE drop links belong to its own mesh.
+    if (originalWalkableWorld !== undefined &&
+        (originalWalkableWorld.length === 0 || originalWalkableWorld.length % 9 !== 0)) {
+      throw new Error('F4 original walking input must contain complete triangles');
+    }
+    const { positions, indices } = originalWalkableWorld === undefined
+      ? buildStageTriangleSoup(definition)
+      : {
+          positions: originalWalkableWorld,
+          indices: Uint32Array.from(
+            { length: originalWalkableWorld.length / 3 }, (_, index) => index
+          )
+        };
     const generated = generateSoloNavMesh(positions, indices, {
       cs: GAME_CONFIG.cpu.navigationCellSizeMeters,
       ch: GAME_CONFIG.cpu.navigationCellHeightMeters,
@@ -76,7 +91,8 @@ export class RecastStageNavigation {
       maxVertsPerPoly: 6,
       detailSampleDist: 6,
       detailSampleMaxError: 1,
-      offMeshConnections: stageNavigationOffMeshConnections(definition)
+      offMeshConnections: originalWalkableWorld === undefined
+        ? stageNavigationOffMeshConnections(definition) : []
     });
 
     if (!generated.success) {
@@ -84,8 +100,9 @@ export class RecastStageNavigation {
       throw new Error(`Recast navmesh generation failed: ${generated.error}`);
     }
 
-    this.query = new NavMeshQuery(generated.navMesh);
-    this.crowd = new Crowd(generated.navMesh, {
+    this.navMesh = generated.navMesh;
+    this.query = new NavMeshQuery(this.navMesh);
+    this.crowd = new Crowd(this.navMesh, {
       maxAgents: GAME_CONFIG.cpu.totalParticipants,
       maxAgentRadius: GAME_CONFIG.cpu.agentRadiusMeters
     });
@@ -117,7 +134,7 @@ export class RecastStageNavigation {
       y: position.y,
       z: position.z
     });
-    return result.success
+    return result.success && result.polyRef !== 0
       ? result.point
       : { x: position.x, y: position.y, z: position.z };
   }
@@ -136,7 +153,7 @@ export class RecastStageNavigation {
     const result=this.query.findClosestPoint({
       x:position.x,y:position.y,z:position.z
     });
-    if(!result.success||!result.point)return {
+    if(!result.success||result.polyRef===0)return {
       success:false,nearestPoint:null,distanceMeters:null
     };
     const nearestPoint={x:result.point.x,y:result.point.y,z:result.point.z};
@@ -173,7 +190,8 @@ export class RecastStageNavigation {
       z: to.z
     });
 
-    if (!startResult.success || !endResult.success) {
+    if (!startResult.success || startResult.polyRef === 0 ||
+        !endResult.success || endResult.polyRef === 0) {
       return {
         startSnapDistanceMeters: Number.POSITIVE_INFINITY,
         endSnapDistanceMeters: Number.POSITIVE_INFINITY,
@@ -193,8 +211,47 @@ export class RecastStageNavigation {
       to,
       new Vec3(endResult.point.x, endResult.point.y, endResult.point.z)
     );
-    const result = this.query.computePath(startResult.point, endResult.point);
-    const path = result.success ? result.path : [];
+    // Keep the refs from the foot projections. Re-querying at a projected
+    // portal can select a different polygon on an edge or another layer.
+    const corridor = this.query.findPath(
+      startResult.polyRef, endResult.polyRef, startResult.point, endResult.point
+    );
+    const path: { x: number; y: number; z: number }[] = [];
+    let querySuccess = false;
+    let reachedEndPolygon = false;
+    try {
+      if (corridor.success && corridor.polys.size > 0) {
+        const lastRef = corridor.polys.get(corridor.polys.size - 1);
+        reachedEndPolygon = lastRef === endResult.polyRef;
+        const partialEnd = reachedEndPolygon ? null
+          : this.query.closestPointOnPoly(lastRef, endResult.point);
+        const lastPoint = reachedEndPolygon ? endResult.point
+          : partialEnd?.success ? partialEnd.closestPoint : null;
+        if (lastPoint) {
+          const straight = this.query.findStraightPath(
+            startResult.point, lastPoint, corridor.polys
+          );
+          try {
+            querySuccess = straight.success;
+            if (querySuccess) {
+              for (let i = 0; i < straight.straightPathCount; i++) {
+                path.push({
+                  x: straight.straightPath.get(i * 3),
+                  y: straight.straightPath.get(i * 3 + 1),
+                  z: straight.straightPath.get(i * 3 + 2)
+                });
+              }
+            }
+          } finally {
+            straight.straightPath.destroy();
+            straight.straightPathFlags.destroy();
+            straight.straightPathRefs.destroy();
+          }
+        }
+      }
+    } finally {
+      corridor.polys.destroy();
+    }
     const last = path.length > 0 ? path[path.length - 1]! : null;
     const endpointErrorMeters = last
       ? Math.hypot(
@@ -207,15 +264,21 @@ export class RecastStageNavigation {
     return {
       startSnapDistanceMeters,
       endSnapDistanceMeters,
-      querySuccess: result.success,
+      querySuccess,
       pointCount: path.length,
-      nativePathPoints: path.map(p=>({x:p.x,y:p.y,z:p.z})),
+      nativePathPoints: path,
       endpointErrorMeters,
       reachedTarget:
-        result.success &&
+        querySuccess && reachedEndPolygon &&
         path.length > 0 &&
         endpointErrorMeters <= endpointToleranceMeters
     };
+  }
+
+  public destroy(): void {
+    this.crowd.destroy();
+    this.query.destroy();
+    this.navMesh.destroy();
   }
 
   public fixedUpdate(dt: number): void {

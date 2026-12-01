@@ -357,6 +357,12 @@ export class InkLabApp {
       }
     );
 
+    const updatePlayFocus = (): void => {
+      uiRoot.classList.toggle('ink-lab-pointer-locked', document.pointerLockElement === canvas);
+    };
+    document.addEventListener('pointerlockchange', updatePlayFocus);
+    updatePlayFocus();
+
     this.bindMainLoop();
     window.addEventListener('resize', () => app.resizeCanvas());
     app.start();

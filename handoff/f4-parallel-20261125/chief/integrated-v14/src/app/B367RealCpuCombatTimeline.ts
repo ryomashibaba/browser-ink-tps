@@ -9,6 +9,12 @@ export interface B367ProjectileEvent {
  sequence:number;nativeFrame:number;botId:string;weaponId:string;
  hpBefore:number;hpAfter:number;actualHpLoss:number;lethalHpZero:boolean;
 }
+interface CpuLifeTransition {
+ botId:string;splatTick:number;respawnTick:number|null;
+}
+interface B367LifeTransition extends CpuLifeTransition {
+ hitSequence:number;
+}
 export interface B367NativeCpuState {
  id:string;lifeState:'ACTIVE'|'SPLATTED'|'UNKNOWN';
  rejoined:boolean;hp:number|null;
@@ -25,6 +31,8 @@ export interface B367NativeCombatFrame {
   opponentRoutesCertified:boolean;productionAuthorized:boolean};
  cpu:readonly B367NativeCpuState[];
 }
+type F4CpuLifeFrame=Pick<B367NativeCombatFrame,
+ 'nativeTick'|'cpuSplats'|'cpuRespawns'|'cpu'>;
 export type B367CombatNoticeState='ACTUAL_HP_LOSS'|
  'LETHAL_HP_ZERO_PENDING_SPLAT'|'ACTUAL_CPU_SPLAT'|'ACTUAL_CPU_RESPAWN';
 export interface B367CombatNotice {
@@ -46,16 +54,64 @@ export class B367RealCpuCombatTimeline {
   * fresh same-tick kill. Cleared on a new round or invalid source frame. */
  private priorNativeCounts:{
   tick:number;humanSplats:number;cpuSplats:number;cpuRespawns:number;
+  activeRejoined:readonly string[];splatted:readonly string[];
  }|null=null;
+ private readonly lifeTransitions:B367LifeTransition[]=[];
+ private f4PreviousLifeFrame:F4CpuLifeFrame|null=null;
+ private f4LifeTransitions:CpuLifeTransition[]=[];
  private readonly pending=new Map<string,{
   phase:'HP_ZERO'|'SPLATTED';
   nativeLethalTick:number;nativeSplatTick:number|null;
   humanSplatsBefore:number;cpuSplatsBefore:number;
   cpuRespawnsBefore:number;
+  exactTransition:B367LifeTransition|null;
  }>();
  public reset(){
   this.lastTick=-1;this.lastSequence=0;this.lastNotice=null;
   this.noticeUntil=-1;this.pending.clear();this.priorNativeCounts=null;
+  this.lifeTransitions.length=0;
+  this.f4PreviousLifeFrame=null;this.f4LifeTransitions.length=0;
+ }
+ public nativeLifeTransitions(){
+  return this.lifeTransitions.map(event=>({...event}));
+ }
+ /** The F4 whole mesh also has CPU-on-CPU splats. Require consecutive
+  * native actor states and matching counter deltas for exact tick evidence. */
+ public observeF4CpuLife(frame:F4CpuLifeFrame):void{
+  const prior=this.f4PreviousLifeFrame;
+  this.f4PreviousLifeFrame=frame;
+  if(!prior)return;
+  if(frame.nativeTick<=prior.nativeTick||frame.cpuSplats<prior.cpuSplats||
+     frame.cpuRespawns<prior.cpuRespawns){
+   this.f4LifeTransitions.length=0;
+   return;
+  }
+  const splatDelta=frame.cpuSplats-prior.cpuSplats;
+  const respawnDelta=frame.cpuRespawns-prior.cpuRespawns;
+  if(frame.nativeTick===prior.nativeTick+1&&splatDelta===0&&respawnDelta===0)return;
+  const splats=frame.cpu.filter(actor=>actor.lifeState==='SPLATTED'&&actor.hp===0&&
+   prior.cpu.some(before=>before.id===actor.id&&before.lifeState==='ACTIVE'));
+  const respawns=frame.cpu.filter(actor=>actor.lifeState==='ACTIVE'&&
+   prior.cpu.some(before=>before.id===actor.id&&before.lifeState==='SPLATTED'));
+  if(frame.nativeTick!==prior.nativeTick+1||splats.length!==splatDelta||
+     respawns.length!==respawnDelta){
+   this.f4LifeTransitions=this.f4LifeTransitions.filter(row=>row.respawnTick!==null);
+   return;
+  }
+  for(const actor of respawns){
+   const row=this.f4LifeTransitions.find(event=>
+    event.botId===actor.id&&event.respawnTick===null);
+   if(row)row.respawnTick=frame.nativeTick;
+  }
+  for(const actor of splats){
+   this.f4LifeTransitions.push({
+    botId:actor.id,splatTick:frame.nativeTick,respawnTick:null
+   });
+   if(this.f4LifeTransitions.length>32)this.f4LifeTransitions.shift();
+  }
+ }
+ public nativeF4LifeTransitions(){
+  return this.f4LifeTransitions.map(event=>({...event}));
  }
  private emit(state:B367CombatNoticeState,actorId:string,tick:number,
   message:string){
@@ -108,13 +164,12 @@ export class B367RealCpuCombatTimeline {
   if(seen.length&&seen[0]!.sequence!==this.lastSequence+1){
    this.reset();return null;
   }
-  // The newest genuine native hit COUNT and the bounded event journal
-  // must describe the exact same contiguous history. Previously an event
-  // with sequence 1 could pass while physicalHumanCpuHpHits remained 0,
-  // producing a misleading "REAL HP LOSS" notification. Missing/extra
-  // records are evidence gaps, never a permit to emit a combat notice.
-  if((seen.length?seen[seen.length-1]!.sequence:this.lastSequence)!==
-      x.source.physicalHumanCpuHpHits){
+  // An actual source HP-hit count cannot lag its journal (or advance
+  // without the corresponding native event). Otherwise a forged or
+  // incomplete event could produce a REAL HP/SPLAT notice.
+  const newestSequence=seen.length?seen[seen.length-1]!.sequence:
+   this.lastSequence;
+  if(newestSequence!==x.source.physicalHumanCpuHpHits){
    this.reset();return null;
   }
   for(const e of seen){
@@ -127,16 +182,6 @@ export class B367RealCpuCombatTimeline {
       e.hpAfter>=e.hpBefore||e.actualHpLoss<=0||
       Math.abs(e.actualHpLoss-(e.hpBefore-e.hpAfter))>1e-5||
       e.lethalHpZero!==(e.hpAfter===0)){
-    this.reset();return null;
-   }
-   // Read the genuine CPU's post-projectile HP, not just a claimed
-   // event. Other physical hits in this tick can only lower final HP.
-   // Native respawn cannot complete within this same 60Hz frame.
-   const actualTarget=x.cpu.find(c=>c.id===e.botId);
-   if(actualTarget?.hp===null||actualTarget?.hp===undefined||
-      actualTarget.hp>e.hpAfter+1e-5||
-      actualTarget.lifeState==='UNKNOWN'||
-      (actualTarget.lifeState==='SPLATTED'&&actualTarget.hp!==0)){
     this.reset();return null;
    }
    this.lastSequence=e.sequence;
@@ -153,6 +198,15 @@ export class B367RealCpuCombatTimeline {
       actual?.lifeState==='SPLATTED'&&actual.hp===0&&
       x.humanDirectSplats>priorCounts.humanSplats&&
       x.cpuSplats>priorCounts.cpuSplats;
+    const exactTransition=sameTickRealSplat&&
+     priorCounts.tick+1===x.nativeTick&&
+     priorCounts.activeRejoined.includes(e.botId)&&actual?.rejoined===false
+      ?{hitSequence:e.sequence,botId:e.botId,splatTick:x.nativeTick,respawnTick:null}
+      :null;
+    if(exactTransition){
+     this.lifeTransitions.push(exactTransition);
+     if(this.lifeTransitions.length>32)this.lifeTransitions.shift();
+    }
     this.pending.set(e.botId,{
      phase:sameTickRealSplat?'SPLATTED':'HP_ZERO',
      nativeLethalTick:x.nativeTick,
@@ -161,7 +215,7 @@ export class B367RealCpuCombatTimeline {
       priorCounts.humanSplats:x.humanDirectSplats,
      cpuSplatsBefore:sameTickRealSplat?
       priorCounts.cpuSplats:x.cpuSplats,
-     cpuRespawnsBefore:x.cpuRespawns
+     cpuRespawnsBefore:x.cpuRespawns,exactTransition
     });
     if(sameTickRealSplat)
      this.emit('ACTUAL_CPU_SPLAT',e.botId,x.nativeTick,
@@ -194,6 +248,11 @@ export class B367RealCpuCombatTimeline {
      // rejoin. Rejoining is tracked separately by original Rapier descent.
      c.rejoined===false&&
      x.cpuRespawns>prior.cpuRespawnsBefore){
+    if(prior.exactTransition&&priorCounts&&
+       x.nativeTick-prior.nativeSplatTick===150&&
+       priorCounts.tick+1===x.nativeTick&&
+       priorCounts.splatted.includes(id)&&x.cpuRespawns>priorCounts.cpuRespawns)
+     prior.exactTransition.respawnTick=x.nativeTick;
     this.pending.delete(id);
     this.emit('ACTUAL_CPU_RESPAWN',id,x.nativeTick,
      'REAL CPU '+id+' · NATIVE RESPAWN AT ORIGINAL SPAWN');
@@ -201,7 +260,10 @@ export class B367RealCpuCombatTimeline {
   }
   this.priorNativeCounts={
    tick:x.nativeTick,humanSplats:x.humanDirectSplats,
-   cpuSplats:x.cpuSplats,cpuRespawns:x.cpuRespawns
+   cpuSplats:x.cpuSplats,cpuRespawns:x.cpuRespawns,
+   activeRejoined:x.cpu.filter(c=>c.lifeState==='ACTIVE'&&c.hp!==null&&c.hp>0&&c.rejoined)
+    .map(c=>c.id),
+   splatted:x.cpu.filter(c=>c.lifeState==='SPLATTED'&&c.hp===0).map(c=>c.id)
   };
   return this.currentNotice(x.nativeTick,x.matchState==='PLAYING',x.paused);
  }

@@ -137,9 +137,7 @@ export class CpuKitSystem {
     private readonly stats: PerformanceStats,
     /** Exact canonical SOURCE 180s mode only; historic manual kit QA
      * and frozen T20 retain their original stage-only SUB collision. */
-    private readonly nativeOriginalSourceCombatantSubContactEnabled = false,
-    /** F4-only mask: never strike or detonate against removed SOURCE paint. */
-    private readonly f4PhysicallyBackedPaint?: (surfaceId:string)=>boolean
+    private readonly nativeOriginalSourceCombatantSubContactEnabled = false
   ) {
     this.materialA = makeCpuKitMaterial(GAME_CONFIG.visual.teamA);
     this.materialB = makeCpuKitMaterial(GAME_CONFIG.visual.teamB);
@@ -316,12 +314,14 @@ export class CpuKitSystem {
       this.delta.copy(slot.velocity).mulScalar(flightDt);
       const next = slot.position.clone().add(this.delta);
 
-      const paintHit = this.findNearestSurfaceHit(slot.position, next);
       const blockerHit = this.physics.castStageSegment(
         slot.position,
         next,
         'thrown-sub'
       );
+      const paintHit = this.physics.hasF4WholeResearchTrimesh
+        ? this.physics.f4PaintAtStageHit(blockerHit,this.surfaces)
+        : this.findNearestSurfaceHit(slot.position, next);
       const paintWins=sourceThrownSubPaintBeforeRegisteredSolid(
         paintHit,blockerHit,
         this.nativeOriginalSourceCombatantSubContactEnabled,
@@ -345,6 +345,11 @@ export class CpuKitSystem {
         const worldDistance=Math.min(
           paintHit?.distance??Infinity,
           blockerHit?.distance??Infinity);
+        const canopy=this.projectiles.findF4CanopyHit?.(slot.position,next,slot.team);
+        if(canopy&&canopy.distance<worldDistance&&canopy.distance<=(actor?.distance??Infinity)){
+          this.onBombContact(slot,profile,canopy.point);
+          continue;
+        }
         if(actor&&Number.isFinite(actor.distance)&&
            actor.distance>=0&&
            actor.distance+GAME_CONFIG.combat.hitPriorityEpsilonMeters<
@@ -706,13 +711,13 @@ export class CpuKitSystem {
       | null = null;
 
     for (const surface of this.surfaces) {
-      if (this.f4PhysicallyBackedPaint &&
-          !this.f4PhysicallyBackedPaint(surface.id)) continue;
       if ((surface.baseFlags & SurfaceFlags.Paintable) === 0) continue;
       const projected = surface.projectWorldPoint(worldPoint);
       if (
         !projected.inside ||
         projected.planeDistance > maxPlaneDistance ||
+        (this.physics.hasF4WholeResearchTrimesh&&
+         !this.physics.hasF4PaintBacking(surface,projected.u,projected.v))||
         (this.nativeOriginalSourceCombatantSubContactEnabled &&
          !sourceRegisteredPaintCellActive(surface,projected.u,projected.v))
       ) {
@@ -764,8 +769,6 @@ export class CpuKitSystem {
   ): SurfaceRayHit | null {
     let best: SurfaceRayHit | null = null;
     for (const surface of this.surfaces) {
-      if (this.f4PhysicallyBackedPaint &&
-          !this.f4PhysicallyBackedPaint(surface.id)) continue;
       const hit = surface.intersectSegment(from, to);
       // Actual original SOURCE bomb flight respects the same live
       // paint raster as MAIN/CHARGER. Registered Rapier cover still wins.

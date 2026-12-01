@@ -131,56 +131,33 @@ export interface SourceFinishedReplayEvidence {
  href:string;matchState?:string;stopped:boolean;pointerLocked:boolean;
  originalSolids?:number;originalPaint?:number;originalLinks?:number;
  scoreable?:number;finishedVisible:boolean;canClick:boolean;
- /** F4-only: genuine 60Hz native timeline, never inferred from UI phase. */
- nativeTick?:number;timeRemainingSeconds?:number;
+ localOriginalF4Round?:boolean;
+ localOriginalF4WholeRound?:boolean;
 }
-/** A completed, windowed F4 PRIVATE-local round may reload its SAME
- * checked loopback research URL. This does NOT authorize a SOURCE replay,
- * persist actor/paint state, promote scoring or permit arbitrary QA flags.
- * The next page boot still verifies the local pinned original-terrain seed.
- */
-export function f4OriginalLocalFinishedReplayEligible(
- input:SourceFinishedReplayEvidence
-):boolean{
- if(input.matchState!=='TIME_UP'||input.stopped||input.pointerLocked||
-    !Number.isSafeInteger(input.nativeTick)||input.nativeTick!<10800||
-    !Number.isFinite(input.timeRemainingSeconds)||
-    input.timeRemainingSeconds!<0||input.timeRemainingSeconds!>=.001||
-    input.originalSolids!==25||input.originalPaint!==17||
-    input.originalLinks!==26||input.scoreable!==0||
-    !input.finishedVisible||!input.canClick)return false;
- let u:URL;
- try{u=new URL(input.href)}catch{return false}
- if(u.protocol!=='http:'||u.port!=='4176'||
-    !['localhost','127.0.0.1','[::1]'].includes(u.hostname)||
-    u.hash!==''||
-    !(u.pathname==='/'||u.pathname==='/index.html'))
-    return false;
- // Exact PLAY_F4_ORIGINAL_RETURN_WINDOWS.cmd research flags: no copied
- // production, scoreable, deterministic, arbitrary kit or remote asset URL.
- const required:Readonly<Record<string,string>>={
-  t21Play:'preview',t21QaDrive:'source',
-  t21W10B183:'firstDropPlay',t21W10B192:'humanCombat',
-  t21W10B203:'fullRound',t21W10B441:'sourceFrontline',
-  t21W10B448:'realA3Front',t21F4Central:'research',
-  t21F4Terrain:'original'
+
+function localF4RoundLaunch(url:URL,whole:boolean):boolean{
+ if((whole&&(url.protocol!=='http:'||url.port!=='4176'||url.pathname!=='/'))||
+    url.hash!==''||!['localhost','127.0.0.1','[::1]'].includes(url.hostname))return false;
+ const q=url.searchParams;
+ const launch={
+  t21Play:'preview',t21QaDrive:'source',t21W10B183:'firstDropPlay',
+  t21W10B192:'humanCombat',t21W10B203:'fullRound',
+  t21W10B441:'sourceFrontline',t21W10B448:'realA3Front',
+  t21F4Central:'research',t21F4Terrain:'original',
+  ...(whole?{t21F4Trimesh:'full'}:{})
  };
- const rows=[...u.searchParams.entries()];
- return rows.length===Object.keys(required).length&&
-   new Set(rows.map(([key])=>key)).size===rows.length&&
-   rows.every(([key,value])=>Object.hasOwn(required,key)&&
-     required[key]===value);
+ const kit=whole?q.get('t21W10B389'):null;
+ return q.size===Object.keys(launch).length+Number(kit!==null)&&
+  Object.entries(launch).every(([key,value])=>q.getAll(key).length===1&&q.get(key)===value)&&
+  (kit===null||q.getAll('t21W10B389').length===1&&WEAPON_ORDER.includes(kit as WeaponId));
 }
-/** F4 original PRIVATE local R-key replay uses the SAME completed-round
- * evidence as the actual B59 button. It does not reset CPU/ink/physics in
- * place. The live handler calls the existing guarded restart() page reload.
- */
-export function f4OriginalLocalReplayHotkeyEligible(input:
- SourceFinishedReplayEvidence&Readonly<{
-  code:string;repeat:boolean;modified:boolean;editing:boolean;
- }>):boolean{
- return input.code==='KeyR'&&!input.repeat&&!input.modified&&
-  !input.editing&&f4OriginalLocalFinishedReplayEligible(input);
+
+export function sourceF4WholeBootWeapon(href:string):WeaponId|null{
+ try{
+  const url=new URL(href);
+  return localF4RoundLaunch(url,true)?
+   url.searchParams.get('t21W10B389') as WeaponId|null:null;
+ }catch{return null;}
 }
 export function sourceFinishedReplayAction(
  input:SourceFinishedReplayEvidence
@@ -190,7 +167,13 @@ export function sourceFinishedReplayAction(
     input.originalSolids!==25||input.originalPaint!==17||
     input.originalLinks!==26||input.scoreable!==0||
     !input.finishedVisible||!input.canClick)return 'BLOCK';
- const q=new URL(input.href).searchParams;
+ const url=new URL(input.href);
+ const q=url.searchParams;
+ // The existing Windows F4 return launcher uses the local original seed
+ // and a full round. Its exact URL can reload only after actual TIME_UP.
+ if((input.localOriginalF4WholeRound&&localF4RoundLaunch(url,true))||
+    (input.localOriginalF4Round&&localF4RoundLaunch(url,false)))
+  return 'RELOAD_NATIVE_SOURCE_WORLD';
  if(q.has('production')||q.has('scoreable')||q.has('t21QaInput')||
     q.get('t21W10B183')!=='firstDropPlay')return 'BLOCK';
  // P1: replay a completed SOURCE-only round only from a canonical
@@ -216,6 +199,11 @@ export function sourceFinishedReplayHref(
  if(!menu)return null;
  try{
   const current=new URL(input.href);
+  if(input.localOriginalF4WholeRound&&localF4RoundLaunch(current,true)){
+   if(input.weaponId===DEFAULT_WEAPON_ID)current.searchParams.delete('t21W10B389');
+   else current.searchParams.set('t21W10B389',input.weaponId);
+   return current.href;
+  }
   const bootKit=current.searchParams.get('t21W10B389');
   if(bootKit!==null&&
      b389NativeBootWeapon(current.searchParams)!==bootKit)return null;
