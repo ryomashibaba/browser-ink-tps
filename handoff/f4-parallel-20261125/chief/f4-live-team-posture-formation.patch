@@ -1,0 +1,242 @@
+diff --git a/src/app/UndertowF3SourceTraffic.ts b/src/app/UndertowF3SourceTraffic.ts
+--- a/src/app/UndertowF3SourceTraffic.ts
++++ b/src/app/UndertowF3SourceTraffic.ts
+@@ -70,7 +70,7 @@
+  originalNativeRampFootReprojection,
+  originalNativeRightLowFootReprojection}
+  from '../stage/undertow/UndertowOriginalNativeLandingFootReprojection';
+-import {combatSpacing,rankCombatCandidate,f4CombatGoalFitsSpacing,combatAllySeparation} from './F4LocalCombat.mjs';
++import {combatSpacing,rankCombatCandidate,f4CombatGoalFitsSpacing,combatAllySeparation,f4WeaponRole,f4TeamPosture,f4FormationBias,f4ChooseFlankActor,type F4TeamPosture} from './F4LocalCombat.mjs';
+ 
+ import {chooseLocalCombatGoal,type F4InkRelation} from './F4LocalCombat.mjs';
+ 
+@@ -379,6 +379,7 @@
+  private readonly f4OriginalPatrol=new Map<string,{route:readonly [StageVector3,StageVector3];target:0|1}>();
+  private readonly f4GuideProgress=new Map<string,number>();
+  /** Actual living HUMAN observation for the current F4 native step ONLY. */
++ private f4TeamHumanActive:boolean|null=null;
+  private f4LiveHuman:Readonly<{
+   x:number;y:number;z:number;mode:'HUMAN'|'SQUID';tick:number
+  }>|null=null;
+@@ -1683,6 +1684,15 @@
+  /** Sight can inform a Crowd intention outside weapon range; only the paid
+   * weapon path may fire. A lost opponent supplies one short-lived last
+   * visible point, never its current hidden position. */
++ private f4Posture(team:Team.A|Team.B):F4TeamPosture{
++  if(!this.f4PlayableRecovery||this.f4TeamHumanActive===null||this.bots.length!==7||
++     this.bots.filter(b=>b.team===Team.A).length!==3||
++     this.bots.filter(b=>b.team===Team.B).length!==4||
++     this.bots.some(b=>!Number.isFinite(b.hp)||!['ACTIVE','SPLATTED'].includes(b.lifeState??'')))return 'EVEN';
++  const alive=(side:Team.A|Team.B)=>this.bots.filter(b=>b.team===side&&b.lifeState==='ACTIVE'&&(b.hp??0)>0).length+
++   Number(side===Team.A&&this.f4TeamHumanActive===true);
++  return f4TeamPosture(alive(team),alive(team===Team.A?Team.B:Team.A));
++ }
+  private f4WholeCombatGoal(bot:F3TrafficCpu,foot:Vec3,
+   previous:ReturnType<typeof this.f4WholeGoals.get>,localActionsOpen:boolean):
+   {point:Vec3|null;opponent:string;recovering:boolean}|null{
+@@ -1718,7 +1728,8 @@
+    (previous?.recovering===true&&(bot.hp??100)<GAME_CONFIG.combat.playerMaxHp*.65))||
+    (bot.ink??Infinity)<GAME_CONFIG.inkEconomy.capacity*.18||bot.f4RecoveringInk===true;
+   const result=(point:Vec3|null)=>({point,opponent:seen.id,recovering});
+-  const spacingPlan=combatSpacing(weaponProfile(bot.weaponId,true).weaponClass,range,distance,visible,recovering);
++  const posture=this.f4Posture(bot.team);
++  const spacingPlan=combatSpacing(weaponProfile(bot.weaponId,true).weaponClass,range,distance,visible,recovering,posture);
+   if(!spacingPlan)return null;
+   const fitsSpacing=(point:Vec3)=>!this.f4WholeSupport||f4CombatGoalFitsSpacing(spacingPlan,distance,
+    Math.hypot(point.x-target.x,point.y+GAME_CONFIG.cpu.muzzleHeightMeters-target.y,point.z-target.z));
+@@ -1789,7 +1800,7 @@
+    const nativeCandidates=candidates.filter(c=>c.localVerified&&
+     (recovering||!c.covered)&&!this.f4PatrolNavigation.avoids(bot.id,this.b137NativeTick,foot,c.point)).map(c=>c.point);
+    const tactical=this.f4AdmitLocalCombat(bot,foot,sight.actorId,range,nativeCandidates,
+-    target,recovering,recentlyHit,allyFeet,allyReservations);
++    target,recovering,recentlyHit,allyFeet,allyReservations,posture);
+    if(tactical&&!this.f4PatrolNavigation.avoids(bot.id,this.b137NativeTick,foot,tactical))return result(tactical);
+   }
+   for(const {point,covered} of candidates.sort((a,b)=>b.score-a.score)){
+@@ -1802,7 +1813,7 @@
+  }
+  private f4AdmitLocalCombat(bot:F3TrafficCpu,foot:Vec3,opponent:string,range:number,
+   nativeCandidates:readonly Vec3[],visibleHitPoint:Vec3,recovering:boolean,recentlyHit:boolean,
+-  allyFeet:readonly Vec3[]=[],allyReservations:readonly Vec3[]=[]):Vec3|null{
++  allyFeet:readonly Vec3[]=[],allyReservations:readonly Vec3[]=[] ,posture:F4TeamPosture='EVEN'):Vec3|null{
+   if(!this.physics||!bot.weaponId)return null;
+   // Stay on the same local lane, clear of all center transfer and spawn bands.
+   const local=(point:Readonly<{x:number;y:number;z:number}>)=>
+@@ -1844,7 +1855,7 @@
+    foot,hp:bot.hp,ink:bot.ink,weaponClass:weaponProfile(bot.weaponId,true).weaponClass,
+    rangeM:range,enemy:{alive:true,visibleNow:true,foot:enemy,hitPoint:visibleHitPoint},
+    muzzleHeight:GAME_CONFIG.cpu.muzzleHeightMeters,inkRelation:inkRelation(foot),
+-   recovering,recentlyHit,allyFeet,allyReservations
++   recovering,recentlyHit,allyFeet,allyReservations,posture
+   },candidates,point=>{
+    const step=this.f4WholeWalkTarget(foot,new Vec3(point.x,point.y,point.z),true);
+    if(!step||!local(step)||step.distance(foot)>1.3)return null;
+@@ -2115,7 +2126,15 @@
+   const recovering=this.f4PlayableRecovery?quietRecovery:
+    quietRecovery||(bot.ink??Infinity)<GAME_CONFIG.inkEconomy.capacity*.25||
+    (bot.hp??Infinity)<GAME_CONFIG.combat.playerMaxHp*.45;
+-  const options={recovering,reservations};
++  const posture=this.f4Posture(bot.team);
++  const formationAllies=this.f4PlayableRecovery?allies.filter(a=>sourceNativeLiveRejoinedCpu(a,this.physicallyRejoined)).map(a=>a.position):[];
++  if(this.f4PlayableRecovery&&bot.team===Team.A&&this.f4LiveHuman?.tick===this.b137NativeTick){
++   const h=this.f4LiveHuman;formationAllies.push(new Vec3(h.x,h.y,h.z));
++  }
++  const role=f4WeaponRole(bot.weaponId?weaponProfile(bot.weaponId,true).weaponClass:'');
++  const formation={foot,forwardSign:side as 1|-1,role,posture,recovering,allies:formationAllies};
++  const options={recovering,reservations,tacticalBias:this.f4PlayableRecovery&&this.freeCombat&&
++   !recovering&&Math.abs(foot.z)<42?(c:PatrolCandidate)=>f4FormationBias(formation,c):undefined};
+   const inkAt=(point:Vec3):PatrolInk=>{
+    const floor=this.sourceNativeCharacterFootHit(point);
+    const sample=floor&&this.sourceInk?.sampleWorld(floor.point,.10,SurfaceFlags.Swimmable,SurfaceFlags.Wall);
+@@ -2130,7 +2149,14 @@
+   // A single flank painter per team can take a short supported neutral
+   // side lane near mid, ONLY when no combat goal was admitted. Keep other
+   // actors and all ingress/transfer/respawn/recovery authority unchanged.
+-  if(this.freeCombat&&!recovering&&!stalledOnRoute&&id.endsWith('2')&&
++  const flankActor=this.f4PlayableRecovery?f4ChooseFlankActor(this.bots.filter(a=>a.team===bot.team).map(a=>({
++   id:a.id,role:f4WeaponRole(a.weaponId?weaponProfile(a.weaponId,true).weaponClass:''),
++   eligible:!!a.weaponId&&sourceNativeLiveRejoinedCpu(a,this.physicallyRejoined)&&
++    !a.f4RecoveringHp&&!a.f4RecoveringInk&&Math.abs(a.position.z)<=10&&
++    !this.respawnOriginalDrops.has(a.id)
++  })),posture):null;
++  if(this.freeCombat&&!recovering&&!stalledOnRoute&&
++     (this.f4PlayableRecovery?flankActor===id:id.endsWith('2'))&&
+      Math.abs(foot.z)<=10&&!this.respawnOriginalDrops.has(id)&&
+      this.isLiveRejoinedSourceCpu(id)&&this.sourceInk){
+    const flank:PatrolCandidate<Vec3>[]=[];
+@@ -2205,7 +2231,7 @@
+   // Healthy bots still on their own approach lane should contest the center
+   // before repeatedly surveying local unpainted cells. Recovery retains
+   // priority, and all candidates still need the existing native route gate.
+-  const prioritizeFront=!recovering&&foot.z*side<-12;
++  const prioritizeFront=!recovering&&posture!=='REGROUP'&&foot.z*side<-12;
+   const tryFronts=():boolean=>{
+    for(const candidate of orderedFronts){
+     const target=new Vec3(...candidate);
+@@ -4067,6 +4093,7 @@
+   // populating the photo guide map. Both use the same live firing check.
+   const f4UsesLiveSight=isT21F4OriginalTerrainStage(this.stage)||
+    (this.f4GuideByTeam?.size??0)>0;
++  this.f4TeamHumanActive=typeof humanFoot?.active==='boolean'?humanFoot.active:null;
+   this.f4LiveHuman=f4UsesLiveSight&&
+    humanFoot?.active===true&&humanFoot.grounded===true&&
+    [humanFoot.x,humanFoot.y,humanFoot.z].every(Number.isFinite)?
+diff --git a/src/app/F4LocalCombat.mjs b/src/app/F4LocalCombat.mjs
+--- a/src/app/F4LocalCombat.mjs
++++ b/src/app/F4LocalCombat.mjs
+@@ -14,8 +14,56 @@
+  return {near:rangeM*r[0],far:rangeM*r[1],ideal:rangeM*(r[0]+r[1])*.5};
+ }
+ 
+-export function combatSpacing(weaponClass,rangeM,d,visible,recovering){
+- const band=preferredBand(weaponClass,rangeM);
++// Team-level ranking only: no new physics, routes, ink or HP authority.
++export function f4WeaponRole(weaponClass){
++ if(['CHARGER','SPLATLING','STRINGER'].includes(weaponClass))return 'ANCHOR';
++ if(['ROLLER','BRUSH','DUALIES','SPLATANA'].includes(weaponClass))return 'FRONT';
++ return 'MID';
++}
++export function f4TeamPosture(own,enemy){
++ if(!Number.isInteger(own)||!Number.isInteger(enemy)||own<1||own>4||enemy<0||enemy>4)return 'EVEN';
++ return own+2<=enemy?'REGROUP':own>=enemy+2?'PRESS':'EVEN';
++}
++export function f4FormationBias(s,c){
++ if(!s||s.recovering||!point(s.foot)||!point(c?.point)||![-1,1].includes(s.forwardSign)||
++    !['FRONT','MID','ANCHOR'].includes(s.role)||!['EVEN','REGROUP','PRESS'].includes(s.posture)||
++    !Array.isArray(s.allies)||Math.abs(c.point.y-s.foot.y)>.65)return 0;
++ const sign=s.forwardSign,forward=(c.point.z-s.foot.z)*sign;
++ const local=s.allies.filter(p=>point(p)&&Math.abs(p.y-s.foot.y)<=.65&&distance(s.foot,p)<=12);
++ const own=c.ink==='OWN',enemy=c.ink==='ENEMY';
++ let score=0;
++ if(s.posture==='REGROUP'){
++  score+=(own?.8:enemy?-.7:0)-Math.max(-3,Math.min(3,forward))*.18;
++  if(local.length){
++   const before=Math.min(...local.map(p=>distance(s.foot,p))),after=Math.min(...local.map(p=>distance(c.point,p)));
++   if(before>3.5)score+=Math.max(-.45,Math.min(.65,(before-after)*.22));
++  }
++ }else if(s.role==='FRONT'){
++  score+=Math.max(-.35,Math.min(.45,forward*.16));
++  if(s.posture==='PRESS'&&!own)score+=.2;
++ }
++ if(s.role==='ANCHOR'&&local.length){
++  const front=Math.max(...local.map(p=>p.z*sign)),desired=front-3.5;
++  const before=Math.abs(s.foot.z*sign-desired),after=Math.abs(c.point.z*sign-desired);
++  score+=Math.max(-.65,Math.min(.65,(before-after)*.23));
++ }
++ return Math.max(-1.5,Math.min(1.5,score));
++}
++export function f4ChooseFlankActor(actors,posture){
++ if(posture==='REGROUP'||!Array.isArray(actors))return null;
++ return actors.filter(a=>a&&typeof a.id==='string'&&a.id&&a.eligible===true&&
++   ['FRONT','MID'].includes(a.role)).sort((a,b)=>Number(b.role==='FRONT')-Number(a.role==='FRONT')||
++   (a.id<b.id?-1:a.id>b.id?1:0))[0]?.id??null;
++}
++
++export function combatSpacing(weaponClass,rangeM,d,visible,recovering,posture='EVEN'){
++ let band=preferredBand(weaponClass,rangeM);
++ if(band&&!recovering){
++  const role=f4WeaponRole(weaponClass);
++  const shift=posture==='REGROUP'?(role==='ANCHOR'?.035:.10):posture==='PRESS'&&role==='FRONT'?-.055:0;
++  if(shift){const far=Math.min(.97*rangeM,band.far+shift*rangeM),near=Math.max(.08*rangeM,Math.min(far-.08*rangeM,band.near+shift*rangeM));
++   band={near,far,ideal:(near+far)*.5};}
++ }
+  if(!band||!finite(d)||d<0)return null;
+  return {band,advance:recovering||d<band.near?-1:!visible||d>band.far?1:0};
+ }
+@@ -58,8 +106,8 @@
+  const d=engagementDistance(s,s.foot),b=preferredBand(s.weaponClass,s.rangeM);
+  if(!b||!finite(d)||d<.05||(!physicalAim(s)&&Math.abs(s.foot.y-s.enemy.foot.y)>2.4)||d>s.rangeM*1.25)return {mode:"BASELINE"};
+  const recovering=s.recovering===true||s.hp<=35||s.ink<=15;
+- const spacing=combatSpacing(s.weaponClass,s.rangeM,d,true,recovering);
+- return {mode:spacing.advance<0?"RETREAT":spacing.advance>0?"APPROACH":"HOLD_RANGE",band:b,distance:d,recovering};
++ const spacing=combatSpacing(s.weaponClass,s.rangeM,d,true,recovering,s.posture);
++ return {mode:spacing.advance<0?"RETREAT":spacing.advance>0?"APPROACH":"HOLD_RANGE",band:spacing.band,distance:d,recovering};
+ }
+ 
+ function lateralMove(from,to,enemy){
+diff --git a/src/app/F4LocalCombat.d.mts b/src/app/F4LocalCombat.d.mts
+--- a/src/app/F4LocalCombat.d.mts
++++ b/src/app/F4LocalCombat.d.mts
+@@ -1,9 +1,15 @@
+ type Point = Readonly<{x:number;y:number;z:number}>;
+ export type F4InkRelation='OWN'|'NEUTRAL'|'ENEMY'|'UNKNOWN';
+ type Band={near:number;far:number;ideal:number};
+-type State={f4:boolean;alive:boolean;grounded:boolean;rejoined:boolean;localWalkingAllowed:boolean;centerTransferPending:boolean;respawnPending:boolean;currentSupport:boolean;foot:Point;hp:number|undefined;ink:number|undefined;weaponClass:string;rangeM:number;enemy:{alive:boolean;visibleNow:boolean;foot:Point;hitPoint?:Point};muzzleHeight?:number;inkRelation:F4InkRelation;recovering?:boolean;recentlyHit?:boolean;allyFeet?:readonly Point[];allyReservations?:readonly Point[];committedAction?:boolean;specialActive?:boolean};
++export type F4TeamPosture='EVEN'|'REGROUP'|'PRESS';
++export type F4WeaponRole='FRONT'|'MID'|'ANCHOR';
++export function f4WeaponRole(weaponClass:string):F4WeaponRole;
++export function f4TeamPosture(own:number,enemy:number):F4TeamPosture;
++export function f4FormationBias(state:{foot:Point;forwardSign:1|-1;role:F4WeaponRole;posture:F4TeamPosture;recovering:boolean;allies:readonly Point[]},candidate:{point:Point;ink:F4InkRelation}):number;
++export function f4ChooseFlankActor(actors:readonly {id:string;role:F4WeaponRole;eligible:boolean}[],posture:F4TeamPosture):string|null;
++type State={f4:boolean;alive:boolean;grounded:boolean;rejoined:boolean;localWalkingAllowed:boolean;centerTransferPending:boolean;respawnPending:boolean;currentSupport:boolean;foot:Point;hp:number|undefined;ink:number|undefined;weaponClass:string;rangeM:number;enemy:{alive:boolean;visibleNow:boolean;foot:Point;hitPoint?:Point};muzzleHeight?:number;inkRelation:F4InkRelation;recovering?:boolean;recentlyHit?:boolean;allyFeet?:readonly Point[];allyReservations?:readonly Point[];posture?:F4TeamPosture;committedAction?:boolean;specialActive?:boolean};
+ export function preferredBand(weaponClass:string,rangeM:number):Band|null;
+-export function combatSpacing(weaponClass:string,rangeM:number,d:number,visible:boolean,recovering:boolean):{band:Band;advance:-1|0|1}|null;
++export function combatSpacing(weaponClass:string,rangeM:number,d:number,visible:boolean,recovering:boolean,posture?:F4TeamPosture):{band:Band;advance:-1|0|1}|null;
+ export function f4CombatGoalFitsSpacing(plan:{band:Band;advance:-1|0|1}|null,currentDistance:number,nextDistance:number):boolean;
+ export function rankCombatCandidate(input:{distance:number;band:Band;covered:boolean;ownInk:boolean;recovering:boolean;lateral:number;recentlyHit:boolean}):number;
+ export function combatAllySeparation(foot:Point,allies?:readonly Point[],reservations?:readonly Point[]):number;
+diff --git a/src/ai/F4PatrolNavigation.mjs b/src/ai/F4PatrolNavigation.mjs
+--- a/src/ai/F4PatrolNavigation.mjs
++++ b/src/ai/F4PatrolNavigation.mjs
+@@ -37,7 +37,8 @@
+    const ink=options.recovering?(c.ink==='OWN'?3:c.ink==='NEUTRAL'?.3:c.ink==='ENEMY'?-2:0):(c.ink==='NEUTRAL'?1.4:c.ink==='ENEMY'?1:c.ink==='OWN'?-.65:0);
+    const congestion=points=>points.reduce((sum,a)=>!this.valid(a)||Math.abs(a.y-c.point.y)>.65?sum:sum+Math.max(0,1-Math.hypot(a.x-c.point.x,a.z-c.point.z)/2.5),0);
+    const visits=(this.visits.get(id)??[]).filter(r=>t>=r.tick&&t-r.tick<240&&this.near(r.foot,c.point,1.3)).length;
+-   rows.push({candidate:c,score:ink-1.25*Math.min(2,congestion(allies))-.85*Math.min(2,congestion(options.reservations??[]))-(options.recovering?.2:.8)*Math.min(2,visits)-.09*c.order});
++   const bias=!options.recovering&&typeof options.tacticalBias==='function'?options.tacticalBias(c):0;
++   rows.push({candidate:c,score:ink-1.25*Math.min(2,congestion(allies))-.85*Math.min(2,congestion(options.reservations??[]))-(options.recovering?.2:.8)*Math.min(2,visits)-.09*c.order+(Number.isFinite(bias)?Math.max(-1.5,Math.min(1.5,bias)):0)});
+   }
+   return rows.sort((a,b)=>b.score-a.score||a.candidate.order-b.candidate.order).map(r=>r.candidate);
+  }
+diff --git a/src/ai/F4PatrolNavigation.d.mts b/src/ai/F4PatrolNavigation.d.mts
+--- a/src/ai/F4PatrolNavigation.d.mts
++++ b/src/ai/F4PatrolNavigation.d.mts
+@@ -1,7 +1,7 @@
+ export type PatrolPoint=Readonly<{x:number;y:number;z:number}>;
+ export type PatrolInk='OWN'|'NEUTRAL'|'ENEMY'|'UNKNOWN';
+ export interface PatrolCandidate<P extends PatrolPoint=PatrolPoint>{point:P;ink:PatrolInk;order:number;index:number}
+-export interface PatrolOptions{recovering?:boolean;reservations?:readonly PatrolPoint[]}
++export interface PatrolOptions{recovering?:boolean;reservations?:readonly PatrolPoint[];tacticalBias?:(candidate:PatrolCandidate)=>number}
+ export class F4PatrolNavigation{
+  beginTick(tick:number):void;
+  clear(id:string):void;
