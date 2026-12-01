@@ -7041,19 +7041,24 @@ export class UndertowF3PlayablePreviewApp{
       this.resources.currentHp>0&&this.player.canShoot&&document.pointerLockElement===this.canvas&&
       (subTap||(requestedSubId==='curling-bomb'&&this.f4CurlingHeldFrames!==null))&&
       this.humanSub.canStartF4HumanSub(requestedSubId)&&this.projectiles.canStartF4HumanSub();
+     // CPU/special updates above may have reduced real HP to zero in this
+     // very native tick. The pre-KCC alive snapshot is not fire authority.
+     // Keep existing projectiles and CPU processing; close only human input.
+     const mainAlive=alive&&(!naturalSpecial||this.resources.currentHp>0);
      const f4MainInputOpen=actionWindow.humanCanStartNewActions&&!f4SpecialOwnsInput&&!naturalSubOwnsInput&&
-      (!naturalSpecial||document.pointerLockElement===this.canvas);
+      (!naturalSpecial||mainAlive&&document.pointerLockElement===this.canvas);
      this.projectiles.fixedUpdate(seconds,
       f4MainInputOpen&&realPointerFire&&this.player.canShoot,
       f4MainInputOpen&&(this.input.secondaryHeld||b379Mobility.realBrellaGuardTap)&&
        this.player.canShoot,
       this.muzzle,this.aim,Team.A,this.player.getPosition(this.p),
-      f4MainInputOpen,alive,
-      f4SpecialOwnsInput?undefined:contactTravel,!f4SpecialOwnsInput&&primaryTap,
-      twin&&!f4SpecialOwnsInput?{aimTarget:this.target,phase:this.player.twinCometsPhase,
+      f4MainInputOpen,mainAlive,
+      f4SpecialOwnsInput||naturalSpecial&&!mainAlive?undefined:contactTravel,
+      !f4SpecialOwnsInput&&(!naturalSpecial||f4MainInputOpen)&&primaryTap,
+      twin&&!f4SpecialOwnsInput&&(!naturalSpecial||mainAlive)?{aimTarget:this.target,phase:this.player.twinCometsPhase,
        rollTravel:this.player.weaponDodgeTravelActive?contactTravel:undefined}:undefined,
       actionWindow.cpuCanStartNewActions,
-      !f4SpecialOwnsInput&&this.input.moveY > 0 && this.input.moveX === 0 && !this.input.squidHeld);
+      !f4SpecialOwnsInput&&(!naturalSpecial||f4MainInputOpen)&&this.input.moveY > 0 && this.input.moveX === 0 && !this.input.squidHeld);
     }
     if(this.stats.shotsFired>humanShotsBefore&&
        this.input.primaryPressSequence>this.lastRealFirePressMeasured){
