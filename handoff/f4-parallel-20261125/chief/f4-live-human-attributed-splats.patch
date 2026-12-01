@@ -319,8 +319,8 @@ diff --git a/src/subweapon/SubWeaponSystem.ts b/src/subweapon/SubWeaponSystem.ts
 diff --git a/src/special/F4SpecialRuntime.ts b/src/special/F4SpecialRuntime.ts
 --- a/src/special/F4SpecialRuntime.ts
 +++ b/src/special/F4SpecialRuntime.ts
-@@ -375,5 +375,5 @@
-         direction=new Vec3(...corrected);
+@@ -382,5 +382,5 @@
+         }else return false;
        }
 -      if(!this.projectiles.launchF4Special(input.origin,direction,team,actorId,weapon,flight,count))return false;
 +      if(!this.projectiles.launchF4Special(input.origin,direction,team,actorId,weapon,flight,count,special))return false;
@@ -361,7 +361,7 @@ diff --git a/src/special/F4SpecialRuntime.ts b/src/special/F4SpecialRuntime.ts
 -      }
 -      return true;
 -    },dispose:()=>{for(const beam of beams)beam.visual.destroy();}});
-+          },false,'laser');
++          },false,'microLaser');
 +        }
 +      }
 +      return true;
