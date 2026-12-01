@@ -689,7 +689,8 @@ export class SubWeaponSystem {
     const actor=slot.f4?.actor;
     const rule=F4_SUB.torpedo;
     this.f4Runtime!.applyF4SubBlast(origin,slot.team,profile.outerDamageRadiusMeters,rule.far,
-      {radius:profile.outerDamageRadiusMeters*rule.ratio,damage:rule.near},actor,slot.subId);
+      {radius:profile.outerDamageRadiusMeters*rule.ratio,damage:rule.near},
+      slot.f4?actor??'human':undefined,slot.subId);
     if (stage) this.paintF4SubContact(slot,stage,profile.paintRadiusMeters,PaintEventType.Bomb);
     if (chase) for (let i=0;i<8;i++) {
       const angle=i*Math.PI/4;
@@ -800,7 +801,8 @@ export class SubWeaponSystem {
     const rule = F4_SUB[slot.subId];
     const origin = slot.position;
     this.f4Runtime!.applyF4SubBlast(origin,slot.team,profile.outerDamageRadiusMeters,rule.far,
-      { radius: inner??profile.outerDamageRadiusMeters * rule.ratio, damage: rule.near },slot.f4!.actor,slot.subId);
+      { radius: inner??profile.outerDamageRadiusMeters * rule.ratio, damage: rule.near },
+      slot.f4?slot.f4.actor??'human':undefined,slot.subId);
     const actor = slot.f4!.actor;
     // A burst ray must hit actual stage before it can paint a backed cell.
     for (let i = 0; i <= rule.splashes; i++) {

@@ -1299,8 +1299,9 @@ export class ProjectileSystem {
 
   public applyF4SubBlast(point: Vec3, team: Team.A | Team.B, radius: number, damage: number,
     near: { radius: number; damage: number }, actor?:string, subId?:string): void {
+    // Attribution is supplied by the admitted launch slot, never guessed here.
     this.applyAreaDamage(point, radius, damage, team, undefined, false, undefined, near,
-      subId?{kind:'sub',id:subId}:undefined,subId?actor??'human':undefined);
+      subId?{kind:'sub',id:subId}:undefined,subId?actor:undefined);
   }
 
   public applyExternalAreaDamage(
