@@ -1,0 +1,120 @@
+diff --git a/src/projectile/ProjectileSystem.ts b/src/projectile/ProjectileSystem.ts
+--- a/src/projectile/ProjectileSystem.ts
++++ b/src/projectile/ProjectileSystem.ts
+@@ -53,6 +53,7 @@
+ } from '../weapons/WeaponCatalog';
+ import {f4MainInputEdges,f4BufferedMainIntent} from '../weapons/F4MainInputEdges.mjs';
+ import {f4RotorBurstPlan,f4RotorBurstMeter,f4RotorBurstStep} from '../weapons/F4RotorBurst.mjs';
++import {f4ImpactSeamProbe,f4ImpactSeamAccept} from './F4ImpactSeamSplash.mjs';
+ 
+ /**
+  * Real SOURCE MAIN/CHARGER projectile hit order: physical original Rapier
+@@ -1949,6 +1950,12 @@
+           ),slot.f4GaugeLaunchLife
+         );
+         if (slosher) this.enqueueSlosherWallRunoff(slot, paintHit);
++        // Ordinary shooter droplets only; not bombs, specials, sloshes,
++        // rail, arrows or contact weapons. Preserve their authored patterns.
++        if(this.f4PlayableShooterControls&&this.physics.hasF4WholeResearchTrimesh&&
++           shooterFlight&&!special&&!blasterFlight&&!saberContact&&!pellet&&
++           !slosher&&blockerHit?.normal&&blockerHit.point.distance(paintHit.worldPoint)<=.06)
++          this.enqueueF4ShooterSeamSplash(slot,paintHit,blockerHit.normal);
+         this.finishProjectile(slot, paintHit.worldPoint, paintHit, 'ORIGINAL_PAINTABLE');
+         continue;
+       }
+@@ -5075,6 +5082,36 @@
+     if (source === PaintSource.Cpu) this.stats.cpuProjectilePaintHits += 1;
+   }
+ 
++  /** One short, physically terminated secondary droplet per accepted
++   * shooter impact. No floor projection through intervening geometry.
++   * CPU raster remains authoritative; preserve launch-life provenance. */
++  private enqueueF4ShooterSeamSplash(slot:ProjectileSlot,impact:SurfaceRayHit,normal:Vec3):void{
++    const flight=slot.shooterFlight;
++    if(!flight)return;
++    const brush=shooterImpactBrush(impact,slot.velocity,flight.distance+impact.distance,flight.profile);
++    const radius=Math.min(brush.radiusU,brush.radiusV);
++    const probe=f4ImpactSeamProbe({point:impact.worldPoint,normal,velocity:slot.velocity,radius,
++      wall:(impact.surface.baseFlags&SurfaceFlags.Wall)!==0});
++    if(!probe)return;
++    const from=new Vec3(probe.start.x,probe.start.y,probe.start.z),
++      to=new Vec3(probe.end.x,probe.end.y,probe.end.z);
++    const physical=this.physics.castStageSegment(from,to,'ink-projectile');
++    if(!physical?.normal)return;
++    const hit=this.physics.f4PaintAtStageHit(physical,this.surfaces);
++    if(!hit||!sourceRegisteredPaintCellActive(hit.surface,hit.u,hit.v))return;
++    // Mapping is only a physical candidate. The exact existing raster
++    // backing gate in PaintCoordinator/GameplayInkSystem still owns paint.
++    // Never create a new surface, cell, collision or special-gauge source.
++    const wall=(hit.surface.baseFlags&SurfaceFlags.Wall)!==0;
++    if(!f4ImpactSeamAccept(probe,{point:physical.point,normal:physical.normal,
++       distance:physical.distance,sameSurface:hit.surface===impact.surface,
++       mapped:true,paintable:(hit.surface.baseFlags&SurfaceFlags.Paintable)!==0,
++       activeCell:true,wall}))return;
++    this.enqueueF4Stamp(hit,slot.team,slot.sourceId,
++      wall?PaintEventType.WallImpact:PaintEventType.MidDroplet,
++      {radiusU:probe.radiusU,radiusV:probe.radiusV,angle:0},slot.f4GaugeLaunchLife);
++  }
++
+   private enqueueShooterFoot(
+     profile: ShooterProfile, body: Vec3, team: Team.A | Team.B, actor: string
+   ): void {
+diff --git a/src/projectile/F4ImpactSeamSplash.mjs b/src/projectile/F4ImpactSeamSplash.mjs
+new file mode 100644
+--- /dev/null
++++ b/src/projectile/F4ImpactSeamSplash.mjs
+@@ -0,0 +1,45 @@
++// Bounded secondary droplets from actual ordinary shooter impacts.
++// A proposal is not paint. Both the first physical contact and the
++// existing registered/backed CPU raster must accept the destination.
++const finite=p=>p&&[p.x,p.y,p.z].every(Number.isFinite);
++const limit=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
++export function f4ImpactSeamProbe({point,normal,velocity,radius,wall}){
++ if(!finite(point)||!finite(normal)||!finite(velocity)||!Number.isFinite(radius)||radius<.12||radius>2||
++    typeof wall!=='boolean')return null;
++ const len=Math.hypot(normal.x,normal.y,normal.z);
++ if(len<.95||len>1.05)return null;
++ const n={x:normal.x/len,y:normal.y/len,z:normal.z/len};
++ const into=velocity.x*n.x+velocity.y*n.y+velocity.z*n.z;
++ if(into>=-.05)return null; // No backside or departing impact.
++ const reach=limit(radius*.80,.14,.48);
++ const gap=.045;
++ const start={x:point.x+n.x*gap,y:point.y+n.y*gap,z:point.z+n.z*gap};
++ if(wall){
++  if(Math.abs(n.y)>.15)return null;
++  // Downward runoff from the exposed face; never enter the wall.
++  const horizontal=Math.hypot(n.x,n.z);
++  if(horizontal<.98)return null;
++  return {start,end:{x:start.x,y:start.y-reach,z:start.z},reach,
++    kind:'FLOOR',radiusU:limit(radius*.36,.07,.19),radiusV:limit(radius*.29,.06,.15)};
++ }
++ if(n.y<.94)return null; // No crest projection off a steep ramp.
++ const speed=Math.hypot(velocity.x,velocity.z);
++ if(speed<.1)return null;
++ // Short forward splash at the surface, only when the first actual
++ // contact is a wall facing the incoming movement.
++ return {start,end:{x:start.x+velocity.x/speed*reach,y:start.y,z:start.z+velocity.z/speed*reach},
++   reach,kind:'WALL',radiusU:limit(radius*.30,.07,.16),radiusV:limit(radius*.36,.07,.19)};
++}
++export function f4ImpactSeamAccept(probe,contact){
++ if(!probe||!contact||!finite(contact.point)||!finite(contact.normal)||
++    !Number.isFinite(contact.distance)||contact.distance<.005||
++    contact.distance>probe.reach+1e-6||contact.sameSurface!==false||
++    contact.mapped!==true||contact.paintable!==true||contact.activeCell!==true)return false;
++ const n=contact.normal,len=Math.hypot(n.x,n.y,n.z);
++ if(len<.95||len>1.05)return false;
++ const d={x:probe.end.x-probe.start.x,y:probe.end.y-probe.start.y,z:probe.end.z-probe.start.z};
++ if((d.x*n.x+d.y*n.y+d.z*n.z)/Math.max(probe.reach,1e-6)>-.25)return false;
++ if(probe.kind==='FLOOR')return contact.wall===false&&n.y/len>=.94;
++ if(probe.kind==='WALL')return contact.wall===true&&Math.abs(n.y/len)<=.15;
++ return false;
++}
+diff --git a/src/projectile/F4ImpactSeamSplash.d.mts b/src/projectile/F4ImpactSeamSplash.d.mts
+new file mode 100644
+--- /dev/null
++++ b/src/projectile/F4ImpactSeamSplash.d.mts
+@@ -0,0 +1,4 @@
++type Point={x:number;y:number;z:number};
++type Probe={start:Point;end:Point;reach:number;kind:'FLOOR'|'WALL';radiusU:number;radiusV:number};
++export function f4ImpactSeamProbe(s:{point:Point;normal:Point;velocity:Point;radius:number;wall:boolean}):Probe|null;
++export function f4ImpactSeamAccept(probe:Probe,contact:{point:Point;normal:Point;distance:number;sameSurface:boolean;mapped:boolean;paintable:boolean;activeCell:boolean;wall:boolean}):boolean;
