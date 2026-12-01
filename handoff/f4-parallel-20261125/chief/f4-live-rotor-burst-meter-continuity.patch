@@ -1,0 +1,137 @@
+diff --git a/src/projectile/ProjectileSystem.ts b/src/projectile/ProjectileSystem.ts
+--- a/src/projectile/ProjectileSystem.ts
++++ b/src/projectile/ProjectileSystem.ts
+@@ -52,6 +52,7 @@
+   F4_SABER_TIMING,
+ } from '../weapons/WeaponCatalog';
+ import {f4MainInputEdges,f4BufferedMainIntent} from '../weapons/F4MainInputEdges.mjs';
++import {f4RotorBurstPlan,f4RotorBurstMeter,f4RotorBurstStep} from '../weapons/F4RotorBurst.mjs';
+ 
+ /**
+  * Real SOURCE MAIN/CHARGER projectile hit order: physical original Rapier
+@@ -1546,7 +1547,8 @@
+     if (f4) this.f4ConsumeInstantTrigger(f4InstantShotsBefore, f4InstantCooldownBefore);
+ 
+     const chargeVisualActive=playerDamageable&&fireHeld&&isChargeWeaponClass(profile.weaponClass)&&
+-      (!this.f4PlayableShooterControls||f4HumanAllowed);
++      (!this.f4PlayableShooterControls||f4HumanAllowed&&
++       !(profile.weaponClass==='SPLATLING'&&this.burstShotsRemaining>0));
+     let guideLimit:number|undefined;
+     if(this.f4PlayableShooterControls&&chargeVisualActive&&
+        (profile.weaponClass==='CHARGER'||profile.weaponClass==='SPLATLING')){
+@@ -2746,7 +2748,14 @@
+       const speedMultiplier = lerp(0.55, 1.0, stage.first);
+       const spread = lerp(1.8, 0.8, stage.first);
+       const f4Rotor = profile.shooter !== undefined;
+-      this.stats.playerWeaponChargeRing = stage.full ? 2 : stage.firstReached ? 1 : 0;
++      const playableRotor=f4Rotor&&this.f4PlayableShooterControls&&this.physics.hasF4WholeResearchTrimesh;
++      const syncMeter=()=>{
++        const meter=f4RotorBurstMeter(profile,this.splatlingStoredChargeSeconds,this.burstShotsRemaining);
++        this.stats.playerWeaponChargePercent=meter.percent;
++        this.stats.playerWeaponChargeRing=meter.ring;
++      };
++      if(playableRotor)syncMeter();
++      else this.stats.playerWeaponChargeRing = stage.full ? 2 : stage.firstReached ? 1 : 0;
+       this.stats.playerWeaponAction = stage.full
+         ? 'SPIN_BURST_R2'
+         : stage.firstReached ? 'SPIN_BURST_R1' : 'SPIN_BURST_PARTIAL';
+@@ -2763,10 +2772,13 @@
+           return;
+         }
+         const launch = f4Rotor ? rotorLaunchProfile(profile, stage.first) : profile;
+-        if (this.fireProjectiles(launch, origin, direction, team, 1, spread, 0, {
++        const accepted=this.fireProjectiles(launch, origin, direction, team, 1, spread, 0, {
+           speedMultiplier: f4Rotor ? 1 : speedMultiplier
+-        })) {
+-          this.burstShotsRemaining -= 1;
++        });
++        if (accepted) {
++          this.burstShotsRemaining=playableRotor?
++            f4RotorBurstStep(this.burstShotsRemaining,{slotAvailable:true,accepted:true}).remaining:
++            this.burstShotsRemaining-1;
+           this.burstCooldown = f4Rotor ? profile.burstIntervalSeconds :
+             this.burstCooldown + profile.burstIntervalSeconds;
+           if (this.burstShotsRemaining <= 0) {
+@@ -2778,6 +2790,7 @@
+           this.splatlingStoredChargeSeconds = 0;
+           this.stats.playerWeaponChargeRing = 0;
+         }
++        if(playableRotor)syncMeter();
+       }
+       return;
+     }
+@@ -2796,10 +2809,12 @@
+     if (fallingFire && this.chargeSeconds + (profile.shooter ? 1e-8 : 0) >= profile.minChargeSeconds) {
+       const stage = chargeStageProgress(profile, this.chargeSeconds);
+       const firstRingShots = Math.max(3, Math.round(profile.burstMaxShots * 0.5));
+-      this.burstShotsRemaining = stage.firstReached
++      const plan=profile.shooter&&this.f4PlayableShooterControls&&this.physics.hasF4WholeResearchTrimesh?
++        f4RotorBurstPlan(profile,this.chargeSeconds):null;
++      this.burstShotsRemaining = plan?.shots??(stage.firstReached
+         ? Math.round(lerp(firstRingShots, profile.burstMaxShots, stage.second))
+-        : Math.max(3, Math.round(firstRingShots * stage.first));
+-      this.splatlingStoredChargeSeconds = this.chargeSeconds;
++        : Math.max(3, Math.round(firstRingShots * stage.first)));
++      this.splatlingStoredChargeSeconds = plan?.charge??this.chargeSeconds;
+       this.burstCooldown = profile.shooter ? 4 / 60 : 0;
+       this.stats.playerWeaponChargeRing = stage.full ? 2 : stage.firstReached ? 1 : 0;
+       this.stats.playerWeaponAction = stage.full
+@@ -2808,8 +2823,14 @@
+     }
+ 
+     this.chargeSeconds = 0;
+-    this.stats.playerWeaponChargePercent = 0;
+-    if (profile.shooter && this.burstShotsRemaining <= 0) this.stats.playerWeaponChargeRing = 0;
++    if(profile.shooter&&this.f4PlayableShooterControls&&this.physics.hasF4WholeResearchTrimesh){
++      const meter=f4RotorBurstMeter(profile,this.splatlingStoredChargeSeconds,this.burstShotsRemaining);
++      this.stats.playerWeaponChargePercent=meter.percent;
++      this.stats.playerWeaponChargeRing=meter.ring;
++    }else{
++      this.stats.playerWeaponChargePercent = 0;
++      if (profile.shooter && this.burstShotsRemaining <= 0) this.stats.playerWeaponChargeRing = 0;
++    }
+   }
+ 
+   private updateBrella(
+diff --git a/src/weapons/F4RotorBurst.mjs b/src/weapons/F4RotorBurst.mjs
+new file mode 100644
+--- /dev/null
++++ b/src/weapons/F4RotorBurst.mjs
+@@ -0,0 +1,28 @@
++// Shared read-only F4 Rotor burst plan and presentation.
++const clamp01=x=>Math.max(0,Math.min(1,x));
++export function f4RotorBurstPlan(profile,seconds){
++ const {chargeSeconds:full,firstChargeSeconds:first,minChargeSeconds:min,burstMaxShots:max}=profile??{};
++ if(![full,first,min,max,seconds].every(Number.isFinite)||full<=0||first<=0||first>full||min<0||min>first||
++    !Number.isInteger(max)||max<3||seconds+1e-8<min)return null;
++ const charge=Math.max(0,Math.min(full,seconds));
++ const p=clamp01((charge-min)/Math.max(first-min,1e-6));
++ const q=first<full?clamp01((charge-first)/(full-first)):0;
++ const half=Math.max(3,Math.round(max*.5));
++ const shots=charge+1e-6>=first?Math.round(half+(max-half)*q):Math.max(3,Math.round(half*p));
++ return {charge,shots:Math.min(max,shots)};
++}
++export function f4RotorBurstMeter(profile,seconds,remaining){
++ const plan=f4RotorBurstPlan(profile,seconds);
++ if(!plan||!Number.isInteger(remaining)||remaining<=0||remaining>plan.shots)
++  return {percent:0,ring:0};
++ const charge=plan.charge*remaining/plan.shots;
++ return {percent:100*clamp01(charge/profile.chargeSeconds),
++  ring:charge+1e-6>=profile.chargeSeconds?2:charge+1e-6>=profile.firstChargeSeconds?1:0};
++}
++// Pool pressure is not an emitted shot. No catch-up cadence, no resource
++// bypass. A real cancellation still clears the committed remainder.
++export function f4RotorBurstStep(remaining,{slotAvailable,accepted}){
++ if(!Number.isInteger(remaining)||remaining<=0)return {remaining:0,action:'DONE'};
++ if(slotAvailable!==true)return {remaining,action:'WAIT'};
++ return accepted===true?{remaining:remaining-1,action:'EMIT'}:{remaining:0,action:'STOP'};
++}
+diff --git a/src/weapons/F4RotorBurst.d.mts b/src/weapons/F4RotorBurst.d.mts
+new file mode 100644
+--- /dev/null
++++ b/src/weapons/F4RotorBurst.d.mts
+@@ -0,0 +1,4 @@
++type Profile={chargeSeconds:number;firstChargeSeconds:number;minChargeSeconds:number;burstMaxShots:number};
++export function f4RotorBurstPlan(profile:Profile,seconds:number):{charge:number;shots:number}|null;
++export function f4RotorBurstMeter(profile:Profile,seconds:number,remaining:number):{percent:number;ring:number};
++export function f4RotorBurstStep(remaining:number,s:{slotAvailable:boolean;accepted:boolean}):{remaining:number;action:'DONE'|'WAIT'|'EMIT'|'STOP'};
