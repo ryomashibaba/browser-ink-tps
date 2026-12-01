@@ -1,0 +1,107 @@
+diff --git a/src/app/UndertowF3PlayablePreviewApp.ts b/src/app/UndertowF3PlayablePreviewApp.ts
+--- a/src/app/UndertowF3PlayablePreviewApp.ts
++++ b/src/app/UndertowF3PlayablePreviewApp.ts
+@@ -2186,6 +2186,10 @@
+      return {weapon:weapon.displayName,sub:profile.displayName,subCost:profile.inkCost,
+       subUsable:this.f4HumanSubActionOpen&&this.humanSub.canStartF4HumanSub(sub),
+       special:f4SpecialName(weapon.id),probe:this.f4SpecialProbe,
++      live:this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe?{
++       mode:this.player.currentMode,canShoot:this.player.canShoot,
++       action:this.stats.playerWeaponAction,charge:this.stats.playerWeaponChargePercent,
++       recovery:this.stats.playerInkRecoveryState}:undefined,
+       turfLabel:this.f4ProvisionalTurfEnabled?this.f4FloorRegistrationNotice()||f4ProvisionalTurfLabel(this.ink.readF4ProvisionalTurf())||'暫定得点準備':'',
+       controls:'WASD 移動 · Space ジャンプ · Shift イカ · 左クリック 射撃 · F サブ'+
+        (this.f4ZipResearchEnabled&&weapon.id==='arc-blaster'?
+diff --git a/src/app/CompactF4Hud.mjs b/src/app/CompactF4Hud.mjs
+--- a/src/app/CompactF4Hud.mjs
++++ b/src/app/CompactF4Hud.mjs
+@@ -6,6 +6,45 @@
+ // numeric bar width and the raw readiness gates independent of this label.
+ const resourceLabel=(raw,rounded)=>rounded===null?'—':raw>0&&rounded===0?'<1':raw<100&&rounded===100?'>99':String(rounded);
+ const label=v=>typeof v==='string'&&v.trim()?v.trim():'—';
++// Actual current action, not input inference or an additional admission gate.
++// Use only the provisional normal match. No guessed readiness/charge.
++export function f4CompactAction(frame,kit,special){
++ const live=kit?.live;
++ if(!live||kit.probe===true)return null;
++ if(!number(frame.hp,0,100))return null;
++ if(frame.hp<=0)return {status:'復活待ち',hint:'',sub:''};
++ if(special?.active===true)return null; // Existing special-specific controls own this space.
++ if(!['HUMAN','SQUID'].includes(live.mode)||typeof live.canShoot!=='boolean')return null;
++ const ink=number(frame.ink,0,100)?frame.ink:null;
++ const cost=number(kit.subCost,0,100)?kit.subCost:null;
++ const sub=ink===null||cost===null?'':ink<cost?'F インク不足':
++   kit.subUsable===true&&live.canShoot&&live.mode==='HUMAN'?'F 使用可':'F 待機';
++ const action=live.action;
++ const charge=number(live.charge,0,100)?Math.floor(live.charge):null;
++ const chargeText=charge===null?'':(' '+charge+'%');
++ if(live.mode==='SQUID'){
++  const refill=live.recovery==='SQUID_OWN'&&frame.inkRelation==='OWN'&&ink!==null&&ink<100;
++  return {status:refill?'インク回復中':frame.inkRelation==='ENEMY'?'敵インク上':'イカ移動',
++   hint:live.canShoot?'左クリック メイン':'Shiftを離してヒトに戻る',sub};
++ }
++ if(!live.canShoot)return {status:'動作中',hint:'',sub};
++ if(typeof action==='string'){
++  if(['CHARGING_BEAM','SPIN_CHARGE_R1','SPIN_CHARGE_R2','STRING_CHARGE_R1','STRING_CHARGE_R2','SABER_CHARGE'].includes(action))
++   return {status:'チャージ'+chargeText,hint:'左クリックを離して発射',sub};
++  if(['SPIN_BURST_R1','SPIN_BURST_R2','SPIN_BURST_PARTIAL','SPIN_RELEASE_R1','SPIN_RELEASE_R2','SPIN_RELEASE_PARTIAL'].includes(action))
++   return {status:'連射中'+(charge!==null&&charge>0?chargeText:''),hint:'',sub};
++  if(action==='POST_ROLL_FOCUS'||action==='DUAL_FOCUS')
++   return {status:'スライド後の射撃姿勢',hint:'左クリック 射撃',sub};
++  if(action==='CANOPY_OPEN'||action==='GUARD')
++   return {status:'防御中',hint:'',sub};
++  if(action==='CANOPY_BROKEN'||action==='GUARD_BREAK')
++   return {status:'シールド破損',hint:'',sub};
++  if(action==='ROLLING')return {status:'接触塗装中',hint:'',sub};
++ }
++ return {status:live.recovery==='HUMAN'&&ink!==null&&ink<100?'インク回復中':'',
++  hint:'左クリック メイン · Shift イカ',sub};
++}
++
+ export function compactF4View(frame,kit,special){
+  const hp=pct(frame.hp),ink=pct(frame.ink);
+  const clock=number(frame.remainingSeconds,0,180)?Math.ceil(frame.remainingSeconds):null;
+@@ -29,7 +68,7 @@
+ const CSS=`[data-f4-compact-active="true"]{box-sizing:border-box!important;width:min(420px,calc(100vw - 24px))!important;padding:9px 12px!important;background:rgba(8,16,29,.89)!important;border:1px solid #ffffff35!important;border-radius:14px!important;box-shadow:0 4px 18px #0005!important;top:10px!important;pointer-events:none!important}[data-f4-compact-active="true"] > [data-f4-legacy-display],[data-f4-compact-active="true"] > #t21-f3-source-practice-ink-balance{display:none!important}.f4-compact-hud{color:#f5f7fc;font:600 12px/1.3 system-ui,sans-serif;font-variant-numeric:tabular-nums}.f4-compact-hud[hidden]{display:none!important}.f4-compact-hud .f4-top,.f4-compact-hud .f4-line{display:flex;justify-content:space-between;align-items:center;gap:8px;min-width:0}.f4-compact-hud .f4-clock{font-size:28px;line-height:1;font-weight:850;letter-spacing:.5px}.f4-compact-hud .f4-meta{color:#d1d8e6;font-size:11px;text-align:right}.f4-compact-hud .f4-bars{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}.f4-compact-hud .f4-track{height:7px;background:#ffffff26;border-radius:5px;overflow:hidden;margin-top:3px}.f4-compact-hud .f4-fill{height:100%;width:0%;background:#70e2c3;border-radius:5px}.f4-compact-hud .f4-ink{background:#ff88c7}.f4-compact-hud .f4-sp{background:#ffcf6f}.f4-compact-hud .f4-weapon{font-size:14px;overflow-wrap:anywhere}.f4-compact-hud .f4-muted{color:#c0cad9;font-size:11px;overflow-wrap:anywhere}.f4-compact-hud .f4-notice{color:#ffd9ae;font-size:12px;font-weight:750;margin-top:4px}.f4-compact-hud .f4-sub[data-ready="true"]{color:#a5f5d5}.f4-compact-hud .f4-sub[data-ready="false"]{color:#c0cad9}.f4-compact-hud .f4-special{margin-top:5px}.f4-compact-hud .f4-help{font-size:10px;color:#d1d8e6;margin-top:5px;overflow-wrap:anywhere}@media(max-width:480px){.f4-compact-hud .f4-clock{font-size:23px}.f4-compact-hud .f4-meta{font-size:10px}.f4-compact-hud .f4-help{font-size:10px}}`;
+ export function installCompactF4Hud(legacy,{visible,readKit,readSpecial}){
+  const root=legacy.root,doc=root.ownerDocument,style=doc.createElement('style'),box=doc.createElement('section');
+- style.textContent=CSS;doc.head.append(style);box.className='f4-compact-hud';box.hidden=true;box.setAttribute('aria-label','F4 戦闘ステータス');box.setAttribute('aria-live','off');
++ style.textContent=CSS+'\n.f4-compact-hud .f4-sub[data-f4-sub-state="LOW"]{color:#ffd269!important}.f4-compact-hud .f4-help[hidden]{display:none!important}';doc.head.append(style);box.className='f4-compact-hud';box.hidden=true;box.setAttribute('aria-label','F4 戦闘ステータス');box.setAttribute('aria-live','off');
+  box.innerHTML='<div class="f4-top"><span class="f4-clock" data-v="clock"></span><span class="f4-meta" data-v="scoreLabel"></span></div><div class="f4-bars"><div><div class="f4-line"><span>HP</span><span data-v="hp"></span></div><div class="f4-track"><div class="f4-fill" data-bar="hp"></div></div></div><div><div class="f4-line"><span>INK</span><span data-v="ink"></span></div><div class="f4-track"><div class="f4-fill f4-ink" data-bar="ink"></div></div></div></div><div class="f4-line"><strong class="f4-weapon" data-v="weapon"></strong><span class="f4-muted f4-sub" data-v="sub"></span></div><div class="f4-special"><div class="f4-line"><span class="f4-muted" data-v="special"></span><span data-v="specialStatus"></span></div><div class="f4-track" data-track="special"><div class="f4-fill f4-sp" data-bar="specialPercent"></div></div></div><div class="f4-notice" data-v="notice" hidden></div><div class="f4-help" data-v="controls"></div>';
+  for(const child of root.children){if(child.id!=="t21-f3-b84-danger")child.setAttribute("data-f4-legacy-display","")}
+  root.append(box);const nodes=Object.fromEntries([...box.querySelectorAll('[data-v]')].map(n=>[n.dataset.v,n])),bars=Object.fromEntries([...box.querySelectorAll('[data-bar]')].map(n=>[n.dataset.bar,n])),track=box.querySelector('[data-track="special"]');
+@@ -49,9 +88,16 @@
+   if(inkTrack){inkTrack.classList.add('f4-ink-track');setData(inkTrack,'f4UiThreshold',cue.threshold!==null);
+    const mark=cue.threshold===null?'':cue.threshold+'%';
+    if(inkTrack.style.getPropertyValue('--f4-ui-sub-threshold')!==mark)inkTrack.style.setProperty('--f4-ui-sub-threshold',mark);}
+-  for(const key of ['clock','scoreLabel','weapon','special','specialStatus','controls'])set(nodes[key],v[key]);
++  for(const key of ['clock','scoreLabel','weapon','special','specialStatus'])set(nodes[key],v[key]);
++  const action=f4CompactAction(frame,kit,special);
++  const contextual=action?[action.status,action.hint].filter(Boolean).join(' · '):v.controls;
++  const specialGuide=special?.ready===true&&special?.readyControls?label(special.readyControls):null;
++  const controls=action&&v.alive&&specialGuide?[contextual,specialGuide].filter(Boolean).join(' · '):contextual;
++  set(nodes.controls,controls);show(nodes.controls,controls.length>0);
+   set(nodes.hp,v.hpLabel);set(nodes.ink,v.inkLabel);bar(bars.hp,v.hp);bar(bars.ink,v.ink);bar(bars.specialPercent,v.specialPercent);show(track,v.specialPercent!==null);
+-  set(nodes.sub,v.sub+(v.subCost===null?'':` · ${v.subCost}%`)+(kit?.probe!==true&&special?.provisional&&v.subReady?' · F 使用可':''));if(nodes.sub.dataset.ready!==String(v.subReady))nodes.sub.dataset.ready=String(v.subReady);
++  const subCue=action?action.sub:kit?.probe!==true&&special?.provisional&&v.subReady?'F 使用可':'';
++  set(nodes.sub,v.sub+(v.subCost===null?'':` · ${v.subCost}%`)+(subCue?' · '+subCue:''));if(nodes.sub.dataset.ready!==String(v.subReady))nodes.sub.dataset.ready=String(v.subReady);
++  setData(nodes.sub,'f4SubState',action?.sub==='F インク不足'?'LOW':v.subReady?'READY':'WAIT');
+   const notice=v.respawn!==null?`復活まで ${v.respawn}秒`:v.danger;set(nodes.notice,notice);show(nodes.notice,notice.length>0);
+  };
+  return {...legacy,refreshCompactVisibility(){if(lastFrame)update(lastFrame)},renderNativeCombat(frame){legacy.renderNativeCombat(frame);update(frame)},render(state){legacy.render(state);update({hp:state.player.hp,ink:state.player.ink,inkRelation:state.player.inkRelation,remainingSeconds:state.timeRemainingSeconds,respawnTicks:state.humanRespawnTicksRemaining,matchState:state.matchState,paused:state.paused,stopReason:state.stopReason})},disposeCompact(){box.remove();style.remove();delete root.dataset.f4CompactActive}};
+diff --git a/src/app/CompactF4Hud.d.mts b/src/app/CompactF4Hud.d.mts
+--- a/src/app/CompactF4Hud.d.mts
++++ b/src/app/CompactF4Hud.d.mts
+@@ -1,9 +1,11 @@
+ import type { createF3PlayableHud } from './UndertowF3PlayableHud';
+ type LegacyHud = ReturnType<typeof createF3PlayableHud>;
++type F4LiveAction={mode:'HUMAN'|'SQUID';canShoot:boolean;action:string;charge:number;recovery:string};
++export function f4CompactAction(frame:{hp:number;ink:number;inkRelation?:string},kit:{probe?:boolean;subCost?:number;subUsable?:boolean;live?:F4LiveAction}|null,special:{active?:boolean}|null):{status:string;hint:string;sub:string}|null;
+ 
+ export function installCompactF4Hud(legacy: LegacyHud, options: {
+   visible(): boolean;
+-  readKit(): { weapon: string; sub: string; subCost: number; subUsable: boolean; special: string; controls: string; probe?: boolean; turfLabel?:string };
++  readKit(): { weapon: string; sub: string; subCost: number; subUsable: boolean; special: string; controls: string; probe?: boolean; turfLabel?:string; live?:F4LiveAction };
+   readSpecial(): { authorityComplete: boolean; provisional?:boolean; executorReady: boolean; required?: number; points?: number; ready?: boolean; active: boolean;
+     probeState?: 'AVAILABLE'|'ACTIVE'|'LOCKED'|'USED'|'UNSUPPORTED'; probeControls?: string; activationNotice?:string;readyControls?:string } | null;
+ }): LegacyHud & { refreshCompactVisibility(): void; disposeCompact(): void };
