@@ -1,0 +1,127 @@
+diff --git a/src/player/PlayerController.ts b/src/player/PlayerController.ts
+--- a/src/player/PlayerController.ts
++++ b/src/player/PlayerController.ts
+@@ -6,6 +6,7 @@
+ import { Color, Entity, StandardMaterial, Vec3, type AppBase } from 'playcanvas';
+ import type { ThirdPersonCamera } from '../camera/ThirdPersonCamera';
+ import {f4KeepRollIntent,f4AirborneSquidSpeed,f4WallCrestHorizontalProbe} from './F4PlayerIntent.mjs';
++import {f4WallCornerDirections,f4WallCornerContactEligible,f4WallCrestSnapAllowed} from './F4WallCornerIntent.mjs';
+ import {f4ZipReticleWitnessMatches} from './F4ZipReticleAim.mjs';
+ import {decorateB248Actor,B248_SOURCE_GROUNDED_SQUID_VISUAL_Y_OFFSET_METERS,
+  type B248Visual} from '../app/B248SourceActorVisuals';
+@@ -1022,13 +1023,18 @@
+         // authorizes swimming. Drop the previous wall-climb drive just as
+         // when releasing Shift into HUMAN. Do not create airborne ascent
+         // from a missing wall or change genuine SURGE/roll jump impulses.
+-        if(this.nativeSourceGroundInkGuard&&
+-           (blockedHumanForm||!this.f4CanCarryWallCrest(bodyPosition)))
++        const crestAuthorized=this.nativeSourceGroundInkGuard&&!blockedHumanForm&&
++          this.f4CanCarryWallCrest(bodyPosition);
++        if(this.nativeSourceGroundInkGuard&&!crestAuthorized)
+           this.verticalVelocity=nativeSourceWallReleaseVerticalVelocity(
+             this.locomotionState,this.verticalVelocity);
+         this.surgeChargeSeconds = 0;
+         this.wallSurfaceId = '-';
+-        this.setSnapToGround(true);
++        // A verified lip may retain only the upward velocity it already had.
++        // Do not snap to a lower floor during that transition.
++        this.setSnapToGround(!this.f4ProvisionalControls||
++          !this.physics.hasF4WholeResearchTrimesh||
++          f4WallCrestSnapAllowed(crestAuthorized,this.verticalVelocity));
+ 
+         const tuning = GAME_CONFIG.player;
+         // In a genuine SOURCE round, nearby painted projection alone cannot
+@@ -1505,7 +1511,7 @@
+     const reach=PlayerController.squidRadius+.20;
+     const previous=(this.locomotionState==='SWIM_WALL'||this.locomotionState==='SURGE_CHARGE')
+       ?this.gameplayInk.getSurface(this.wallSurfaceId):null;
+-    const directions:{direction:Vec3;continuing:boolean}[]=[];
++    const directions:{direction:Vec3;continuing:boolean;corner?:boolean}[]=[];
+     if(previous){
+       const side=previous.projectWorldPoint(from).signedPlaneDistance;
+       const inward=previous.normal.clone().mulScalar(side>=0?-1:1);
+@@ -1519,6 +1525,15 @@
+     }
+     if(this.desired.lengthSq()>=.04)
+       directions.push({direction:this.desired.clone().normalize(),continuing:false});
++    // Preserve the original continuing and direct input probes first.
++    // Two bounded alternate directions are allowed only for a real corner.
++    if(previous){
++      for(const d of f4WallCornerDirections(this.desired,previous.normal)){
++        const direction=new Vec3(d.x,0,d.z);
++        if(!directions.some(row=>row.direction.dot(direction)>.999))
++          directions.push({direction,continuing:false,corner:true});
++      }
++    }
+     const evidence:{origin:number[];reach:number;input:number[];directions:unknown[];result:string}={
+       origin:from.toArray(),reach,input:[this.desired.x,this.desired.y,this.desired.z],directions:[],result:'NO_DIRECTION'};
+     this.f4WallProbeEvidence=evidence;
+@@ -1526,10 +1541,10 @@
+     const candidates=this.gameplayInk.f4NearbyPaintSurfaces(from,reach+F4_PAINT_PLANE_TOLERANCE)
+       .filter(s=>(s.baseFlags&(SurfaceFlags.Swimmable|SurfaceFlags.Wall))===
+         (SurfaceFlags.Swimmable|SurfaceFlags.Wall));
+-    for(const {direction,continuing} of directions){
++    for(const {direction,continuing,corner} of directions){
+       const to=from.clone().add(direction.clone().mulScalar(reach));
+       const physical=this.physics.castStageSegment(from,to,'ink-projectile');
+-      const row:Record<string,unknown>={direction:direction.toArray(),continuing,
++      const row:Record<string,unknown>={direction:direction.toArray(),continuing,corner:corner===true,
+         hitPoint:physical?.point.toArray()??null,normal:physical?.normal?.toArray()??null,
+         distance:physical?.distance??null,solidId:physical?.solidId??null,result:'NO_PHYSICAL_HIT'};
+       (evidence.directions as unknown[]).push(row);
+@@ -1572,6 +1587,12 @@
+       row.threshold=continuing?-.12:tuning.wallAttachInputThreshold;
+       row.result='INPUT_NOT_TOWARD_WALL';
+       if(towardAmount<(continuing?-.12:tuning.wallAttachInputThreshold))continue;
++      // A supplemental ray cannot bridge a neutral stripe on the old face.
++      // The new face must be genuinely distinct and input-directed.
++      if(corner&&(!previous||!f4WallCornerContactEligible(this.desired,previous.normal,outward,
++        tuning.wallAttachInputThreshold))){
++        row.result='CORNER_FACE_REJECTED';continue;
++      }
+       evidence.result='ATTACHED';row.result='ATTACHED';
+       return {sample:actual,outward,towardAmount};
+     }
+diff --git a/src/player/F4WallCornerIntent.mjs b/src/player/F4WallCornerIntent.mjs
+new file mode 100644
+--- /dev/null
++++ b/src/player/F4WallCornerIntent.mjs
+@@ -0,0 +1,29 @@
++// Additional short physical probe directions, not contact authority.
++// Only while moving along a previously attached wall. Never extend reach.
++const unit=v=>{
++ if(!v||![v.x,v.z].every(Number.isFinite))return null;
++ const length=Math.hypot(v.x,v.z);
++ return length>1e-8?{x:v.x/length,z:v.z/length}:null;
++};
++export function f4WallCornerDirections(desired,previousNormal){
++ const d=unit(desired),n=unit(previousNormal);
++ if(!d||!n||Math.hypot(desired.x,desired.z)<.35)return [];
++ const tangent=Math.abs(d.x*n.z-d.z*n.x);
++ if(tangent<.55)return [];
++ // Rotate around current input, never around a distant target.
++ const c=Math.cos(Math.PI/6),s=Math.sin(Math.PI/6);
++ return [{x:d.x*c-d.z*s,z:d.x*s+d.z*c},
++         {x:d.x*c+d.z*s,z:-d.x*s+d.z*c}];
++}
++export function f4WallCornerContactEligible(desired,previousNormal,newNormal,threshold){
++ const d=unit(desired),p=unit(previousNormal),n=unit(newNormal);
++ if(!d||!p||!n||!Number.isFinite(threshold)||threshold<=0||threshold>1||
++    Math.abs(newNormal.y??0)>.15||Math.abs(previousNormal.y??0)>.15)return false;
++ // No alternate sample on the same plane or a parallel opposite wall:
++ // a neutral/enemy cell at the current physical contact stays a veto.
++ if(Math.abs(p.x*n.x+p.z*n.z)>.80)return false;
++ return -(desired.x*n.x+desired.z*n.z)>=threshold;
++}
++export function f4WallCrestSnapAllowed(crestAuthorized,verticalSpeed){
++ return !(crestAuthorized===true&&Number.isFinite(verticalSpeed)&&verticalSpeed>0);
++}
+diff --git a/src/player/F4WallCornerIntent.d.mts b/src/player/F4WallCornerIntent.d.mts
+new file mode 100644
+--- /dev/null
++++ b/src/player/F4WallCornerIntent.d.mts
+@@ -0,0 +1,4 @@
++type Direction={x:number;z:number;y?:number};
++export function f4WallCornerDirections(desired:Direction,previousNormal:Direction):{x:number;z:number}[];
++export function f4WallCornerContactEligible(desired:Direction,previousNormal:Direction,newNormal:Direction,threshold:number):boolean;
++export function f4WallCrestSnapAllowed(crestAuthorized:boolean,verticalSpeed:number):boolean;
