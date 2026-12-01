@@ -1,0 +1,27 @@
+{
+  "name": "browser-ink-tps",
+  "private": true,
+  "version": "0.17.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "tsc -b && vite build",
+    "typecheck": "tsc -b --pretty false",
+    "preview": "vite preview --host 0.0.0.0",
+    "test": "vitest run",
+    "t21:source:prepare": "node scripts/t21-f3g-prepare.mjs"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "0.20.0",
+    "playcanvas": "2.22.1",
+    "recast-navigation": "0.43.1"
+  },
+  "devDependencies": {
+    "typescript": "5.8.3",
+    "vite": "7.1.7",
+    "vitest": "4.1.11"
+  },
+  "overrides": {
+    "rollup": "4.65.1"
+  }
+}
