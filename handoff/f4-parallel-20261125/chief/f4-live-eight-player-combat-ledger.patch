@@ -1,0 +1,544 @@
+diff --git a/src/ai/CpuAgentSystem.ts b/src/ai/CpuAgentSystem.ts
+--- a/src/ai/CpuAgentSystem.ts
++++ b/src/ai/CpuAgentSystem.ts
+@@ -1,4 +1,5 @@
+ import type { CrowdAgent } from 'recast-navigation';
++import {F4MatchCombatLedger,type F4Attack,type F4CombatActor} from '../combat/F4MatchCombatLedger.mjs';
+ import {CpuZipMotion,selectCpuZipHook,type CpuZipCandidate,type CpuZipPhysicalStep} from '../special/F4CpuZipMotion.mjs';
+ import {cpuSpecialSightRange} from '../special/F4CpuSpecialTactics.mjs';
+ import {KIT720} from '../special/f4/shared-special-score720-20261125/shared-special-score720.mjs';
+@@ -555,27 +556,27 @@
+   private activeLastTick = false;
+   private f4WholeNavigation = false;
+   private f4HumanSplatTeam:Team.A|Team.B=Team.A;
+-  private readonly f4HumanSplatWeapons=new Map<string,number>();
++  private readonly f4MatchCombat=new F4MatchCombatLedger();
++  private f4CombatRoundOpen=false;
++  public setF4CombatRoundOpen(open:boolean):void{this.f4CombatRoundOpen=open;}
++  private f4CombatRoster(humanWeapon=''):F4CombatActor[]{
++    return [{id:'human',team:this.f4HumanSplatTeam===Team.A?'A':'B',weapon:humanWeapon},
++      ...this.bots.map((b):F4CombatActor=>({id:b.id,team:b.team===Team.A?'A':'B',weapon:b.weaponId}))];
++  }
++  public f4CombatSummary(humanWeapon:string){
++    return this.f4MatchCombat.summary(this.f4CombatRoster(humanWeapon));
++  }
+   public f4HumanSplatSummary(){
+-    const counts={main:0,sub:0,special:0};
+-    const byWeapon:{kind:'main'|'sub'|'special';id:string;count:number}[]=[];
+-    for(const [key,count] of this.f4HumanSplatWeapons){
+-      const split=key.indexOf(':');
+-      const kind=key.slice(0,split) as keyof typeof counts;
+-      const id=key.slice(split+1);
+-      counts[kind]+=count;
+-      byWeapon.push({kind,id,count});
+-    }
+-    return {total:counts.main+counts.sub+counts.special,...counts,byWeapon};
+-  }
+-  private recordF4HumanSplat(bot:CpuBot,previous:number,attack?:{kind:'main'|'sub'|'special';id:string}):void{
+-    // Observe only admitted enemy HP positive -> zero; never alter damage,
+-    // life, paint or the existing direct counters.
+-    if(!this.f4WholeNavigation||!this.f4PlayableTactics||
+-       bot.team===this.f4HumanSplatTeam||!Number.isFinite(previous)||previous<=0||
+-       bot.hp!==0||!attack||!attack.id)return;
+-    const key=attack.kind+':'+attack.id;
+-    this.f4HumanSplatWeapons.set(key,(this.f4HumanSplatWeapons.get(key)??0)+1);
++    const human=this.f4CombatSummary('')[0]!;
++    return {total:human.kills,main:human.main,sub:human.sub,special:human.special,byWeapon:human.byWeapon};
++  }
++  private noteF4CpuDeath(bot:CpuBot,actor?:string,attack?:F4Attack,reason:'UNATTRIBUTED'|'VOID'='UNATTRIBUTED'):void{
++    if(!this.f4WholeNavigation||!this.f4PlayableTactics||!this.f4CombatRoundOpen||bot.hp>0)return;
++    this.f4MatchCombat.record(this.f4CombatRoster(),bot.id,String(bot.f4LifeSerial),actor,attack,reason);
++  }
++  public noteF4HumanDeath(life:string,actor?:string,attack?:F4Attack,reason:'UNATTRIBUTED'|'VOID'='UNATTRIBUTED'):void{
++    if(!this.f4WholeNavigation||!this.f4PlayableTactics||!this.f4CombatRoundOpen)return;
++    this.f4MatchCombat.record(this.f4CombatRoster(),'human',life,actor,attack,reason);
+   }
+   private f4PlayableTactics=false;
+   private f4RoundRemaining:number|null=null;
+@@ -768,6 +769,7 @@
+           // Genuine environmental death, never a human/direct-hit credit.
+           bot.hp=0;
+           bot.lethalHumanDirect=false;
++          this.noteF4CpuDeath(bot,undefined,undefined,'VOID');
+           this.splatBot(bot);
+         }
+         return true;
+@@ -1268,7 +1270,7 @@
+ 
+   public reset(humanTeam: Team.A | Team.B): void {
+     this.f4HumanSplatTeam=humanTeam;
+-    this.f4HumanSplatWeapons.clear();
++    this.f4MatchCombat.reset();this.f4CombatRoundOpen=false;
+     for(const id of this.f4ZipRuns.keys())this.f4NaturalSpecial?.zipEnd(id);
+     this.f4ZipRuns.clear();this.f4ZipRecovery.clear();this.f4Drops.clear();
+     this.clearF4LeadHistory();
+@@ -1951,7 +1953,7 @@
+             bot.position.set(foot.x,foot.y,foot.z);
+             this.phase14qGroundCollision!.syncRealCpuFoot(bot.id,bot.position);
+             if(this.f4VoidCheck?.(bot.position.y,foot.kccGrounded)){
+-              bot.hp=0;bot.lethalHumanDirect=false;this.splatBot(bot);continue;
++              bot.hp=0;bot.lethalHumanDirect=false;this.noteF4CpuDeath(bot,undefined,undefined,'VOID');this.splatBot(bot);continue;
+             }
+             if(this.phase14qGroundCollision?.sourceFootSupport?.(bot.id,bot.position))
+               this.reconcileBlockedT21F2CrowdProxy(bot);
+@@ -2161,7 +2163,7 @@
+       bot.position.set(accepted.x,accepted.y,accepted.z);
+       this.phase14qGroundCollision?.syncRealCpuFoot(bot.id,bot.position);
+       if(this.f4WholeNavigation&&accepted.kccGrounded===false&&this.f4VoidCheck?.(bot.position.y,false)){
+-        bot.hp=0;bot.lethalHumanDirect=false;this.splatBot(bot);continue;
++        bot.hp=0;bot.lethalHumanDirect=false;this.noteF4CpuDeath(bot,undefined,undefined,'VOID');this.splatBot(bot);continue;
+       }
+       if(this.f4FirstSpawn&&!this.f4FirstCpuMoved&&
+          Math.hypot(bot.position.x-this.f4FirstSpawn.x,
+@@ -3291,7 +3293,7 @@
+       }
+       if (bot.hp === 0) {
+         bot.lethalHumanDirect = sourceKind === 'HUMAN';
+-        if(sourceKind==='HUMAN')this.recordF4HumanSplat(bot,previous,humanAttack);
++        this.noteF4CpuDeath(bot,sourceKind==='HUMAN'?'human':actualCpuAttackerId,humanAttack);
+         // F3 SOURCE: real projectile HP-zero must remove the actual CPU
+         // hit-sphere, Rapier actor foot and Crowd agent THIS tick. Otherwise
+         // another genuine shot can collide with an already-dead opponent
+@@ -3318,7 +3320,8 @@
+     nativeSourceCpuCapsuleContact = false,
+     sourceHumanDirectMelee = false,
+     near?: { radius: number; damage: number },
+-    humanAttack?:{kind:'main'|'sub'|'special';id:string}
++    humanAttack?:F4Attack,
++    attackActor?:string
+   ): number {
+     if (radius <= 0 || damage <= 0) return 0;
+     const radiusSq = radius * radius;
+@@ -3384,7 +3387,7 @@
+         if(humanMelee)this.stats.humanCpuDirectHits += 1;
+         if (bot.hp === 0) {
+           bot.lethalHumanDirect = humanMelee;
+-          if(sourceTeam===this.f4HumanSplatTeam)this.recordF4HumanSplat(bot,previous,humanAttack);
++          this.noteF4CpuDeath(bot,attackActor,humanAttack);
+           // Same real F3 source HP lifecycle for native sub/special AoE.
+           // One actual dead body must never absorb a second projectile.
+           if (this.f3dSourceGoals) this.splatBot(bot);
+@@ -6149,6 +6152,7 @@
+     this.f4LeadHistory?.delete(bot.id);
+     if(this.f4WholeNavigation)this.f4Drops.delete(bot.id);
+     if (bot.lifeState === 'SPLATTED') return;
++    this.noteF4CpuDeath(bot);
+     this.f4NaturalSpecial?.splat({actorId:bot.id,team:bot.team,weapon:bot.weaponId,lifeId:String(bot.f4LifeSerial)});
+     this.selectedSourcePaintSaturation.delete(bot.id);
+     this.selectedSourceEmptyAimStreak.delete(bot.id);
+diff --git a/src/projectile/ProjectileSystem.ts b/src/projectile/ProjectileSystem.ts
+--- a/src/projectile/ProjectileSystem.ts
++++ b/src/projectile/ProjectileSystem.ts
+@@ -3,6 +3,7 @@
+ import { f4FlightArrivalTicks } from '../ai/F4FlightLead';
+ import { hasCpuMainWindup } from '../ai/F4CpuCommitment.mjs';
+ import type { CombatTargetSystem } from '../combat/CombatTargetSystem';
++import type {F4Attack} from '../combat/F4MatchCombatLedger.mjs';
+ import type { PlayerResources } from '../combat/PlayerResources';
+ import { GAME_CONFIG } from '../config/game/gameConfig';
+ import {PLAYER_CHARACTER_PHYSICS} from '../player/PlayerCharacterPhysics';
+@@ -461,7 +462,7 @@
+         const damage=accept('human');
+         if(damage>0){
+           const previous=this.resources.currentHp;
+-          this.applyF4SubDirectToHuman(foot,team,damage);
++          this.applyF4SubDirectToHuman(foot,team,damage,actor,{kind:'special',id:'waveBreaker'});
+           hpLoss+=previous-this.resources.currentHp;
+         }
+       }
+@@ -525,7 +526,7 @@
+       const damage = resolveDamage('human',this.currentHumanTeam);
+       if (damage > 0) {
+         const previous = this.resources.currentHp;
+-        this.applyF4SubDirectToHuman(human.point,team,damage);
++        this.applyF4SubDirectToHuman(human.point,team,damage,actor,specialId?{kind:'special',id:specialId}:undefined);
+         hpLoss += previous-this.resources.currentHp;
+       }
+     }
+@@ -538,7 +539,7 @@
+     if (damage > 0) {
+       const before=this.stats.cpuCombatHits;
+       this.applyAreaDamage(point,radius,damage,team,undefined,false,undefined,near,
+-        actor==='human'&&specialId?{kind:'special',id:specialId}:undefined);
++        specialId?{kind:'special',id:specialId}:undefined,actor);
+       if(actor==='human'&&team===this.currentHumanTeam&&this.stats.cpuCombatHits>before){
+         this.f4SpecialSplashHits+=this.stats.cpuCombatHits-before;
+         this.noteF4SpecialDamageCue(point,team);
+@@ -1260,9 +1261,18 @@
+     }
+   }
+ 
+-  public applyF4SubDirectToHuman(point: Vec3, team: Team.A | Team.B, damage: number): void {
++  private applyAttributedHumanDamage(damage:number,team:Team.A|Team.B,actor?:string,attack?:F4Attack):number{
++    const before=this.resources.currentHp;
++    const loss=this.resources.applyDamage(damage);
++    if(this.f4PlayableShooterControls&&this.nativeSourceHumanPhysicalMode!==null&&
++       team!==this.currentHumanTeam&&this.f4HumanLifeId!==null&&before>0&&loss>0&&this.resources.currentHp===0)
++      this.cpuAgents.noteF4HumanDeath(this.f4HumanLifeId,actor,attack);
++    return loss;
++  }
++
++  public applyF4SubDirectToHuman(point: Vec3, team: Team.A | Team.B, damage: number,actor?:string,attack?:F4Attack): void {
+     if (!this.currentHumanDamageable || this.currentHumanTeam === team) return;
+-    const hpLoss = this.resources.applyDamage(damage);
++    const hpLoss = this.applyAttributedHumanDamage(damage,team,actor,attack);
+     this.confirmNativeHumanDamage(hpLoss, point, team);
+     this.recordCpuPlayerDamageHit(hpLoss);
+   }
+@@ -1270,7 +1280,7 @@
+   public applyF4SubBlast(point: Vec3, team: Team.A | Team.B, radius: number, damage: number,
+     near: { radius: number; damage: number }, actor?:string, subId?:string): void {
+     this.applyAreaDamage(point, radius, damage, team, undefined, false, undefined, near,
+-      actor===undefined&&subId?{kind:'sub',id:subId}:undefined);
++      subId?{kind:'sub',id:subId}:undefined,subId?actor??'human':undefined);
+   }
+ 
+   public applyExternalAreaDamage(
+@@ -1870,7 +1880,7 @@
+                 this.stats.playerWeaponAction = 'GUARD_BREAK';
+               }
+             } else {
+-              const hpLoss=this.resources.applyDamage(shotDamage);
++              const hpLoss=this.applyAttributedHumanDamage(shotDamage,slot.team,slot.sourceId,slot.f4Attack);
+               applied = hpLoss;
+               if(this.physics.hasF4WholeResearchTrimesh&&slot.sourceKind==='CPU'&&slot.team!==team&&hpLoss>0){
+                 this.f4EnemyProjectileEvidence.humanHpLossContacts++;
+@@ -2497,7 +2507,7 @@
+       const human = actor === 'human' ? null : this.findNativeSourceHumanPhysicalHit(from, to, team);
+       const limit = (block?.distance ?? Infinity) - GAME_CONFIG.combat.hitPriorityEpsilonMeters;
+       if (human && human.distance < Math.min(limit, cpu?.distance ?? Infinity)) {
+-        const damage = this.resources.applyDamage(contactDamage);
++        const damage = this.applyAttributedHumanDamage(contactDamage,team,actor,{kind:'main',id:profile.id});
+         this.confirmNativeHumanDamage(damage, human.point, team);
+         this.recordCpuPlayerDamageHit(damage);
+         (this.contactHitFrames ??= new Map()).set(actor, this.b367NativeFrame);
+@@ -2977,7 +2987,7 @@
+       const human = excluded.has('human') ? null : this.findNativeSourceHumanPhysicalHit(from,to,canopy.team,0.025);
+       const clear = stage?.distance ?? Infinity;
+       if (human && human.distance < Math.min(clear,cpu?.distance ?? Infinity)) {
+-        const hp = this.resources.applyDamage(30);
++        const hp = this.applyAttributedHumanDamage(30,canopy.team,canopy.owner,{kind:'main',id:'canopy-guard'});
+         this.confirmNativeHumanDamage(hp,human.point,canopy.team);
+         this.recordCpuPlayerDamageHit(hp);
+         if (hp > 0) {
+@@ -3425,7 +3435,7 @@
+           }
+           return finish(player.distance);
+         }
+-        const hpLoss=this.resources.applyDamage(damage);
++        const hpLoss=this.applyAttributedHumanDamage(damage,team,actor,{kind:'main',id:profile.id});
+         this.confirmNativeHumanDamage(hpLoss,player.point,team);
+         this.recordCpuPlayerDamageHit(hpLoss);
+         hitCombat=true;
+@@ -3974,7 +3984,7 @@
+     const center = request.bodyPosition.clone()
+       .add(forward.clone().mulScalar(1.25));
+ 
+-    this.applyMeleeDamage(center,1.55,58,request.team,request.origin);
++    this.applyMeleeDamage(center,1.55,58,request.team,request.origin,false,request.sourceId,profile.id);
+     const originalFoot=request.sourceInkTransaction?
+       this.sourceOriginalCpuMeleePaintFoot(request.bodyPosition):null;
+     if(!request.sourceInkTransaction||originalFoot)this.paintFan(
+@@ -4023,7 +4033,7 @@
+     );
+     const contact = request.bodyPosition.clone()
+       .add(forward.clone().mulScalar(0.72));
+-    this.applyMeleeDamage(contact,0.88,38,request.team,request.origin);
++    this.applyMeleeDamage(contact,0.88,38,request.team,request.origin,false,request.sourceId,profile.id);
+   }
+ 
+   private executeCpuBrushSwipe(
+@@ -4040,7 +4050,7 @@
+     const center = request.bodyPosition.clone()
+       .add(forward.clone().mulScalar(1.05));
+ 
+-    this.applyMeleeDamage(center,1.22,24,request.team,request.origin);
++    this.applyMeleeDamage(center,1.22,24,request.team,request.origin,false,request.sourceId,profile.id);
+     const originalFoot=request.sourceInkTransaction?
+       this.sourceOriginalCpuMeleePaintFoot(request.bodyPosition):null;
+     if(!request.sourceInkTransaction||originalFoot)this.paintFan(
+@@ -4213,7 +4223,7 @@
+       meleeRadius,
+       meleeDamage,
+       request.team,
+-      request.origin
++      request.origin,false,request.sourceId,profile.id
+     );
+     const originalFoot=request.sourceInkTransaction?
+       this.sourceOriginalCpuMeleePaintFoot(request.bodyPosition):null;
+@@ -4405,7 +4415,7 @@
+         combatDistance
+       );
+       if (combatKind === 'CPU' && cpuHit) {
+-        this.cpuAgents.applyProjectileHit(cpuHit,damage,'CPU',request.sourceId);
++        this.cpuAgents.applyProjectileHit(cpuHit,damage,'CPU',request.sourceId,{kind:'main',id:profile.id});
+       } else if (combatKind === 'PLAYER') {
+         if (
+           guarding &&
+@@ -4424,7 +4434,7 @@
+             this.stats.playerWeaponAction = 'GUARD_BREAK';
+           }
+         } else {
+-          const hpLoss=this.resources.applyDamage(damage);
++          const hpLoss=this.applyAttributedHumanDamage(damage,request.team,request.sourceId,{kind:'main',id:profile.id});
+           this.confirmNativeHumanDamage(hpLoss,endPoint,request.team);
+           this.recordCpuPlayerDamageHit(hpLoss);
+         }
+@@ -4602,7 +4612,7 @@
+         const scale = terrain ? 0.5 : 1;
+         this.applyAreaDamage(center, slot.blastRadius * scale, slot.blastDamage * scale,
+           slot.team, undefined, false, slot.sourceKind === 'HUMAN' ? slot.weaponId : undefined,undefined,
+-          slot.sourceKind==='HUMAN'?slot.f4Attack:undefined);
++          slot.f4Attack,slot.sourceId);
+         this.enqueueF4BurstPaint(center, slot.team, slot.sourceId,
+           terrain ? 1.25 : 2.15, terrain ? 0.66 : 0.88, true,PaintEventType.Bomb,slot.f4GaugeLaunchLife);
+         if(this.physics?.hasF4WholeResearchTrimesh)this.feedback.subBurst(slot.team,center,slot.blastRadius*scale);
+@@ -4611,7 +4621,7 @@
+       this.applyAreaDamage(point,slot.blastRadius,slot.blastDamage,
+         slot.team,undefined,false,
+         slot.sourceKind==='HUMAN'?slot.weaponId:undefined,undefined,
+-        slot.sourceKind==='HUMAN'?slot.f4Attack:undefined);
++        slot.f4Attack,slot.sourceId);
+       this.paintWorldStamp(
+         slot.team,
+         point,
+@@ -4689,7 +4699,7 @@
+       this.applyAreaDamage(center,burst.radius,burst.damage,
+         burst.team,undefined,false,
+         burst.source===PaintSource.Human?burst.weaponId:undefined,undefined,
+-        burst.source===PaintSource.Human?{kind:'main',id:burst.weaponId}:undefined);
++        {kind:'main',id:burst.weaponId},burst.source===PaintSource.Human?'human':burst.actorId);
+       if (burst.contactNormal) {
+         this.enqueueF4BurstPaint(center, burst.team, burst.actorId ?? 'human',
+           0.85, burst.paintRadius, false,PaintEventType.Bomb,burst.f4GaugeLaunchLife);
+@@ -4742,7 +4752,8 @@
+     /** Real HUMAN MAIN projectile explosion or STRINGER fuse only. */
+     sourceHumanExplosiveWeaponId?:WeaponId,
+     near?: { radius: number; damage: number },
+-    humanAttack?:{kind:'main'|'sub'|'special';id:string}
++    humanAttack?:F4Attack,
++    attackActor?:string
+   ): void {
+     // In the selected 25/17/26/0 physical SOURCE round, real Rapier
+     // cover blocks blast HP too, not only melee HP. This reads existing
+@@ -4770,7 +4781,7 @@
+     this.cpuAgents.applyAreaDamage(point,radius,damage,team,meleeClear,
+       this.nativeSourceHumanPhysicalMode!==null,
+       sourceHumanMelee&&!!meleeClear&&team===this.currentHumanTeam,near,
+-      team===this.currentHumanTeam?humanAttack:undefined);
++      humanAttack,attackActor);
+     if(sourceHumanSplash&&Number.isFinite(realHitsBefore)&&
+        this.stats.cpuCombatHits>realHitsBefore&&
+        this.nativeSourceHumanSplashCueFrame!==this.b367NativeFrame){
+@@ -4853,7 +4864,7 @@
+       return;
+     }
+ 
+-    const hpLoss=this.resources.applyDamage(damage);
++    const hpLoss=this.applyAttributedHumanDamage(damage,team,attackActor,humanAttack);
+     this.confirmNativeHumanDamage(hpLoss,point,team);
+     this.recordCpuPlayerDamageHit(hpLoss);
+   }
+@@ -4864,11 +4875,13 @@
+     damage: number,
+     team: Team.A | Team.B,
+     sourceMeleeOrigin?:Vec3,
+-    sourceHumanMelee=false
++    sourceHumanMelee=false,
++    cpuActor?:string,cpuWeapon?:WeaponId
+   ): void {
+     this.applyAreaDamage(point,radius,damage,team,sourceMeleeOrigin,
+       sourceHumanMelee,undefined,undefined,
+-      sourceHumanMelee?{kind:'main',id:this.currentPlayerWeapon.id}:undefined);
++      sourceHumanMelee?{kind:'main',id:this.currentPlayerWeapon.id}:cpuWeapon?{kind:'main',id:cpuWeapon}:undefined,
++      sourceHumanMelee?'human':cpuActor);
+   }
+ 
+   private paintFan(
+diff --git a/src/subweapon/SubWeaponSystem.ts b/src/subweapon/SubWeaponSystem.ts
+--- a/src/subweapon/SubWeaponSystem.ts
++++ b/src/subweapon/SubWeaponSystem.ts
+@@ -512,7 +512,7 @@
+       }
+     } else if (!enemy && human && human.distance+1e-5<blocker &&
+         state.elapsed-(curling.lastContact.get('human')??-40)>=40) {
+-      this.f4Runtime!.applyF4SubDirectToHuman(human.point,slot.team,20);
++      this.f4Runtime!.applyF4SubDirectToHuman(human.point,slot.team,20,state.actor,{kind:'sub',id:slot.subId});
+       curling.lastContact.set('human',state.elapsed);
+     }
+     if (shield && shield.distance<(stage?.distance??Infinity)) {
+@@ -752,7 +752,7 @@
+             this.cpuAgents.applyProjectileHit(cpu,rule.direct,state.actor?'CPU':'HUMAN',state.actor,{kind:'sub',id:slot.subId});
+             slot.position.copy(cpu.point);
+           } else if (human) {
+-            this.f4Runtime!.applyF4SubDirectToHuman(human.point,slot.team,rule.direct);
++            this.f4Runtime!.applyF4SubDirectToHuman(human.point,slot.team,rule.direct,state.actor,{kind:'sub',id:slot.subId});
+             slot.position.copy(human.point);
+           }
+           this.explodeF4Bomb(slot, profile);
+diff --git a/src/app/UndertowF3PlayablePreviewApp.ts b/src/app/UndertowF3PlayablePreviewApp.ts
+--- a/src/app/UndertowF3PlayablePreviewApp.ts
++++ b/src/app/UndertowF3PlayablePreviewApp.ts
+@@ -6697,6 +6697,7 @@
+     }
+     const nextSpecialTick=Math.min(10800,Math.round((180-this.remainingSeconds)*60)+1);
+     const naturalSpecial=this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe;
++    this.cpu.setF4CombatRoundOpen(naturalSpecial&&this.matchState==='PLAYING'&&!this.stopReason);
+     if(naturalSpecial&&this.f4Special){
+      this.f4Special.setNaturalOpen(this.ink.readF4ProvisionalTurf()?.status==='LIVE'&&this.matchState==='PLAYING'&&!this.stopReason);
+      this.f4Special.syncNaturalActor({actorId:'human',lifeId:String(this.f4SpecialLife),team:Team.A,weapon:profile.id},alive);
+@@ -6780,6 +6781,7 @@
+          PLAYER_CHARACTER_PHYSICS.squidTopOffsetFromBodyMeters:PLAYER_CHARACTER_PHYSICS.humanFootOffsetMeters),
+         this.stats.playerGrounded)){
+      this.resources.applyDamage(this.resources.currentHp);
++     if(this.resources.currentHp===0)this.cpu.noteF4HumanDeath(String(this.f4SpecialLife),undefined,undefined,'VOID');
+      alive=false;
+      this.canvas.dataset.t21F4LastVoidSplatTick=String(frame);
+     }
+@@ -7136,6 +7138,7 @@
+       this.input.setCombatInputActive(false);
+       this.f4CurlingHeldFrames=null;
+       this.humanSplats++;
++      if(this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe)this.cpu.noteF4HumanDeath(String(this.f4SpecialLife));
+       this.f4Special?.cancelActor("human",f4RoundTick);
+       if(naturalSpecial)this.f4Special?.syncNaturalActor({actorId:'human',lifeId:String(this.f4SpecialLife),team:Team.A,weapon:profile.id},false);
+       this.player.cancelF4ZipResearch('HUMAN_SPLATTED');
+@@ -10624,6 +10627,7 @@
+       cpuLifecycle:{actors:this.traffic.nativeCpuLifecycleFrames(),
+        splats:this.stats.cpuSplats,respawns:this.stats.cpuRespawns,
+        transitions:this.b367Timeline.nativeF4LifeTransitions()},
++      combatRoster:this.cpu.f4CombatSummary(this.projectiles.currentPlayerWeapon.id),
+       combatTotals:{cpuShots:this.stats.cpuShots,cpuCombatHits:this.stats.cpuCombatHits,
+        humanShots:this.stats.shotsFired},
+       projectile:this.projectiles.f4ActualEnemyProjectileEvidence(),aim:this.cpu.f4AimEvidenceSnapshot(),
+@@ -10646,6 +10650,7 @@
+     matchSummary:state.matchState==='TIME_UP'?{
+      directHits:state.humanCpuDirectHits,directSplats:state.humanCpuDirectSplats,
+      attributedSplats:this.cpu.f4HumanSplatSummary(),
++     combatRoster:this.cpu.f4CombatSummary(f4Weapon.id),
+      deaths:state.humanSplats,respawns:state.humanRespawns,
+      changedCells:state.b23HumanInkFeedback.humanChangedCells
+     }:null,
+diff --git a/src/app/F4MatchFlowExtras.mjs b/src/app/F4MatchFlowExtras.mjs
+--- a/src/app/F4MatchFlowExtras.mjs
++++ b/src/app/F4MatchFlowExtras.mjs
+@@ -31,6 +31,16 @@
+  if(valid(changedCells))rows.push({label:'自分の実塗装変更セル',value:changedCells});
+  return rows;
+ }
++export function f4CombatRosterRows(rows){
++ const valid=n=>Number.isSafeInteger(n)&&n>=0;
++ if(!Array.isArray(rows)||rows.length!==8||new Set(rows.map(r=>r?.id)).size!==8||
++    rows.filter(r=>r?.id==='human').length!==1||rows.filter(r=>r?.team==='A').length!==4||rows.filter(r=>r?.team==='B').length!==4)return [];
++ if(rows.some(r=>!r||typeof r.id!=='string'||!r.id||typeof r.weapon!=='string'||!r.weapon||
++    ![r.kills,r.deaths,r.main,r.sub,r.special,r.voidDeaths,r.unknownDeaths].every(valid)||
++    r.kills!==r.main+r.sub+r.special||r.voidDeaths+r.unknownDeaths>r.deaths))return [];
++ const kills=rows.reduce((s,r)=>s+r.kills,0),deaths=rows.reduce((s,r)=>s+r.deaths,0),other=rows.reduce((s,r)=>s+r.voidDeaths+r.unknownDeaths,0);
++ return kills+other===deaths?rows.map(r=>({...r})):[];
++}
+ const F4_MATCH_FLOW_CSS="\n.f4-flow-picker[hidden],.f4-flow-stats[hidden],.f4-flow-tile[hidden]{display:none!important}\n.f4-flow-picker{pointer-events:auto;margin:8px 0 14px;text-align:left}\n.f4-flow-heading{font:750 11px/1.4 system-ui;color:#d8e6ed;margin:0 0 6px}\n.f4-flow-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}\n.f4-flow-weapon{pointer-events:auto;min-width:0;min-height:48px;box-sizing:border-box;padding:5px 6px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;border:1px solid #7298aa66;border-radius:7px;background:#102c3b;color:#f3f9fc;text-align:left;cursor:pointer;font:650 11px/1.2 system-ui;overflow-wrap:anywhere}\n.f4-flow-class{color:#b6ceda;font-size:9px}\n.f4-flow-weapon[aria-pressed=\"true\"]{border-color:#9df3ff;background:#215468;box-shadow:inset 0 0 0 1px #9df3ff}\n.f4-flow-weapon[aria-pressed=\"true\"] .f4-flow-class{color:#d7ffff}\n.f4-flow-weapon:focus-visible{outline:3px solid #ffd269;outline-offset:1px}\n.f4-flow-weapon:disabled{cursor:default;opacity:.6}\n.f4-flow-stats{margin:14px 0 8px;padding:14px;border:1px solid #79a5b755;border-radius:10px;background:#102635;color:#eaf4f9;font:650 12px/1.4 system-ui}\n.f4-flow-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:9px}\n.f4-flow-tile{display:flex;flex-direction:column;gap:5px;padding:9px;border-radius:6px;background:#071c29}\n.f4-flow-tile strong{font-size:24px;font-weight:850;font-variant-numeric:tabular-nums}\n.f4-flow-tile span,.f4-flow-note{color:#bed0da;font-size:11px}\n.f4-flow-note{margin-top:9px}\n@media(max-width:380px){.f4-flow-choices{grid-template-columns:repeat(2,minmax(0,1fr))}}\n\n.f4-flow-weapon[hidden],.f4-flow-note[hidden],.f4-flow-controls[hidden]{display:none!important}\n.f4-flow-icon{display:block;width:100%;height:28px;color:#a8dbe6;flex:none}\n.f4-flow-weapon[aria-pressed=\"true\"] .f4-flow-icon{color:#e3fbff}\n.f4-flow-controls{margin:8px 0;padding:9px 10px;border:1px solid #779cac55;border-radius:8px;color:#e4f1f6;background:#0b2330;font:600 11px/1.55 system-ui}\n.f4-flow-controls strong{display:block;font-size:12px;margin-bottom:3px}\n.f4-flow-controls span{display:block}\n.f4-flow-export{width:100%;margin:8px 0;align-items:center;text-align:center;min-height:40px}\n";
+ // Player-controlled export; never advances or certifies a match.
+ // Compact authored silhouettes: weapon identity only, never range or damage.
+@@ -87,7 +97,9 @@
+  const stats=make('section','f4-flow-stats');stats.hidden=true;stats.setAttribute('aria-label','自分の実戦績');
+  const statTitle=make('strong','');statTitle.textContent='今回の実戦績';
+  const statNote=make('div','f4-flow-note');statNote.textContent='実HPが0になった攻撃元確認済みの撃破内訳と既存直撃・塗装診断。未帰属の撃破や正式個人得点は含みません。';
+- const tiles=make('div','f4-flow-tiles');stats.append(statTitle,tiles,statNote);
++ const tiles=make('div','f4-flow-tiles');
++ const roster=make('section','f4-flow-roster');roster.hidden=true;
++ roster.setAttribute('aria-label','全8人の実戦績');stats.append(statTitle,tiles,statNote,roster);
+  const scroll=finish.querySelector('#t21-f3-b59-scroll-stats');
+  if(scroll)scroll.insertBefore(stats,scroll.querySelector('#t21-f3-b59-final-stats'));
+  let current=null,disposed=false;
+@@ -164,10 +176,24 @@
+   pause.insertBefore(grid,label.nextSibling);
+   select.addEventListener('change',sync);
+  }
++ let lastRoster='';
++ const renderRoster=rows=>{
++  const data=f4CombatRosterRows(rows),key=JSON.stringify(data);
++  hide(roster,!data.length);if(key===lastRoster)return;lastRoster=key;
++  roster.replaceChildren();if(!data.length)return;
++  const title=make('h3','f4-flow-heading');title.textContent='全8人の実戦績 · 撃破 / デス';roster.append(title);
++  const table=doc.createElement('table');table.style.cssText='width:100%;border-collapse:collapse;text-align:left;font:600 11px/1.6 system-ui';
++  const header=table.createTHead().insertRow();for(const label of ['選手','ブキ','撃破','デス','落下','不明']){const th=doc.createElement('th');th.scope='col';th.textContent=label;header.append(th);}
++  const body=table.createTBody();for(const team of ['A','B'])for(const r of data.filter(r=>r.team===team)){
++   const row=body.insertRow();row.style.borderTop='1px solid #79a5b744';
++   for(const value of [team+' · '+(r.id==='human'?'自分':r.id),r.weapon,r.kills,r.deaths,r.voidDeaths,r.unknownDeaths])row.insertCell().textContent=String(value);
++  }roster.append(table);
++ };
+  const renderStats=frame=>{
+   const visible=frame.playerView===true&&frame.matchState==='TIME_UP'&&!frame.stopped&&!finish.hidden&&
+    finish.dataset.t21B59State==='FINISHED'&&!!scroll;
+   const data=visible?f4MatchStats(frame.matchSummary):[];
++  renderRoster(visible?frame.matchSummary?.combatRoster:null);
+   hide(stats,!data.length);
+   if(!data.length)return;
+   for(const {label,value} of data){
+diff --git a/src/app/F4MatchFlowExtras.d.mts b/src/app/F4MatchFlowExtras.d.mts
+--- a/src/app/F4MatchFlowExtras.d.mts
++++ b/src/app/F4MatchFlowExtras.d.mts
+@@ -1,7 +1,9 @@
+ import {installF4PlayerPresentation} from './F4PlayerPresentation.mjs';
+ type Base=ReturnType<typeof installF4PlayerPresentation>;
+ type Frame=Parameters<Base['render']>[0];
+-type Summary={directHits?:number;directSplats?:number;deaths?:number;respawns?:number;changedCells?:number;attributedSplats?:{total:number;main:number;sub:number;special:number}};
++import type {F4CombatRow} from '../combat/F4MatchCombatLedger.mjs';
++export function f4CombatRosterRows(rows:unknown):F4CombatRow[];
++type Summary={directHits?:number;directSplats?:number;deaths?:number;respawns?:number;changedCells?:number;attributedSplats?:{total:number;main:number;sub:number;special:number};combatRoster?:F4CombatRow[]};
+ export function f4PickerOptions(options:ArrayLike<{value:string;textContent:string|null;disabled:boolean}>|null|undefined):{id:string;category:string;name:string}[]|null;
+ export function f4CanPick(frame:Pick<Frame,'playerView'|'matchState'|'paused'|'stopped'>|null,gate:{menuState?:string;menuVisible:boolean;selectEnabled:boolean;pointerLocked:boolean}):boolean;
+ export function f4MatchStats(summary:Summary|null|undefined):{label:string;value:number}[];
+diff --git a/src/combat/F4MatchCombatLedger.mjs b/src/combat/F4MatchCombatLedger.mjs
+new file mode 100644
+--- /dev/null
++++ b/src/combat/F4MatchCombatLedger.mjs
+@@ -0,0 +1,35 @@
++// Actual match presentation only; never controls HP, respawn, paint or winner.
++const validAttack=a=>a&&['main','sub','special'].includes(a.kind)&&typeof a.id==='string'&&a.id.length>0;
++export class F4MatchCombatLedger {
++  #events=new Map();
++  reset(){this.#events.clear();}
++  record(roster,victim,life,source,attack,reason='UNATTRIBUTED'){
++    const target=roster.find(a=>a.id===victim);
++    if(!target||typeof life!=='string'||!life)return false;
++    const key=JSON.stringify([victim,life]);
++    if(this.#events.has(key))return false;
++    const attacker=roster.find(a=>a.id===source);
++    const attributed=reason!=='VOID'&&attacker&&attacker.id!==victim&&
++      attacker.team!==target.team&&validAttack(attack);
++    this.#events.set(key,{victim,life,source:attributed?attacker.id:null,
++      attack:attributed?{kind:attack.kind,id:attack.id}:null,
++      reason:attributed?'COMBAT':reason==='VOID'?'VOID':'UNATTRIBUTED'});
++    return true;
++  }
++  summary(roster){
++    const rows=roster.map(a=>({...a,kills:0,deaths:0,main:0,sub:0,special:0,voidDeaths:0,unknownDeaths:0,byWeapon:[]}));
++    const byId=new Map(rows.map(a=>[a.id,a]));
++    for(const e of this.#events.values()){
++      const target=byId.get(e.victim);
++      if(target){target.deaths++;if(e.reason==='VOID')target.voidDeaths++;
++        else if(e.reason==='UNATTRIBUTED')target.unknownDeaths++;}
++      const actor=byId.get(e.source);
++      if(actor&&e.attack){actor.kills++;actor[e.attack.kind]++;
++        let weapon=actor.byWeapon.find(w=>w.kind===e.attack.kind&&w.id===e.attack.id);
++        if(!weapon){weapon={...e.attack,count:0};actor.byWeapon.push(weapon);}
++        weapon.count++;
++      }
++    }
++    return rows;
++  }
++}
+diff --git a/src/combat/F4MatchCombatLedger.d.mts b/src/combat/F4MatchCombatLedger.d.mts
+new file mode 100644
+--- /dev/null
++++ b/src/combat/F4MatchCombatLedger.d.mts
+@@ -0,0 +1,8 @@
++export type F4Attack={kind:'main'|'sub'|'special';id:string};
++export type F4CombatActor={id:string;team:'A'|'B';weapon:string};
++export type F4CombatRow=F4CombatActor&{kills:number;deaths:number;main:number;sub:number;special:number;voidDeaths:number;unknownDeaths:number;byWeapon:(F4Attack&{count:number})[]};
++export class F4MatchCombatLedger {
++  reset():void;
++  record(roster:readonly F4CombatActor[],victim:string,life:string,source:string|null|undefined,attack?:F4Attack,reason?:'UNATTRIBUTED'|'VOID'):boolean;
++  summary(roster:readonly F4CombatActor[]):F4CombatRow[];
++}
