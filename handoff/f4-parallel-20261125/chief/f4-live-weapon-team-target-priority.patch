@@ -1,0 +1,135 @@
+diff --git a/src/ai/CpuAgentSystem.ts b/src/ai/CpuAgentSystem.ts
+--- a/src/ai/CpuAgentSystem.ts
++++ b/src/ai/CpuAgentSystem.ts
+@@ -5610,8 +5610,11 @@
+          bot.position.x,bot.position.y,bot.position.z].every(Number.isFinite)&&
+         Math.abs(humanPosition.y-bot.position.y)<=2.4&&
+         horizontalDistanceSq(bot.position,humanPosition)<=36;
+-      const preferred=hitAttacker??
+-        (nearRealHuman||bot.role==='SKIRMISHER'?'HUMAN':null);
++      const playableMain=this.f4WholeNavigation&&this.f4PlayableTactics&&nativeMainWeaponOnly;
++      // Normal playable main fire no longer prioritizes the human merely
++      // for being human. Retaliation from real HP loss remains available.
++      const preferred=hitAttacker??(playableMain?null:
++        (nearRealHuman||bot.role==='SKIRMISHER'?'HUMAN':null));
+       const preferredRange=this.f4WholeNavigation&&hitAttacker?maxMainRange:12;
+       const preferredVisibleEnemy=this.f4WholeNavigation?
+         reachablePreference(origin,candidates,preferred,Math.min(maxMainRange,preferredRange)):preferred;
+@@ -5619,6 +5622,16 @@
+       // must not inherit or overwrite the generic long-range sub/kit lock.
+       const cacheKey=this.f4WholeNavigation?bot.id+(nativeMainWeaponOnly?':main':f4SightLimit!==undefined?':special':':kit'):bot.id;
+       const old=this.b181CachedCombat.get(cacheKey);
++      const tactics=playableMain?{
++        weaponClass:weaponProfile(bot.weaponId,true).weaponClass,
++        retainedTarget:old&&this.b181NativeFrame-old.frame<16?old.actorId:null,
++        allyTargets:this.bots.filter(a=>a.id!==bot.id&&a.team===bot.team&&
++          a.lifeState==='ACTIVE'&&this.liveSourceCombatOpponent(a)&&
++          !a.f4RecoveringHp&&!a.f4RecoveringInk).flatMap(a=>{
++            const sight=this.b181CachedCombat.get(a.id+':main');
++            return sight?.actorId&&this.b181NativeFrame-sight.frame<8?[sight.actorId]:[];
++          })
++      }:undefined;
+       if(old&&this.b181NativeFrame-old.frame<8&&
+          (!preferredVisibleEnemy||old.actorId===preferredVisibleEnemy)){
+         if(old.actorId!==null){
+@@ -5648,7 +5661,7 @@
+       }
+       const result=this.f4WholeNavigation?
+         chooseF4PhysicalSight(origin,candidates,combatRay,preferredVisibleEnemy,
+-          maxMainRange,hitAttacker?maxMainRange:12):
++          maxMainRange,hitAttacker?maxMainRange:12,tactics):
+         chooseB181OriginalSourceSight(origin,candidates,combatRay,
+           preferredVisibleEnemy,maxMainRange);
+       this.b181ActualStageRays+=result.rays;
+diff --git a/src/app/UndertowF3SourceTraffic.ts b/src/app/UndertowF3SourceTraffic.ts
+--- a/src/app/UndertowF3SourceTraffic.ts
++++ b/src/app/UndertowF3SourceTraffic.ts
+@@ -1657,7 +1657,18 @@
+    const blocked=(from:Readonly<{x:number;y:number;z:number}>,to:Readonly<{x:number;y:number;z:number}>)=>
+     !!this.physics!.castStageSegment(new Vec3(from.x,from.y,from.z),
+      new Vec3(to.x,to.y,to.z),'ink-projectile');
+-   const main=chooseF4PhysicalSight(muzzle,candidates,blocked,attacker,range,range);
++   const old=this.f4LastSeenOpponent.get(bot.id);
++   const tactics=this.f4PlayableRecovery?{
++    weaponClass:weaponProfile(bot.weaponId,true).weaponClass,
++    retainedTarget:old&&this.b137NativeTick-old.tick<16?old.id:null,
++    allyTargets:this.bots.filter(a=>a.id!==bot.id&&a.team===bot.team&&
++     sourceNativeLiveRejoinedCpu(a,this.physicallyRejoined)&&
++     !a.f4RecoveringHp&&!a.f4RecoveringInk).flatMap(a=>{
++      const seen=this.f4LastSeenOpponent.get(a.id);
++      return seen&&this.b137NativeTick-seen.tick<16?[seen.id]:[];
++     })
++   }:undefined;
++   const main=chooseF4PhysicalSight(muzzle,candidates,blocked,attacker,range,range,tactics);
+    // A distant attacker must not pull a CPU away from a real firing lane.
+    // Only search beyond main range if no physically visible main target exists.
+    if(!lookBeyondWeapon||main.target||sightRange<=range)return main;
+diff --git a/src/ai/F4CpuAttackPolicy.mjs b/src/ai/F4CpuAttackPolicy.mjs
+--- a/src/ai/F4CpuAttackPolicy.mjs
++++ b/src/ai/F4CpuAttackPolicy.mjs
+@@ -35,10 +35,40 @@
+ }
+ 
+ 
++// Provisional weapon-class tactics: rank only real body samples that the
++// existing physical sight selector subsequently verifies. Never grant a hit.
++// Short-range weapons favor closing threats; anchors favor a usable lane
++// near their outer envelope, but still respond to immediate pressure.
++const tacticalProfiles=Object.freeze({
++ SHOOTER:[.48,.30,.14],DUALIES:[.37,.22,.13],
++ CHARGER:[.79,.85,.10],SPLATLING:[.72,.70,.12],
++ SLOSHER:[.55,.45,.15],BLASTER:[.66,.65,.12],
++ ROLLER:[.30,.20,.11],BRUSH:[.24,.15,.10],
++ BRELLA:[.48,.40,.20],STRINGER:[.78,.78,.12],
++ SPLATANA:[.40,.32,.14]
++});
++function f4TargetOrder(id,d,reach,tactics){
++ const profile=tacticalProfiles[tactics?.weaponClass];
++ if(!Array.isArray(profile))return {urgent:0,score:d};
++ const [ideal,bandWeight,focus]=profile;
++ const fraction=d/reach;
++ // A threat near the muzzle outranks strategic preferences. The caller's
++ // actual stage ray still decides whether that threat is exposed.
++ const urgent=d<=Math.min(2.4,Math.max(.85,reach*.22))?1:0;
++ if(urgent)return {urgent,score:fraction};
++ const votes=Array.isArray(tactics.allyTargets)?
++  tactics.allyTargets.filter(x=>x===id).length:0;
++ // One existing ally engagement is useful. Avoid three bots committing to
++ // a single target when another nearly equivalent exposed lane exists.
++ const teamwork=votes===1?-focus:votes>=2?.12:0;
++ const retained=tactics.retainedTarget===id?-.055:0;
++ return {urgent,score:fraction*.55+Math.abs(fraction-ideal)*bandWeight+teamwork+retained};
++}
++
+ // F4 terrain is multi-level. A fixed original-source vertical band can
+ // exclude a genuinely reachable exposed body. Use a conservative 3D
+ // weapon envelope and the caller's actual stage ray, never a hit grant.
+-export function chooseF4PhysicalSight(origin,candidates,blocked,preferred=null,range=32,preferenceRange=12){
++export function chooseF4PhysicalSight(origin,candidates,blocked,preferred=null,range=32,preferenceRange=12,tactics){
+  const empty={actorId:null,target:null,rays:0,coverRejects:0};
+  const valid=p=>!!p&&[p.x,p.y,p.z].every(Number.isFinite);
+  if(!valid(origin)||!Array.isArray(candidates)||typeof blocked!=='function'||!Number.isFinite(range)||range<=0)return empty;
+@@ -47,7 +77,10 @@
+  const ordered=candidates.filter(c=>c?.id&&valid(c.body)).map((c,i)=>({c,i,d:dist(c.body)}))
+   .filter(({c})=>[c.body,...(c.alternateHitPoints??[])].some((p,i)=>valid(p)&&
+    (i===0||p.x===c.body.x&&p.z===c.body.z&&Math.abs(p.y-c.body.y)<=.4)&&dist(p)>=.2&&dist(p)<=reach))
+-  .sort((a,b)=>Number(b.c.id===preferred&&b.d<=pref)-Number(a.c.id===preferred&&a.d<=pref)||a.d-b.d||a.i-b.i);
++  .map(row=>({...row,order:f4TargetOrder(row.c.id,row.d,reach,tactics)}))
++  .sort((a,b)=>b.order.urgent-a.order.urgent||
++   Number(b.c.id===preferred&&b.d<=pref)-Number(a.c.id===preferred&&a.d<=pref)||
++   a.order.score-b.order.score||a.d-b.d||a.i-b.i);
+  let rays=0,coverRejects=0;
+  for(const {c} of ordered){
+   for(const [i,p] of [c.body,...(c.alternateHitPoints??[])].entries()){
+diff --git a/src/ai/F4CpuAttackPolicy.d.mts b/src/ai/F4CpuAttackPolicy.d.mts
+--- a/src/ai/F4CpuAttackPolicy.d.mts
++++ b/src/ai/F4CpuAttackPolicy.d.mts
+@@ -1,6 +1,7 @@
+ type Point=Readonly<{x:number;y:number;z:number}>;
+ export function chooseRailRelease(state:{heldSeconds:number;dt:number;fullSeconds:number;minSeconds:number;distance:number;ink:number;recentlyHit:boolean},rail:(fraction:number)=>{range:number;inkCost:number}):{heldSeconds:number;releaseFraction:number|null};
+ export function reachablePreference(origin:Point,candidates:ReadonlyArray<{id:string;body:Point}>,preferred:string|null,range:number):string|null;
+-export function chooseF4PhysicalSight(origin:Point,candidates:ReadonlyArray<{id:string;body:Point;alternateHitPoints?:ReadonlyArray<Point>}>,blocked:(from:Point,to:Point)=>boolean,preferred?:string|null,range?:number,preferenceRange?:number):{actorId:string|null;target:Point|null;rays:number;coverRejects:number};
++export type F4SightTactics=Readonly<{weaponClass:string;allyTargets?:readonly string[];retainedTarget?:string|null}>;
++export function chooseF4PhysicalSight(origin:Point,candidates:ReadonlyArray<{id:string;body:Point;alternateHitPoints?:ReadonlyArray<Point>}>,blocked:(from:Point,to:Point)=>boolean,preferred?:string|null,range?:number,preferenceRange?:number,tactics?:F4SightTactics):{actorId:string|null;target:Point|null;rays:number;coverRejects:number};
+ export function chooseF4LaunchPoint(origin:Point,body:Point,offsets:ReadonlyArray<number>,range:number,blocked:(from:Point,to:Point)=>boolean):{point:Point|null;offsetY:number|null;reason:'OUT_OF_RANGE'|'COVERED'|null};
+ export function reuseF4PhysicalSight(cached:Readonly<{frame:number;actorId:string|null;origin:Point;target:Point|null}>,frame:number,origin:Point,candidates:ReadonlyArray<{id:string;body:Point;alternateHitPoints?:ReadonlyArray<Point>}>,range:number):Point|null;
