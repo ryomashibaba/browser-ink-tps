@@ -1,0 +1,204 @@
+diff --git a/src/app/UndertowF3PlayablePreviewApp.ts b/src/app/UndertowF3PlayablePreviewApp.ts
+--- a/src/app/UndertowF3PlayablePreviewApp.ts
++++ b/src/app/UndertowF3PlayablePreviewApp.ts
+@@ -41,6 +41,7 @@
+ import {sourceB167EnemyCombatCue,b167PlayerVisibleEnemyCue} from './B167NativeEnemyCombatCue';
+ import {b368RealNativeEnemyFrontier} from './B368RealNativeEnemyFrontier';
+ import {b364RealSourceCrosshair} from './B364RealSourceCrosshair';
++import {f4AimCue,f4AimSampleUsable,f4AimSampleDue,f4AimMarkerVisible} from './F4AimPresentation.mjs';
+ import {shouldPresentB168NativePractice} from './B168NativePracticePresentation';
+ import {B183OriginalHumanDescent} from './B183OriginalHumanDescent';
+ import {b185OriginalDropGuidance} from './B185OriginalDropGuidance';
+@@ -716,6 +717,9 @@
+  private readonly b23InkFeedback=new UndertowF3SourceInkFeedback();
+  private readonly b43BombWitnesses:SubWeaponNativeExplosionWitness[]=[];
+  private readonly crosshair:HTMLElement;
++ private readonly f4PredictedStageMarker:HTMLElement|null;
++ private f4AimLastSampleTick=-Infinity;
++ private f4AimSample:{pose:Parameters<typeof f4AimSampleUsable>[1];point:Vec3|null}|null=null;
+  private readonly f4CombatConfirmation:HTMLElement|null;
+  private readonly twinCometsReticles:readonly HTMLElement[];
+  private f4ReticleHits=0;
+@@ -2120,6 +2124,17 @@
+    'color:#e9fdff;text-shadow:0 1px 7px #001';
+   cross.textContent='+';
+   ui.appendChild(cross);
++  this.f4PredictedStageMarker=this.f4ResearchMode&&this.b203FullRound?document.createElement('span'):null;
++  if(this.f4PredictedStageMarker){
++   const marker=this.f4PredictedStageMarker;
++   marker.id='t21-f4-predicted-stage-contact';
++   marker.hidden=true;marker.setAttribute('aria-hidden','true');
++   marker.dataset.predictionOnly='true';
++   marker.style.cssText='position:fixed;z-index:8;pointer-events:none;width:7px;height:7px;'+
++    'border:1px solid #e9fdff;opacity:.65;transform:translate(-50%,-50%) rotate(45deg);'+
++    'box-shadow:0 0 2px #001b';
++   ui.appendChild(marker);
++  }
+   this.twinCometsReticles=this.f4ResearchMode?[0,1].map(i=>{
+    const reticle=document.createElement('span');
+    reticle.className='t21-f4-twin-comets-reticle';
+@@ -8950,8 +8965,11 @@
+   this.refreshTwinCometsReticles(active&&twin);
+   // The rendered eye can differ from the last fixed-tick eye. Twin Comets
+   // already refresh the actual ray in refreshTwinCometsReticles unless locked.
+-  const target=active?this.camera.sourceCombatAimSnapshot(
+-   !twin||this.player.twinCometsPhase==='ROLL_LOCK'):null;
++  // Refresh the same physical camera ray once and keep the exact point
++  // paired with its contact metadata. Twin reticles have their own query.
++  const aimPoint=active&&!twin?this.camera.getAimTarget(new Vec3()):null;
++  const target=active?this.camera.sourceCombatAimSnapshot(twin&&
++   this.player.twinCometsPhase==='ROLL_LOCK'):null;
+   const confirmation=this.f4CombatConfirmation;
+   const text=!active?'':tick-this.f4ReticleSplatTick<54?'SPLAT':
+    tick-this.f4ReticleHitTick<27?'HIT':'';
+@@ -8969,21 +8987,68 @@
+   if(this.b243AimLineNotice.style.visibility!==captionVisibility)
+    this.b243AimLineNotice.style.visibility=captionVisibility;
+   if(!active)this.b167CombatNotice.hidden=true;
+-  if(!active)return;
+-
+-  // A visible enemy is not a clear shot if the real near muzzle is
+-  // obstructed. One additional stage query only while the center ray
+-  // actually sees a CPU; no actor selection or shot prediction.
+-  const barrelBlocked=!!(target&&!twin&&this.f4ProvisionalTurfEnabled&&
+-   !this.f4SpecialProbe&&this.player.canShoot&&this.projectiles.clipF4PlayerShooterMuzzle(
+-    this.player.getPosition(),this.player.getMuzzlePosition(this.camera.getAimDirection())));
+-  const cue=tick-this.f4ReticleSplatTick<18?'SPLAT':
+-   tick-this.f4ReticleHitTick<8?'HIT':
+-   barrelBlocked?'BARREL_BLOCKED':target?'ON_TARGET':'NEUTRAL';
++  if(!active){
++   if(this.f4PredictedStageMarker)this.f4PredictedStageMarker.hidden=true;
++   this.f4AimSample=null;this.f4AimLastSampleTick=-Infinity;return;
++  }
++  const playableAim=!!(aimPoint&&this.f4ProvisionalTurfEnabled&&
++   !this.f4SpecialProbe&&this.player.canShoot&&
++   !this.f4Special?.ownsWeaponInput('human',tick));
++  const forward=this.camera.getAimDirection(new Vec3());
++  const body=this.player.getPosition(new Vec3());
++  const muzzle=this.player.getMuzzlePosition(forward,new Vec3());
++  const originalMuzzle=muzzle.clone();
++  const barrelBlocked=playableAim&&!!this.projectiles.clipF4PlayerShooterMuzzle(body,muzzle);
++  const envelope=playableAim?this.projectiles.f4MainAimEnvelope():null;
++  const cue=f4AimCue({splat:tick-this.f4ReticleSplatTick<18,hit:tick-this.f4ReticleHitTick<8,
++   blocked:barrelBlocked,visible:!!target,guarded:playableAim&&target?.guarded===true,
++   distance:target&&aimPoint?muzzle.distance(aimPoint):null,
++   range:envelope?.range??null,exactRange:envelope?.exactRange??false});
++  this.refreshF4PredictedStageMarker(playableAim&&!!aimPoint&&!target&&!barrelBlocked,
++   tick,body,originalMuzzle,aimPoint,forward,envelope);
+   if(cross.dataset.combatCue===cue)return;
+   cross.dataset.combatCue=cue;
+-  cross.textContent=cue==='SPLAT'?'✦':cue==='HIT'?'×':cue==='BARREL_BLOCKED'?'⊘':cue==='ON_TARGET'?'⊙':'+';
+-  cross.style.color=cue==='SPLAT'||cue==='BARREL_BLOCKED'?'#ffce63':cue==='HIT'?'#fff':'#e9fdff';
++  cross.textContent=cue==='SPLAT'?'✦':cue==='HIT'?'×':cue==='BARREL_BLOCKED'?'⊘':
++   cue==='OUT_OF_RANGE'||cue==='DISTANT_TARGET'?'○':cue==='GUARDED_TARGET'?'◇':cue==='ON_TARGET'?'⊙':'+';
++  cross.style.color=cue==='SPLAT'||cue==='BARREL_BLOCKED'||cue==='GUARDED_TARGET'?'#ffce63':
++   cue==='OUT_OF_RANGE'||cue==='DISTANT_TARGET'?'#a7b6c2':cue==='HIT'?'#fff':'#e9fdff';
++ }
++ private refreshF4PredictedStageMarker(enabled:boolean,tick:number,body:Vec3,muzzle:Vec3,
++  aim:Vec3|null,forward:Vec3,envelope:ReturnType<ProjectileSystem['f4MainAimEnvelope']>|null):void{
++  const marker=this.f4PredictedStageMarker,camera=this.playerCameraEntity.camera;
++  if(!marker)return;
++  marker.hidden=true;
++  const profile=this.projectiles.currentPlayerWeapon;
++  if(!enabled||!camera||!aim||!envelope||
++     !(profile.weaponClass==='SHOOTER'&&profile.shooter||profile.charger)){
++   this.f4AimSample=null;return;
++  }
++  const pose={tick,weapon:profile.id,ordinal:envelope.ordinal,grounded:this.stats.playerGrounded,
++   origin:muzzle.toArray(),target:aim.toArray(),forward:forward.toArray(),charge:envelope.charge};
++  if(f4AimSampleDue(this.f4AimLastSampleTick,tick)){
++   this.f4AimLastSampleTick=tick;
++   // Do not execute the longer ballistic simulation while tracking an
++   // actively changing view. The bounded old sample is hidden immediately.
++   const prior=this.f4AimSample?.pose;
++   const quiet=prior&&f4AimSampleUsable({...prior,tick,ordinal:pose.ordinal,charge:pose.charge},pose);
++   let point:Vec3|null=null;
++   if(quiet){
++    if(profile.charger){
++     const probe=this.projectiles.previewF4RailStageContact(body,muzzle,aim,forward);
++     const p=probe?.chargeReady?probe.current.point:null;
++     if(p)point=new Vec3(p[0],p[1],p[2]);
++    }else{
++     const probe=this.projectiles.previewF4ShooterStageContact(body,muzzle,aim,forward);
++     if(probe?.status==='STAGE_CONTACT')point=new Vec3(probe.end[0],probe.end[1],probe.end[2]);
++    }
++   }
++   this.f4AimSample={pose,point};
++  }
++  const sample=this.f4AimSample;
++  if(!sample?.point||!f4AimSampleUsable(sample.pose,pose))return;
++  const bounds=this.canvas.getBoundingClientRect(),screen=camera.worldToScreen(sample.point);
++  if(!f4AimMarkerVisible(screen,camera.viewMatrix.transformPoint(sample.point).z,bounds.width,bounds.height))return;
++  marker.hidden=false;marker.style.left=bounds.left+screen.x+'px';marker.style.top=bounds.top+screen.y+'px';
+  }
+  private refreshTwinCometsReticles(active:boolean):void{
+   const phase=this.player.twinCometsPhase;
+diff --git a/src/projectile/ProjectileSystem.ts b/src/projectile/ProjectileSystem.ts
+--- a/src/projectile/ProjectileSystem.ts
++++ b/src/projectile/ProjectileSystem.ts
+@@ -1079,6 +1079,18 @@
+     return {shots,bias,yaw};
+   }
+ 
++  /** Presentation only: current charge and a conservative combat envelope.
++   * Only Rail uses a precise release range. Other ranges are tactical hints,
++   * not promises of a hit or maximum possible projectile travel. */
++  public f4MainAimEnvelope(){
++    const profile=this.currentPlayerWeapon;
++    const charge=profile.charger?chargeFraction(profile,this.chargeSeconds):0;
++    const ordinal=(this.shooterCadence?.get('human')?.weaponId===profile.id?
++      this.shooterCadence.get('human')!.shots:0)+1;
++    return {range:profile.charger?railCharge(charge).range:cpuWeaponRangeMeters(profile),
++      exactRange:profile.charger===true,charge,ordinal};
++  }
++
+   /** Predict the next ordinary human shooter stage contact without firing.
+    * Same muzzle/aim/cadence and discrete flight as actual launch; actor,
+    * shield, device and changes before the next accepted shot are excluded. */
+diff --git a/src/app/F4AimPresentation.mjs b/src/app/F4AimPresentation.mjs
+new file mode 100644
+--- /dev/null
++++ b/src/app/F4AimPresentation.mjs
+@@ -0,0 +1,31 @@
++// F4 presentation only. No actor or hit, paint, score, input authority.
++export function f4AimCue({splat,hit,blocked,visible,guarded,distance,range,exactRange}){
++ if(splat===true)return 'SPLAT';
++ if(hit===true)return 'HIT';
++ if(blocked===true)return 'BARREL_BLOCKED';
++ if(visible!==true)return 'NEUTRAL';
++ if(Number.isFinite(distance)&&distance>=0&&Number.isFinite(range)&&range>0&&distance>range+0.05)
++  return exactRange===true?'OUT_OF_RANGE':'DISTANT_TARGET';
++ return guarded===true?'GUARDED_TARGET':'ON_TARGET';
++}
++const point=p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite);
++const delta=(a,b)=>Math.hypot(...a.map((x,i)=>x-b[i]));
++// Prediction from an old view must not masquerade as the current ray.
++// Sample at most once per six real ticks; hide stale pose/charge samples.
++export function f4AimSampleUsable(sample,now){
++ return !!sample&&!!now&&Number.isInteger(now.tick)&&Number.isInteger(sample.tick)&&
++  now.tick>=sample.tick&&now.tick-sample.tick<=6&&sample.weapon===now.weapon&&
++  sample.ordinal===now.ordinal&&sample.grounded===now.grounded&&
++  [sample.origin,now.origin,sample.target,now.target,sample.forward,now.forward].every(point)&&
++  delta(sample.origin,now.origin)<=.045&&delta(sample.target,now.target)<=.08&&
++  delta(sample.forward,now.forward)<=.004&&
++  Number.isFinite(sample.charge)&&Number.isFinite(now.charge)&&Math.abs(sample.charge-now.charge)<=.005;
++}
++export function f4AimSampleDue(lastTick,tick){
++ return Number.isSafeInteger(tick)&&tick>=0&&
++  (!Number.isSafeInteger(lastTick)||tick<lastTick||tick-lastTick>=6);
++}
++export function f4AimMarkerVisible(p,depth,width,height){
++ return !!p&&[p.x,p.y,depth,width,height].every(Number.isFinite)&&depth<0&&
++  width>0&&height>0&&p.x>=0&&p.y>=0&&p.x<=width&&p.y<=height;
++}
+diff --git a/src/app/F4AimPresentation.d.mts b/src/app/F4AimPresentation.d.mts
+new file mode 100644
+--- /dev/null
++++ b/src/app/F4AimPresentation.d.mts
+@@ -0,0 +1,6 @@
++type V=readonly number[];
++type Pose={tick:number;weapon:string;ordinal:number;grounded:boolean;origin:V;target:V;forward:V;charge:number};
++export function f4AimCue(s:{splat:boolean;hit:boolean;blocked:boolean;visible:boolean;guarded:boolean;distance:number|null;range:number|null;exactRange:boolean}):'SPLAT'|'HIT'|'BARREL_BLOCKED'|'NEUTRAL'|'OUT_OF_RANGE'|'DISTANT_TARGET'|'GUARDED_TARGET'|'ON_TARGET';
++export function f4AimSampleUsable(sample:Pose|null,now:Pose):boolean;
++export function f4AimSampleDue(lastTick:number,tick:number):boolean;
++export function f4AimMarkerVisible(p:{x:number;y:number}|null,depth:number,width:number,height:number):boolean;
