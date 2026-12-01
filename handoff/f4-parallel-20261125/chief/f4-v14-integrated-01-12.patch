@@ -1,0 +1,1176 @@
+diff --git a/src/special/F4SpecialRuntime.ts b/src/special/F4SpecialRuntime.ts
+--- a/src/special/F4SpecialRuntime.ts
++++ b/src/special/F4SpecialRuntime.ts
+@@ -371,8 +371,15 @@
+         const v=(p:Vec3):[number,number,number]=>[p.x,p.y,p.z];
+         const corrected=cpuSpecialLaunchAim(v(input.origin),input.cpuTarget?v(input.cpuTarget):undefined,
+           flight.speed,flight.gravity,flight.lifeSeconds,cpuSpecialLob);
++        if(corrected)direction=new Vec3(...corrected);
++        else if(special==='blower'){
++          // Ink Vac must still discharge at its real port deadline even
++          // if the opponent left sight or the targeted arc is infeasible.
++          // Use the current physical facing, not a synthetic target.
++          const fallback=input.forward.clone();
++          if(!Number.isFinite(fallback.lengthSq())||fallback.lengthSq()<1e-8)return false;
++          direction=fallback.normalize();
++        }else return false;
+-        if(!corrected)return false;
+-        direction=new Vec3(...corrected);
+       }
+       if(!this.projectiles.launchF4Special(input.origin,direction,team,actorId,weapon,flight,count))return false;
+       this.launches+=count;
+@@ -440,17 +447,32 @@
+           return true;
+         }});
+       }
++      case 'microLaser': {
++        // One lock per pair, sampled from the real aim. Remember the last
++        // acquired living target in this cast (7.2.0 inherits the 5.0.0 fallback).
++        let lastLock:{id:string;lifeId:string}|undefined;
++        const sampleLock=()=>{
++          const input=this.input;
++          if(!input)return;
++          const candidate=this.projectiles.findF4SubOpponent(input.origin,team,18,undefined,input.forward);
++          const lifeId=candidate&&this.projectiles.f4TargetLifeKey(candidate.id);
++          if(candidate&&lifeId)lastLock={id:candidate.id,lifeId};
++        };
++        const plan=reserve({pairIntervalF:30,actionLockF:40},{launchPair:pair=>{
+-      case 'microLaser':
+-        return reserve({pairIntervalF:30,actionLockF:40},{launchPair:pair=>{
+           const input=this.input??initial;
++          sampleLock();
+           const start=input.origin.clone();
+           const forward=input.forward.clone().normalize();
+           const right=new Vec3().cross(Math.abs(forward.y)>.98?Vec3.RIGHT:Vec3.UP,forward).normalize();
++          const lock=lastLock&&this.projectiles.f4TargetLifeKey(lastLock.id)===lastLock.lifeId?
++            lastLock:undefined;
++          const target=lock&&this.projectiles.findF4SubOpponent(start,team,18,lock.id);
+           const beams=[-1,1].map(side=>{
+             const position=start.clone().add(right.clone().mulScalar(side*.42));
++            const direction=target?target.point.clone().sub(position).normalize():
++              forward.clone().add(right.clone().mulScalar(side*.05)).normalize();
++            return {position,visual:this.visual('F4 beam','box',team),direction,
++              target:target&&lock?lock:undefined};
+-            return {position,visual:this.visual('F4 beam','box',team),
+-              direction:forward.clone().add(right.clone().mulScalar(side*.05)).normalize(),
+-              target:this.projectiles.findF4SubOpponent(position,team,18)?.id};
+           });
+           const handler=pair.factory({physicalLaunchAccepted:true});
+           this.laser(beams,handler,pair.tick,team,actorId);
+@@ -458,6 +480,15 @@
+           this.emitF4Presentation('microLaser',team,start,'pulse');
+           return true;
+         }});
++        const clean=()=>{this.livePose.delete(actorId);lastLock=undefined;};
++        return {...plan,commit:()=>{
++          const accepted=plan.commit();
++          if(accepted)this.livePose.set(actorId,sampleLock);
++          return accepted;
++        },abort:()=>{clean();plan.abort();},finish:(reason,tick,details)=>{
++          clean();plan.finish(reason,tick,details);
++        }};
++      }
+       case 'ultraStamp':
+         return reserve({firstSwingF:18,repeatF:24,throwDelayF:14},{
+           swing:({swingId})=>{
+@@ -800,13 +831,16 @@
+     },dispose:()=>visual.destroy()});
+   }
+ 
++  private laser(beams:{position:Vec3;visual:Entity;direction:Vec3;target?:{id:string;lifeId:string}}[],
+-  private laser(beams:{position:Vec3;visual:Entity;direction:Vec3;target?:string}[],
+     pair:LaserPair, start:number, team:Team.A|Team.B, actor:string): void {
+     this.effects.push({step:tick=>{
+       if(pair.finished(tick))return false;
+       const age=tick-start;
+       for(const [index,beam] of beams.entries()){
++        // A splatted target never transfers its lock to the next life.
++        if(beam.target&&this.projectiles.f4TargetLifeKey(beam.target.id)!==beam.target.lifeId)
++          beam.target=undefined;
++        const target=beam.target&&this.projectiles.findF4SubOpponent(beam.position,team,30,beam.target.id);
+-        const target=beam.target&&this.projectiles.findF4SubOpponent(beam.position,team,30,beam.target);
+         if(target){
+           const desired=target.point.clone().sub(beam.position).normalize();
+           beam.direction.lerp(beam.direction,desired,.045).normalize();
+diff --git a/src/subweapon/SubWeaponSystem.ts b/src/subweapon/SubWeaponSystem.ts
+--- a/src/subweapon/SubWeaponSystem.ts
++++ b/src/subweapon/SubWeaponSystem.ts
+@@ -49,7 +49,8 @@
+   curling?: { plan: ReturnType<typeof curlingPlan>; lastContact: Map<string,number>; trail: number };
+   device?: { normal: Vec3; hp: number; age: number; emitted: number };
+   mist?: { age:number };
++  torpedo?: { mode:'THROWN'|'ROLL'|'TRANSFORM'|'CHASE'; target?:string;
++    targetLife?:string;targetPoint?:Vec3;searchTicks:number;transformTicks:number;supportTicks:number;hp:number };
+-  torpedo?: { mode:'THROWN'|'ROLL'|'CHASE'; target?:string; supportTicks:number; hp:number };
+  launchId:number;
+  launchPoint:Vec3;
+  initialNativeVelocity:Vec3;
+@@ -224,7 +225,7 @@
+     slot.curling = curling ? {plan:curling,lastContact:new Map(),trail:0} : undefined;
+     slot.device = undefined;
+     slot.mist = undefined;
++    slot.torpedo = subId==='torpedo' ? {mode:'THROWN',searchTicks:0,transformTicks:0,supportTicks:0,hp:20} : undefined;
+-    slot.torpedo = subId==='torpedo' ? {mode:'THROWN',supportTicks:0,hp:20} : undefined;
+ 
+     const aim = direction.clone().normalize();
+     slot.active = true;
+@@ -267,7 +268,7 @@
+       this.stats.playerSubThrows++;
+       this.stats.playerSubWeaponName = profile.displayName;
+     }
++    this.feedback.subThrow(team, origin, f4&&!cpuActor);
+-    this.feedback.subThrow(team, origin);
+     return true;
+   }
+ 
+@@ -408,7 +409,8 @@
+     let distance = Infinity;
+     for (const slot of this.bombs) {
+       if (!slot.active || slot.team===team ||
++          !(slot.device && this.deviceOwnerAlive(slot) ||
++            slot.torpedo?.mode==='TRANSFORM' || slot.torpedo?.mode==='CHASE')) continue;
+-          !(slot.device && this.deviceOwnerAlive(slot) || slot.torpedo?.mode==='CHASE')) continue;
+       const contact = segmentSphereDistance(from,to,slot.position,slot.device?.hp ? .27 : .19);
+       if (contact!==null && contact<distance) {hit=slot;distance=contact;}
+     }
+@@ -557,7 +559,8 @@
+     const hit=this.physics.castStageSegment(slot.position,next,'thrown-sub');
+     if (hit) {
+       slot.position.copy(hit.point);
++      slot.mist={age:0};
++      this.feedback.f4SubCue('mist-deploy',slot.position);
+-      slot.mist={age:0};
+       if (!this.mistMaterial) {
+         const material=makeBombMaterial([.44,.53,.38]);
+         material.opacity=.23;
+@@ -577,72 +580,108 @@
+     slot.entity.setPosition(slot.position);
+   }
+ 
++  private stepF4Torpedo(slot:BombSlot,profile:SubWeaponProfile,dt:number):void {
++    const state=slot.torpedo!;
++    const runtime=this.f4Runtime!;
++    if (slot.position.y < -35) {this.deactivate(slot);return;}
++    if (state.mode==='TRANSFORM') {
++      // Aim only at the original living life during transformation.
++      // A later respawn never inherits this lock. Retain the last real point.
++      if(state.target && runtime.f4TargetLifeKey(state.target)===state.targetLife){
++        const target=runtime.findF4SubOpponent(slot.position,slot.team,12,state.target);
++        if(target)state.targetPoint=target.point.clone();
++      }
++      if(++state.transformTicks<40)return; // provisional 7.2.0: 9.2.0 added 5f to ~45f
++      const direction=state.targetPoint?.clone().sub(slot.position);
++      if(!direction||!Number.isFinite(direction.lengthSq())||direction.lengthSq()<1e-8){
++        this.deactivate(slot);return;
++      }
++      slot.velocity.copy(direction.normalize().mulScalar(12.5));
++      state.mode='CHASE';
++      this.feedback.f4SubCue('torpedo-launch',slot.position);
++      slot.ttl=2.5; // provisional flight timeout, independent of transform duration
++      return;
++    }
++    slot.ttl-=dt;
++    if(slot.ttl<=0){
++      // A launched transformed torpedo has a real timed burst, not a silent vanish.
++      if(state.mode==='CHASE')this.burstF4Torpedo(slot,profile,null,true);
++      else this.deactivate(slot);
++      return;
++    }
++    if (state.mode!=='CHASE') slot.velocity.y-=profile.gravityMetersPerSecond2*dt;
++
++    const next=slot.position.clone().add(slot.velocity.clone().mulScalar(dt));
++    const stage=this.physics.castStageSegment(slot.position,next,'thrown-sub');
++    if (state.mode==='CHASE') {
++      const shield=runtime.findF4CanopyHit(slot.position,next,slot.team,.14);
++      const cpu=this.cpuAgents.findNearestCombatHit(slot.position,next,slot.team,
++        {radius:.14,resolvedTargets:new Set()});
++      const human=slot.f4?.actor?runtime.findNativeSourceHumanPhysicalHit(slot.position,next,slot.team,.14):null;
++      const cpuClear=cpu&&(!cpu.targetPoint||!this.physics.castStageSegment(cpu.point,cpu.targetPoint,'thrown-sub'));
++      const body=cpuClear&&cpu&&cpu.distance<=(human?.distance??Infinity)?cpu:human;
++      if (shield&&shield.distance<Math.min(stage?.distance??Infinity,body?.distance??Infinity)) {
++        slot.position.copy(shield.point).sub(slot.velocity.clone().normalize().mulScalar(.035));
++        this.burstF4Torpedo(slot,profile,null,true);
++        return;
++      }
++      if (body&&body.distance+1e-5<(stage?.distance??Infinity)) {
++        slot.position.copy(body.point);
++        this.burstF4Torpedo(slot,profile,null,true);
++        return;
++      }
++      if (stage?.normal) {
++        slot.position.copy(stage.point).add(stage.normal.clone().mulScalar(.065));
++        this.burstF4Torpedo(slot,profile,stage,true);
++        return;
++      }
++    }
++
++    if (stage?.normal) {
++      slot.position.copy(stage.point).add(stage.normal.clone().mulScalar(.07));
++      if (stage.normal.y>=.55) {
++        if (state.mode==='THROWN') slot.velocity.mulScalar(.60);
++        state.mode='ROLL';
++        slot.velocity.y=0;
++      } else {
++        // Any terrain touch disables airborne target search, even a wall rebound.
++        state.mode='ROLL';
++        const speed=slot.velocity.dot(stage.normal);
++        if (speed<0) slot.velocity.sub(stage.normal.clone().mulScalar(1.5*speed));
++      }
++    } else slot.position.copy(next);
++
++    if (state.mode==='ROLL') {
++      const floor=this.physics.castStageSegment(slot.position,
++        slot.position.clone().add(new Vec3(0,-.16,0)),'thrown-sub');
++      if (floor?.normal && floor.normal.y>=.55) {
++        slot.position.y=floor.point.y+.07;
++        slot.velocity.y=0;
++        if (++state.supportTicks>=30) {this.burstF4Torpedo(slot,profile,floor,false);return;}
++      }
++    } else if (state.mode==='THROWN') {
++      if(++state.searchTicks>=6){
++        const target=runtime.findF4SubOpponent(slot.position,slot.team,6);
++        const life=target&&runtime.f4TargetLifeKey(target.id);
++        if(target&&life&&target.point.distance(slot.position)>1e-4){
++          state.mode='TRANSFORM';state.target=target.id;state.targetLife=life;
++          state.targetPoint=target.point.clone();state.transformTicks=0;
++          slot.velocity.set(0,0,0);
++          slot.entity.setLocalScale(.38,.38,.38); // visual diameter of existing .19m hit sphere
++          this.feedback.f4SubCue('torpedo-lock',slot.position);
++          // 720 data defines six small paint droplets at acquisition. Emit
++          // actual ballistic drops via the existing paid-sub provenance.
++          for(let i=0;i<6;i++){
++            const angle=i*Math.PI/3;
++            runtime.launchF4SprinklerDrop(slot.position,new Vec3(
++              Math.cos(angle)*2.0,1.6,Math.sin(angle)*2.0),
++              slot.team,slot.f4?.actor,0,.14,slot.f4?.gaugeLaunchLife);
++          }
++        }
++      }
++    }
++    slot.entity.setPosition(slot.position);
++  }
+-  private stepF4Torpedo(slot:BombSlot,profile:SubWeaponProfile,dt:number):void {
+-    const state=slot.torpedo!;
+-    const runtime=this.f4Runtime!;
+-    slot.ttl-=dt;
+-    if (slot.ttl<=0||slot.position.y < -35) {this.deactivate(slot);return;}
+-    if (state.mode==='CHASE') {
+-      const target=runtime.findF4SubOpponent(slot.position,slot.team,12,state.target);
+-      if (!target) {this.deactivate(slot);return;}
+-      const desired=target.point.sub(slot.position).normalize().mulScalar(12.5);
+-      slot.velocity.lerp(slot.velocity,desired,.28);
+-    } else {
+-      slot.velocity.y-=profile.gravityMetersPerSecond2*dt;
+-    }
+-
+-    const next=slot.position.clone().add(slot.velocity.clone().mulScalar(dt));
+-    const stage=this.physics.castStageSegment(slot.position,next,'thrown-sub');
+-    if (state.mode==='CHASE') {
+-      const shield=runtime.findF4CanopyHit(slot.position,next,slot.team,.14);
+-      const cpu=this.cpuAgents.findNearestCombatHit(slot.position,next,slot.team,
+-        {radius:.14,resolvedTargets:new Set()});
+-      const human=slot.f4?.actor?runtime.findNativeSourceHumanPhysicalHit(slot.position,next,slot.team,.14):null;
+-      const cpuClear=cpu&&(!cpu.targetPoint||!this.physics.castStageSegment(cpu.point,cpu.targetPoint,'thrown-sub'));
+-      const body=cpuClear&&cpu&&cpu.distance<=(human?.distance??Infinity)?cpu:human;
+-      if (shield&&shield.distance<Math.min(stage?.distance??Infinity,body?.distance??Infinity)) {
+-        slot.position.copy(shield.point).sub(slot.velocity.clone().normalize().mulScalar(.035));
+-        this.burstF4Torpedo(slot,profile,null,true);
+-        return;
+-      }
+-      if (body&&body.distance+1e-5<(stage?.distance??Infinity)) {
+-        slot.position.copy(body.point);
+-        this.burstF4Torpedo(slot,profile,null,true);
+-        return;
+-      }
+-      if (stage?.normal) {
+-        slot.position.copy(stage.point).add(stage.normal.clone().mulScalar(.065));
+-        this.burstF4Torpedo(slot,profile,stage,true);
+-        return;
+-      }
+-    }
+-
+-    if (stage?.normal) {
+-      slot.position.copy(stage.point).add(stage.normal.clone().mulScalar(.07));
+-      if (stage.normal.y>=.55) {
+-        if (state.mode==='THROWN') slot.velocity.mulScalar(.60);
+-        state.mode='ROLL';
+-        slot.velocity.y=0;
+-      } else {
+-        const speed=slot.velocity.dot(stage.normal);
+-        if (speed<0) slot.velocity.sub(stage.normal.clone().mulScalar(1.5*speed));
+-      }
+-    } else slot.position.copy(next);
+-
+-    if (state.mode==='ROLL') {
+-      const floor=this.physics.castStageSegment(slot.position,
+-        slot.position.clone().add(new Vec3(0,-.16,0)),'thrown-sub');
+-      if (floor?.normal && floor.normal.y>=.55) {
+-        slot.position.y=floor.point.y+.07;
+-        slot.velocity.y=0;
+-        if (++state.supportTicks>=30) {this.burstF4Torpedo(slot,profile,floor,false);return;}
+-      }
+-    } else if (state.mode==='THROWN') {
+-      const target=runtime.findF4SubOpponent(slot.position,slot.team,6);
+-      if (target) {state.mode='CHASE';state.target=target.id;}
+-    }
+-    slot.entity.setPosition(slot.position);
+-  }
+ 
+   private burstF4Torpedo(slot:BombSlot,profile:SubWeaponProfile,
+     stage:ReturnType<RapierStagePhysics['castStageSegment']>, chase:boolean):void {
+@@ -657,7 +696,7 @@
+       const velocity=new Vec3(Math.cos(angle)*5,4.2,Math.sin(angle)*5);
+       this.f4Runtime!.launchF4SprinklerDrop(origin,velocity,slot.team,actor,12,.35,slot.f4?.gaugeLaunchLife);
+     }
++    this.feedback.subBurst(slot.team,origin,profile.paintRadiusMeters,!actor);
+-    this.feedback.subBurst(slot.team,origin,profile.paintRadiusMeters);
+     if (actor) this.stats.cpuSubExplosions++;
+     else this.stats.playerSubExplosions++;
+     this.deactivate(slot);
+@@ -794,7 +833,7 @@
+         ...(slot.f4?.gaugeLaunchLife!==undefined?{f4GaugeLaunchLife:slot.f4.gaugeLaunchLife}:{}),
+         radiusU:radius,radiusV:radius,angle:a,strength:1,type:PaintEventType.Bomb });
+     }
++    this.feedback.subBurst(slot.team,origin,profile.paintRadiusMeters,!actor);
+-    this.feedback.subBurst(slot.team,origin,profile.paintRadiusMeters);
+     if (actor) this.stats.cpuSubExplosions++;
+     else this.stats.playerSubExplosions++;
+     this.deactivate(slot);
+diff --git a/src/special/F4CpuSpecialTactics.mjs b/src/special/F4CpuSpecialTactics.mjs
+--- a/src/special/F4CpuSpecialTactics.mjs
++++ b/src/special/F4CpuSpecialTactics.mjs
+@@ -1,5 +1,5 @@
+ // Provisional AI only. Chooses real controls; never writes HP, geometry, paint or score.
++const ranges=Object.freeze({ultraShot:[0,24],chariot:[0,17],blower:[2,12],greatBarrier:[0,7],waveBreaker:[0,7],microLaser:[2,18],tripleTornado:[3,11],ultraStamp:[0,14]});
+-const ranges=Object.freeze({ultraShot:[2,24],chariot:[2,17],blower:[2,12],greatBarrier:[0,7],waveBreaker:[0,7],microLaser:[2,18],tripleTornado:[3,11],ultraStamp:[0,14]});
+ const minTime=Object.freeze({ultraShot:100,chariot:140,blower:420,greatBarrier:50,waveBreaker:110,microLaser:110,tripleTornado:120,ultraStamp:85});
+ // Reuse the actual tactical envelope, not the generic 32m kit sight.
+ export function cpuSpecialSightRange(special){return ranges[special]?.[1]??32;}
+diff --git a/src/feedback/GameFeedback.ts b/src/feedback/GameFeedback.ts
+--- a/src/feedback/GameFeedback.ts
++++ b/src/feedback/GameFeedback.ts
+@@ -61,7 +61,13 @@
+     const [frequency,multiplier,duration,wave]=eventTone(kind);
+     this.playTone(frequency,.026,duration,wave,multiplier,2,position);
+   }
++  /** Genuine sub phase transitions: audible warning without fake paint/HP FX. */
++  public f4SubCue(kind:'torpedo-lock'|'torpedo-launch'|'mist-deploy',position:Vec3):void {
++    if(!this.f4Presentation)return;
++    const [frequency,multiplier,duration,wave]=eventTone(kind);
++    this.playTone(frequency,.031,duration,wave,multiplier,2,position,undefined,'sub-'+kind);
++  }
++  public enableF4Presentation():void {this.f4Presentation=true;}
+-  public enableF4Presentation():void {this.f4Presentation=true;}
+   public resetF4Presentation():void {
+     if(!this.f4Presentation)return;
+     for(const slot of this.fx){slot.ttl=0;slot.entity.enabled=false;slot.motion=undefined;}
+@@ -310,9 +316,11 @@
+     this.playTone(96 * profile.audioPitch, 0.042, 0.13, 'sawtooth', 0.52,2,position);
+   }
+ 
++  public subThrow(team: Team.A | Team.B, position: Vec3,local=false): void {
++    this.spawnFx(team, position, 0.12, 0.11);
++    if(this.playTone(280, 0.022, 0.055, 'triangle', 1.35,0,position,undefined,
++      this.f4Presentation&&local?'local-sub-throw':undefined)&&this.f4Presentation&&local)
++      this.handledCues.add('THROW');
+-  public subThrow(team: Team.A | Team.B, position: Vec3): void {
+-    this.spawnFx(team, position, 0.12, 0.11);
+-    this.playTone(280, 0.022, 0.055, 'triangle', 1.35,0,position);
+   }
+ 
+   public subFuse(
+@@ -327,9 +335,9 @@
+   public subBurst(
+     team: Team.A | Team.B,
+     position: Vec3,
++    radius: number,local=false
++  ): void {
++    const base = Math.max(0.30, radius * 0.22);
+-    radius: number
+-  ): void {
+-    const base = Math.max(0.30, radius * 0.22);
+     this.spawnFx(team, position, base, 0.32,'BURST',3);
+     for (let i = 0; i < 4; i += 1) {
+       const angle = i * Math.PI * 0.5;
+@@ -341,7 +349,9 @@
+       );
+     }
+     this.spray(team,position,8,.13,Math.min(5,radius*2),2.4,.38,2);
++    if(this.playTone(82, 0.050, 0.15, 'sawtooth', 0.44,2,position,{volume:.05,lowpassHz:450},
++      this.f4Presentation&&local?'local-sub-burst':'blast')&&this.f4Presentation&&local)
++      this.handledCues.add('EXPLODE');
+-    this.playTone(82, 0.050, 0.15, 'sawtooth', 0.44,2,position,{volume:.05,lowpassHz:450},'blast');
+   }
+ 
+   public specialReady(): void {
+diff --git a/src/feedback/F4SpatialAudio.mjs b/src/feedback/F4SpatialAudio.mjs
+--- a/src/feedback/F4SpatialAudio.mjs
++++ b/src/feedback/F4SpatialAudio.mjs
+@@ -19,7 +19,10 @@
+  case 'greatBarrier':return [330,1.65,.24,'sine'];
+  case 'microLaser':return [630,.65,.16,'triangle'];
+  case 'ultraStamp':return [115,.46,.19,'triangle'];
++ case 'zipcaster':return [520,1.5,.15,'triangle'];
++ case 'torpedo-lock':return [410,2.15,.21,'triangle'];
++ case 'torpedo-launch':return [820,.52,.16,'sawtooth'];
++ case 'mist-deploy':return [235,.68,.19,'triangle'];
+- case 'zipcaster':return [520,1.5,.15,'triangle'];
+  default:return [350,1.2,.12,'sine'];
+  }
+ }
+diff --git a/src/ai/CpuAgentSystem.ts b/src/ai/CpuAgentSystem.ts
+--- a/src/ai/CpuAgentSystem.ts
++++ b/src/ai/CpuAgentSystem.ts
+@@ -85,7 +85,19 @@
+ }
+ 
+ /** Actual HP hysteresis for provisional CPU recovery. No HP writes. */
++export function f4ClosingTurfWindow(seconds:number|null):boolean{
++  return seconds!==null&&Number.isFinite(seconds)&&seconds>0&&seconds<=30;
++}
++
++export function f4PreferClosingTurf(s:{
++  seconds:number|null;enabled:boolean;canPaint:boolean;combat:boolean;ready:boolean;
++  recovering:boolean;committed:boolean;cooldown:number
++}):boolean{
++  return s.enabled&&f4ClosingTurfWindow(s.seconds)&&s.canPaint&&!s.combat&&s.ready&&
++    !s.recovering&&!s.committed&&Number.isFinite(s.cooldown)&&s.cooldown<=0;
++}
++
++export function f4CpuWoundedRecovery(previous:boolean,hp:number,maxHp:number):boolean{
+-export function f4CpuWoundedRecovery(previous:boolean,hp:number,maxHp:number):boolean{
+   if(!Number.isFinite(hp)||!Number.isFinite(maxHp)||hp<=0||maxHp<=0||hp>maxHp)return false;
+   return previous?hp<maxHp*.65:hp<=maxHp*.35;
+ }
+@@ -299,7 +311,9 @@
+   fireRemaining: number;
+   weaponId: WeaponId;
+   weaponChargeSeconds: number;
++  weaponBurstShotsRemaining: number;
++  /** Fraction of the actually committed F4 rotor charge for every shot. */
++  f4RotorBurstCharge?: number;
+-  weaponBurstShotsRemaining: number;
+   weaponBurstCooldown: number;
+   weaponRollPaintCooldown: number;
+   contactMovingFrames?: number;
+@@ -540,8 +554,13 @@
+   private readonly targetPoint = new Vec3();
+   private activeLastTick = false;
+   private f4WholeNavigation = false;
++  private f4PlayableTactics=false;
++  private f4RoundRemaining:number|null=null;
++  public enableF4PlayableTactics():void{this.f4PlayableTactics=true;}
++  public setF4RoundRemaining(seconds:number|null):void{
++    this.f4RoundRemaining=this.f4PlayableTactics&&seconds!==null&&Number.isFinite(seconds)&&
++      seconds>0&&seconds<=180?seconds:null;
++  }
+-  private f4PlayableTactics=false;
+-  public enableF4PlayableTactics():void{this.f4PlayableTactics=true;}
+   private f4CombatVisualFacing=false;
+   private readonly f4VisualAimTick=new Map<string,{tick:number;life:number}>();
+   /** Render-only opt-in from the existing local visual-polish gate. */
+@@ -3730,8 +3749,8 @@
+     // refill, invented movement or change to the actual recovery rates.
+     if(this.f4WholeNavigation&&this.f4ResearchCombatStageRay){
+       bot.f4RecoveringInk=recoveringInk(bot.f4RecoveringInk===true,bot.ink,GAME_CONFIG.inkEconomy.capacity);
++      if(bot.f4RecoveringInk||(this.f4PlayableTactics&&bot.f4RecoveringHp===true)){
++        const profile=weaponProfile(bot.weaponId,true);
+-      if(bot.f4RecoveringInk){
+-        const profile=weaponProfile(bot.weaponId,true);
+         const committed=bot.weaponChargeSeconds>0||bot.weaponBurstShotsRemaining>0;
+         const target=committed?null:this.chooseCombatTarget(bot,humanTeam,humanPosition,humanActive,dt,true);
+         const action:CpuWeaponAction=profile.weaponClass==='STRINGER'?'STRINGER_RELEASE':
+@@ -3750,8 +3769,12 @@
+           bot.contactMovingFrames=0;
+           return;
+         }
++        // FINISH retains a previously committed real charge/burst.
++        // DEFEND uses only the already visible, affordable close target;
++        // it cannot fall through into turf painting or optional kit fire.
++        this.updateCpuWeapon(bot,dt,humanTeam,humanPosition,humanActive,groundTravel,
++          mode==='DEFEND'&&target?target:undefined);
++        return;
+-        this.updateCpuWeapon(bot,dt,humanTeam,humanPosition,humanActive,groundTravel);
+-        return; // No optional bomb while reserving actual ink for recovery.
+       }
+       if(this.tryF4CombatSubBeforeMain(bot,humanTeam,humanPosition,humanActive)){
+         this.advanceCpuWeaponTimers(bot,dt);
+@@ -4131,14 +4154,15 @@
+       bot.weaponGuardHp=Math.min(100,bot.weaponGuardHp+28*dt);
+   }
+ 
++  private updateCpuWeapon(
++    bot: CpuBot,
++    dt: number,
++    humanTeam: Team.A | Team.B,
++    humanPosition: Vec3,
++    humanActive: boolean,
++    groundTravel?: GroundTravel,
++    defenseTarget?: Vec3
++  ): void {
+-  private updateCpuWeapon(
+-    bot: CpuBot,
+-    dt: number,
+-    humanTeam: Team.A | Team.B,
+-    humanPosition: Vec3,
+-    humanActive: boolean,
+-    groundTravel?: GroundTravel
+-  ): void {
+     const profile = weaponProfile(bot.weaponId, this.f4WholeNavigation);
+     this.advanceCpuWeaponTimers(bot,dt,Boolean(
+       profile.shooter || profile.blaster || profile.contactWeapon || profile.slosher || profile.canopy));
+@@ -4146,10 +4170,10 @@
+     // Combat takes priority. F3 source-lab patrols are separated by the
+     // original unbound underpass: without a target in weapon range, paint
+     // the verified ORIGINAL floor instead of firing imaginary enemy shots.
++    const combatTarget = defenseTarget ?? this.chooseCombatTarget(
++      bot, humanTeam, humanPosition, humanActive, dt, true
++    );
++    const canTurfPaint = !defenseTarget && this.phase14qF2RecoverableSteps &&
+-    const combatTarget = this.chooseCombatTarget(
+-      bot, humanTeam, humanPosition, humanActive, dt, true
+-    );
+-    const canTurfPaint = this.phase14qF2RecoverableSteps &&
+       this.phase14qGroundCollision &&
+       this.f3dSourceGoals &&
+       this.stage.metadata.id === 'undertow-t21d-partial-connectivity-qa' &&
+@@ -4215,9 +4239,18 @@
+     const realImpactSaturation=this.b215SelectedBattlePaintPacing&&
+       realSaturatedImpacts>=8&&
+       this.f3dSourceGoals?.isLiveRejoinedSourceCpu?.(bot.id)===true;
++    // Final 30 seconds: prefer nearby real high-value paint when unengaged.
++    // Existing ally assistance and committed attacks retain precedence.
++    const closingSearch=f4PreferClosingTurf({
++      seconds:this.f4RoundRemaining,enabled:this.f4PlayableTactics&&this.f4WholeNavigation,
++      canPaint:!!canTurfPaint,combat:hasCombatInRange,ready:bot.fireRemaining<=0&&b215QueryPaint,
++      recovering:bot.f4RecoveringInk===true||bot.f4RecoveringHp===true,
++      committed:bot.weaponChargeSeconds>0||bot.weaponBurstShotsRemaining>0,cooldown
++    })&&!allyInk;
++    const closingAim=closingSearch?this.chooseF4NearbyTurfTarget(bot,profile):null;
++    let turfTarget = canTurfPaint && !hasCombatInRange &&
++      b215QueryPaint&&(cooldown <= 0 || finishTurfBurst)
++      ? allyInk ?? closingAim ?? (this.b64InkAngleSweepEnabled?
+-    let turfTarget = canTurfPaint && !hasCombatInRange &&
+-      b215QueryPaint&&(cooldown <= 0 || finishTurfBurst)
+-      ? allyInk ?? (this.b64InkAngleSweepEnabled?
+          (realImpactSaturation?
+            this.chooseB216ActualOriginalPaintBackfill(bot,true)??
+            // Previous genuine P2 B2/B3: paid shots kept repeating on
+@@ -4238,8 +4271,8 @@
+     // Existing valid combat and paint aims retain priority. A failed old
+     // goal-based search can now fall back to independently backed turf.
+     if(this.f4WholeNavigation&&canTurfPaint&&!hasCombatInRange&&
++       !closingSearch&&(!turfTarget||(this.f4PlayableTactics&&realSaturatedImpacts>=8&&!allyInk))&&
++       (cooldown<=0||finishTurfBurst)&&bot.weaponChargeSeconds<=0&&
+-       (!turfTarget||(this.f4PlayableTactics&&realSaturatedImpacts>=8&&!allyInk))&&
+-       (cooldown<=0||finishTurfBurst)&&bot.weaponChargeSeconds<=0&&
+        bot.weaponBurstShotsRemaining<=0){
+       const fresh=this.chooseF4NearbyTurfTarget(bot,profile);
+       if(fresh)turfTarget=fresh;
+@@ -4736,10 +4769,12 @@
+       }
+       if (bot.weaponBurstCooldown > (profile.shooter ? 1e-8 : 0)) return;
+ 
++      const charge=this.f4WholeNavigation&&profile.shooter?
++        bot.f4RotorBurstCharge??1:1;
++      if (this.queueCpuWeaponRequest(
++      bot,target,charge,'PROJECTILE',undefined,turfShot)) {
++        if (turfShot) this.recordQaSourceTurfShot(bot);
++        bot.weaponBurstShotsRemaining -= 1;
+-      if (this.queueCpuWeaponRequest(
+-      bot,target,1,'PROJECTILE',undefined,turfShot)) {
+-        if (turfShot) this.recordQaSourceTurfShot(bot);
+-        bot.weaponBurstShotsRemaining -= 1;
+         bot.weaponBurstCooldown = profile.burstIntervalSeconds;
+       } else {
+         bot.weaponBurstShotsRemaining = 0;
+@@ -4763,18 +4798,29 @@
+       bot.weaponChargeSeconds=0;
+       return; // Permit the ordinary low-ink recovery policy.
+     }
++    const fullBurst = this.f4WholeNavigation && !turfShot && affordable>=profile.burstMaxShots;
++    const firstRingShots=Math.max(3,Math.round(profile.burstMaxShots*.5));
++    let chargeGoal = fullBurst ? profile.chargeSeconds : profile.firstChargeSeconds;
++    // Local CPU tactic: a short partial ring for low ink at close range only.
++    // Preserve the existing first ring for turf and distant combat.
++    if(this.f4WholeNavigation&&profile.shooter&&!turfShot&&affordable<firstRingShots&&
++       this.f4CombatMuzzleDistance(bot,target)<=3){
++      const progress=Math.min(1,Math.max(3,affordable)/firstRingShots);
++      chargeGoal=profile.minChargeSeconds+
++        (profile.firstChargeSeconds-profile.minChargeSeconds)*progress;
++    }
+-    const fullBurst = this.f4WholeNavigation && !turfShot && affordable>=profile.burstMaxShots;
+-    const chargeGoal = fullBurst ? profile.chargeSeconds : profile.firstChargeSeconds;
+     bot.weaponChargeSeconds = Math.min(chargeGoal, bot.weaponChargeSeconds + dt);
+     if (bot.weaponChargeSeconds + 1e-6 < Math.max(profile.minChargeSeconds, chargeGoal)) {
+       return;
+     }
+ 
++    const firstProgress=clamp01((chargeGoal-profile.minChargeSeconds)/
++      Math.max(profile.firstChargeSeconds-profile.minChargeSeconds,1e-6));
++    const planned=fullBurst?profile.burstMaxShots:
++      Math.max(3,Math.round(firstRingShots*firstProgress));
++    bot.f4RotorBurstCharge=this.f4WholeNavigation&&profile.shooter?
++      clamp01(bot.weaponChargeSeconds/Math.max(profile.chargeSeconds,1e-6)):undefined;
++    bot.weaponBurstShotsRemaining=this.f4WholeNavigation?Math.min(planned,affordable):firstRingShots;
+-    const planned=fullBurst ? profile.burstMaxShots : Math.max(
+-      3,
+-      Math.round(profile.burstMaxShots * 0.5)
+-    );
+-    bot.weaponBurstShotsRemaining=this.f4WholeNavigation?Math.min(planned,affordable):planned;
+     bot.weaponBurstCooldown = profile.shooter ? profile.burstIntervalSeconds : 0;
+     bot.weaponChargeSeconds = 0;
+     bot.fireRemaining = profile.fireIntervalSeconds;
+@@ -5176,7 +5222,9 @@
+           if(value<=0)continue;
+           // Favor larger unowned patches and enemy turf over distant
+           // single-cell holes. Keep the existing actual weapon range/ray.
++          const closing=f4ClosingTurfWindow(this.f4RoundRemaining);
++          points.push({target,score:value*3+(sample.owner===Team.Neutral?1:closing?3:2)-
++            radius*(closing?.22:.08)});
+-          points.push({target,score:value*3+(sample.owner===Team.Neutral?1:2)-radius*.08});
+         }else points.push({target,score:(sample.owner===Team.Neutral?2:1)+radius*.12});
+       }
+     }
+@@ -5918,8 +5966,9 @@
+     if (countCancel) this.stats.cpuSuperJumpCancels += 1;
+   }
+ 
++  private resetCpuWeaponRuntime(bot: CpuBot, resetGuard = false): void {
++    bot.f4RotorBurstCharge=undefined;
++    this.sourceCommittedPaintAims.delete(bot.id);
+-  private resetCpuWeaponRuntime(bot: CpuBot, resetGuard = false): void {
+-    this.sourceCommittedPaintAims.delete(bot.id);
+     this.selectedSourceEmptyAimStreak.delete(bot.id);
+     bot.weaponChargeSeconds = 0;
+     bot.weaponBurstShotsRemaining = 0;
+@@ -6153,10 +6202,20 @@
+       }
+     }
+     if(this.f4WholeNavigation&&!wholeSpawn){
++      bot.respawnRemainingSeconds=.25;
++      return;
++    }
++    // Only after the physical spawn is admitted: discard prior-life
++    // paint delays and sight caches, including other observers of this bot.
++    if(this.f4WholeNavigation){
++      this.qaTurfShotCooldown.delete(bot.id);
++      this.f4FloorAimMissTick.delete(bot.id);
++      for(const key of [bot.id,bot.id+':main',bot.id+':kit',bot.id+':special'])
++        this.b181CachedCombat.delete(key);
++      for(const [key,sight] of this.b181CachedCombat)
++        if(sight.actorId===bot.id)this.b181CachedCombat.delete(key);
++    }
++    this.selectedSourcePaintSaturation.delete(bot.id);
+-      bot.respawnRemainingSeconds=.25;
+-      return;
+-    }
+-    this.selectedSourcePaintSaturation.delete(bot.id);
+     this.selectedSourceEmptyAimStreak.delete(bot.id);
+     this.nativeSourceSubScanByActor.delete(bot.id);
+     this.qaMotionGoals.delete(bot.id);
+@@ -6338,8 +6397,19 @@
+     return F4_SABER_TIMING[charge >= 1 ? 'charged' : 'horizontal'].ink;
+   }
+ 
++  if (action === 'STRINGER_RELEASE') {
++    // Match the actual F4 human stringerVolley charge curve, including
++    // its minimum windup. The legacy non-F4 cost curve stays unchanged.
++    if(profile.arrowFlight){
++      const full=Math.max(profile.chargeSeconds,1e-6);
++      const first=profile.firstChargeSeconds>0?Math.min(profile.firstChargeSeconds,full):full;
++      const min=Math.min(profile.minChargeSeconds,first);
++      const seconds=clamp01(charge)*full;
++      const p=clamp01((seconds-min)/Math.max(first-min,1e-6));
++      const second=first<full?clamp01((seconds-first)/(full-first)):0;
++      return seconds+1e-6>=first?lerp(6,8.5,second):lerp(5,6,p);
++    }
++    const firstRing = profile.chargeSeconds > 0
+-  if (action === 'STRINGER_RELEASE') {
+-    const firstRing = profile.chargeSeconds > 0
+       ? profile.firstChargeSeconds / profile.chargeSeconds
+       : 0;
+     if (charge >= firstRing && firstRing < 1) {
+diff --git a/src/projectile/ProjectileSystem.ts b/src/projectile/ProjectileSystem.ts
+--- a/src/projectile/ProjectileSystem.ts
++++ b/src/projectile/ProjectileSystem.ts
+@@ -210,11 +210,12 @@
+   firstFrame: number;
+   next: number;
+   reserved: ProjectileSlot[];
++  resolvedTargets: Set<string>;
++  request?: CpuFireRequest;
++  committedCpuAim?: Vec3;
++}
++
++interface CanopyVolley {
+-  resolvedTargets: Set<string>;
+-  request?: CpuFireRequest;
+-}
+-
+-interface CanopyVolley {
+   profile: WeaponProfile;
+   team: Team.A | Team.B;
+   fireAt: number;
+@@ -1289,13 +1290,27 @@
+    * sphere, current HP and team authority. Never a synthetic player hit.
+    * CPU kit runs AFTER ProjectileSystem has captured this tick's KCC. */
+   public findF4SubOpponent(from: Vec3, team: Team.A|Team.B, range: number,
++    tracked?: string, aim?: Vec3): {id:string;point:Vec3}|null {
+-    tracked?: string): {id:string;point:Vec3}|null {
+     let nearest: {id:string;point:Vec3}|null = null;
+     let distance = range;
++    let alignment = -Infinity;
++    // F4 laser-only acquisition: provisional 20-degree half-angle, within
++    // the existing local range and initial physical visibility gate.
++    // Other sub searches and existing tracked searches remain unchanged.
++    const aimLength=aim?Math.hypot(aim.x,aim.y,aim.z):0;
++    if(aim&&(!Number.isFinite(aimLength)||aimLength<=1e-8))return null;
+     const consider = (id:string,point:Vec3) => {
+       if (tracked && tracked!==id) return;
+       const span = point.distance(from);
++      if(aim){
++        if(!Number.isFinite(span)||span<=1e-8||span>=range)return;
++        const dot=((point.x-from.x)*aim.x+(point.y-from.y)*aim.y+
++          (point.z-from.z)*aim.z)/(span*aimLength);
++        if(dot<Math.cos(Math.PI/9)||dot<alignment||
++           (dot===alignment&&span>=distance))return;
++        if(!tracked&&this.physics.castStageSegment(from,point,'thrown-sub'))return;
++        alignment=dot;
++      }else if(span>=distance||(!tracked&&this.physics.castStageSegment(from,point,'thrown-sub')))return;
+-      if (span >= distance || (!tracked && this.physics.castStageSegment(from,point,'thrown-sub'))) return;
+       distance=span;
+       nearest={id,point};
+     };
+@@ -2659,14 +2674,21 @@
+         : humanBody;
+       const anchor = this.f4MainMuzzleAnchor(body,origin,!request);
+       const launch = this.clipF4Muzzle(anchor, origin);
++      // Revalidate at the first real release, then keep one coherent CPU stream.
++      if (request && !swing.committedCpuAim) {
++        const target = this.f4CpuLaunchTarget(request,swing.profile,launch);
++        const direction = target && aimSlosherHead(launch,target,swing.profile.lifeSeconds);
++        if (!direction || !Number.isFinite(direction.lengthSq()) || direction.lengthSq() <= 1e-8) {
++          if (swing.next === 0 && request.sourceInkTransaction&&request.f4SourceLifeSerial===undefined)
++            this.cpuAgents.rollbackUndeliveredSourceCpuMainShot(request);
++          this.cancelSlosh(swing);
++          continue;
++        }
++        swing.committedCpuAim=direction.clone();
++      }
++      // Human input remains live. A CPU's paid swing is not truncated just
++      // because its first real droplet splatted the intended opponent.
++      const direction = swing.committedCpuAim?.clone() ?? aim;
+-      const target = request && this.f4CpuLaunchTarget(request,swing.profile,launch);
+-      if (request && !target) {
+-        if (swing.next === 0 && request.sourceInkTransaction&&request.f4SourceLifeSerial===undefined)
+-          this.cpuAgents.rollbackUndeliveredSourceCpuMainShot(request);
+-        this.cancelSlosh(swing);
+-        continue;
+-      }
+-      const direction = target ? aimSlosherHead(launch,target,swing.profile.lifeSeconds) : aim;
+       const velocity = slosherVelocity(direction, droplet, grounded);
+       const slot = swing.reserved[swing.next]!;
+       this.spawnProjectile(slot, swing.profile, launch, velocity, swing.team,
+@@ -3242,14 +3264,33 @@
+         continue;
+       }
+       const plan = saberPlan(swing.lunge ? 'LUNGE' : swing.charged ? 'CHARGED' : 'HORIZONTAL');
++      const frame = this.b367NativeFrame - swing.frame;
++      // Do not strand reserved slots if a committed phase was skipped.
++      if ((!swing.slashEmitted && frame > plan.slashStartF) || frame > plan.projectileStartF) {
++        this.cancelSaberSwing(actor);
++        continue;
++      }
++      if (frame !== plan.slashStartF && frame !== plan.projectileStartF) continue;
++      const slash = frame === plan.slashStartF;
+-      const frame = this.b367NativeFrame - swing.frame;
+-      if (frame !== plan.slashStartF && frame !== plan.projectileStartF) continue;
+-      const slash = frame === plan.slashStartF;
+       const desired = foot ? foot.clone().add(new Vec3(0, GAME_CONFIG.cpu.muzzleHeightMeters, 0)) : muzzle;
+       const body = foot ?? humanBody;
+       const origin = this.clipF4Muzzle(this.f4MainMuzzleAnchor(body,desired,!request), desired);
++      const profile = swing.profile;
++      if (slash && request?.f4Opponent && !request.sourceFloorPaint) {
++        // Same living opponent, current exposed body point and real muzzle
++        // as the other F4 windups. No prediction for the blade itself.
++        const target = request.f4Opponent.id === 'HUMAN' && this.resources.currentHp <= 0
++          ? null : this.cpuAgents.aimF4ShotAtLaunch(request,origin,cpuWeaponRangeMeters(profile),()=>null);
++        const direction = target?.clone().sub(origin);
++        if (!direction || !Number.isFinite(direction.lengthSq()) || direction.lengthSq() <= 1e-8) {
++          this.cancelSaberSwing(actor);
++          continue;
++        }
++        // Both parts of one swing share its committed direction. Do not
++        // retarget the ink wave after the blade has actually been emitted.
++        swing.aim.copy(direction.normalize());
++      }
++      const slot = swing.slots[slash ? 0 : 1];
+-      const profile = swing.profile;
+-      const slot = swing.slots[slash ? 0 : 1];
+       this.spawnProjectile(slot, profile, origin, swing.aim, swing.team,
+         slash ? 21 : profile.speedMetersPerSecond * (swing.charged ? profile.chargeSpeedMultiplier : 1),
+         slash ? 0 : profile.gravityMetersPerSecond2,
+@@ -3315,7 +3356,11 @@
+     const range = rail?.range ?? lerp(11, 30, charge);
+     const damage = rail?.damage ?? lerp(profile.damage * 0.72, profile.damage * profile.chargeDamageMultiplier, charge);
+     const paintRadius = profile.paintRadiusMeters * lerp(0.72, profile.chargePaintMultiplier, charge);
++    const piercing=rail&&charge>=1-1e-8&&this.f4PlayableShooterControls&&
++      this.physics.hasF4WholeResearchTrimesh&&this.nativeSourceHumanPhysicalMode!==null;
++    const result = piercing
++      ?this.resolveF4RailPiercing(origin,direction,range,team,damage,'human',profile)
++      :this.resolveDirectRay(origin, direction, range, team, damage);
+-    const result = this.resolveDirectRay(origin, direction, range, team, damage);
+ 
+     if (rail) {
+       this.enqueueRailTrack(origin, result.point, result.paintHit, team, 'human', rail);
+@@ -3328,8 +3373,92 @@
+     return true;
+   }
+ 
++  // Full-charge F4 rail: query each real opponent at most once. The
++  // terminal solid, paint plane, shield or device remains authoritative.
++  // Never reuse this path for partial charge, legacy T20 or formal QA.
++  private resolveF4RailPiercing(origin:Vec3,direction:Vec3,range:number,team:Team.A|Team.B,
++    damage:number,actor:string,profile:WeaponProfile,
++    human?:{team:Team.A|Team.B;position:Vec3;damageable:boolean;guarding:boolean;aim:Vec3}):DirectRayResult {
++    const end=origin.clone().add(direction.clone().normalize().mulScalar(range));
++    const blocker=this.physics.castStageSegment(origin,end,'ink-projectile');
++    const paint=this.physics.f4PaintAtStageHit(blocker,this.surfaces);
++    const paintWins=originalSourcePaintBeforeRapier(paint,blocker,true);
++    const worldDistance=Math.min(blocker?.distance??range,paint?.distance??range);
++    const shield=this.findF4CanopyHit(origin,end,team);
++    const device=this.findF4ProjectileObjectContact(origin,end,team);
++    const excluded=new Set<string>();
++    const epsilon=GAME_CONFIG.combat.hitPriorityEpsilonMeters;
++    let hitCombat=false,humanResolved=false;
++    const finish=(distance:number)=>({point:pointOnSegment(origin,end,distance),paintHit:null,hitCombat});
++    // Seven CPU bodies and at most one human; terminal query gets a
++    // separate iteration. Exclusion is local to this one paid ray.
++    for(let i=0;i<9;i++){
++      const cpu=this.cpuAgents.findNearestCombatHit(origin,end,team,{radius:0,resolvedTargets:excluded});
++      const player=human&&!humanResolved&&human.damageable&&human.team!==team&&this.resources.currentHp>0
++        ?this.findNativeSourceHumanPhysicalHit(origin,end,team):null;
++      const bodyDistance=Math.min(cpu?.distance??Infinity,player?.distance??Infinity);
++      if(device&&device.distance<Math.min(worldDistance,bodyDistance,shield?.distance??Infinity)){
++        device.damage(damage);
++        return finish(device.distance);
++      }
++      if(shield&&shield.distance<worldDistance&&shield.distance<=bodyDistance){
++        this.damageF4Canopy(shield,damage);
++        return {point:shield.point,paintHit:null,hitCombat};
++      }
++      if(!Number.isFinite(bodyDistance)||bodyDistance+epsilon>=worldDistance)break;
++      if(player&&player.distance<(cpu?.distance??Infinity)&&human){
++        humanResolved=true;
++        if(human.guarding&&this.isNativeSourceGuardBlockingIncoming(direction,player.point,human.position,human.aim)){
++          this.guardHp=Math.max(0,this.guardHp-damage);
++          this.stats.playerWeaponGuardBlocks++;
++          this.stats.playerWeaponGuardHp=this.guardHp;
++          if(this.guardHp<=0){
++            this.guardBreakSeconds=2.5;this.guardEntity.enabled=false;
++            this.stats.playerWeaponAction='GUARD_BREAK';
++          }
++          return finish(player.distance);
++        }
++        const hpLoss=this.resources.applyDamage(damage);
++        this.confirmNativeHumanDamage(hpLoss,player.point,team);
++        this.recordCpuPlayerDamageHit(hpLoss);
++        hitCombat=true;
++        continue;
++      }
++      if(!cpu||excluded.has(cpu.botId))break;
++      excluded.add(cpu.botId);
++      const local=actor==='human';
++      const beforeHit=this.stats.humanCpuDirectHits;
++      const resolved=this.cpuAgents.applyProjectileHit(cpu,damage,local?'HUMAN':'CPU',local?undefined:actor);
++      hitCombat=true;
++      if(local){
++        this.recordB367RealCpuDamage(resolved,profile.id,cpu.botId,'HUMAN');
++        const originalConfirmedCue=b351RealCpuDamageCue(this.b351CueOn,'HUMAN',profile.id,
++          beforeHit,this.stats.humanCpuDirectHits,this.b367SelectedRealLoadout);
++        if(resolved!==null&&resolved.realHpLoss>0&&!resolved.shieldAbsorbed&&
++           resolved.botId===cpu.botId&&resolved.sourceKind==='HUMAN'&&
++           (originalConfirmedCue||this.f4PhysicalHitCueOn)){
++          if(originalConfirmedCue)this.b351TrueDamageCues++;
++          if(this.f4PhysicalHitCueOn)this.f4ConfirmedDamageCues++;
++          this.feedback.confirmedHumanCpuDamage(team,cpu.point,profile);
++        }
++      }
++      // A physical guard is not a penetrable body. Do not award a
++      // second hit behind it, even when this shot breaks the guard.
++      if(cpu.guarded||resolved?.shieldAbsorbed)return finish(cpu.distance);
++    }
++    if(actor==='human'&&blocker?.normal&&Math.abs(blocker.normal.y)<.4){
++      const mapped=paintWins?paint:null;
++      this.f4WallContacts.push({frame:this.b367NativeFrame,weapon:profile.id,
++        point:blocker.point.toArray(),normal:blocker.normal.toArray(),
++        surfaceId:mapped?.surface.id??null,u:mapped?.u??null,v:mapped?.v??null});
++      if(this.f4WallContacts.length>64)this.f4WallContacts.shift();
++    }
++    if(paintWins&&paint)return {point:paint.worldPoint.clone(),paintHit:paint,hitCombat};
++    return {point:blocker?blocker.point.clone():end,paintHit:null,hitCombat};
++  }
++
++  private resolveDirectRay(
++    origin: Vec3,
+-  private resolveDirectRay(
+-    origin: Vec3,
+     direction: Vec3,
+     range: number,
+     team: Team.A | Team.B,
+@@ -3622,9 +3751,16 @@
+       if(request.sourceInkTransaction&&
+          !this.cpuAgents.approveQueuedSourceCpuMainShotAtLaunch(request))
+         continue;
++      const baseProfile = weaponProfile(request.weaponId, this.physics?.hasF4WholeResearchTrimesh);
++      // Apply the human partial-ring speed and coast curve to both
++      // the CPU aim solver and its actual projectile flight.
++      const profile = this.physics?.hasF4WholeResearchTrimesh&&
++        baseProfile.id==='rotor-splatling'&&baseProfile.shooter
++        ?rotorLaunchProfile(baseProfile,chargeStageProgress(baseProfile,
++          clamp(request.charge,0,1)*baseProfile.chargeSeconds).first)
++        :baseProfile;
++
++      if (profile.canopy) {
+-      const profile = weaponProfile(request.weaponId, this.physics?.hasF4WholeResearchTrimesh);
+-
+-      if (profile.canopy) {
+         if (!this.reserveCanopyVolley(profile, request.team, request.sourceId, request) && request.sourceInkTransaction)
+           this.cpuAgents.rollbackUndeliveredSourceCpuMainShot(request);
+         continue;
+@@ -3914,14 +4050,25 @@
+     this.feedback.melee(request.team, center, profile, 0.82);
+   }
+ 
++  private executeCpuContactSwing(request: CpuFireRequest, profile: WeaponProfile): void {
++    const body = request.bodyPosition.clone().add(new Vec3(0, PLAYER_CHARACTER_PHYSICS.humanFootOffsetMeters, 0));
++    // Same actual origin as launchContactSwing if the muzzle is obstructed.
++    const launch = this.physics.castStageSegment(body,request.origin,'ink-projectile') ? body : request.origin;
++    const target = request.f4Opponent && !request.sourceFloorPaint
++      ? request.f4Opponent.id==='HUMAN' && this.resources.currentHp<=0
++        ? null : this.cpuAgents.aimF4ShotAtLaunch(request,launch,cpuWeaponRangeMeters(profile),()=>null)
++      : request.target;
++    const aim = target?.clone().sub(launch);
++    if (!aim || !Number.isFinite(aim.lengthSq()) || aim.lengthSq()<=1e-8 ||
++        !this.launchContactSwing(profile,request.origin,body,aim.normalize(),
++          request.team,request.sourceId,false)) {
++      this.cpuAgents.rollbackUndeliveredSourceCpuMainShot(request);
++      return;
++    }
++    // Rotate the existing fairness priority only for real launched slots.
++    this.noteActualSourceCpuPhysicalGrant(request,
++      profile.contactWeapon!.horizontal.reduce((sum,group)=>sum+group.count,0));
++  }
+-  private executeCpuContactSwing(request: CpuFireRequest, profile: WeaponProfile): void {
+-    const aim = new Vec3().sub2(request.target, request.origin).normalize();
+-    const body = request.bodyPosition.clone().add(new Vec3(0, PLAYER_CHARACTER_PHYSICS.humanFootOffsetMeters, 0));
+-    if (!this.launchContactSwing(profile, request.origin, body, aim,
+-      request.team, request.sourceId, false)) {
+-      this.cpuAgents.rollbackUndeliveredSourceCpuMainShot(request);
+-    }
+-  }
+ 
+   private f4CpuLaunchTarget(request: CpuFireRequest, profile: WeaponProfile, origin: Vec3): Vec3 | null {
+     if (!request.f4Opponent || !(profile.shooter || profile.arrowFlight || profile.blaster || profile.slosher || profile.canopy))
+@@ -4158,9 +4305,19 @@
+     const paintRadius =
+       profile.paintRadiusMeters *
+       lerp(0.72, profile.chargePaintMultiplier, charge);
++    if(rail&&charge>=1-1e-8&&this.f4PlayableShooterControls&&
++       this.physics.hasF4WholeResearchTrimesh&&this.nativeSourceHumanPhysicalMode!==null){
++      const result=this.resolveF4RailPiercing(request.origin,direction,range,request.team,damage,
++        request.sourceId,profile,{team:humanTeam,position:playerPosition,
++          damageable:playerDamageable,guarding,aim:playerAimDirection});
++      this.enqueueRailTrack(request.origin,result.point,result.paintHit,request.team,request.sourceId,rail);
++      this.noteF4VisualShot(request.sourceId,profile);
++      this.feedback.beam(request.team,request.origin,result.point,profile);
++      return;
++    }
++    const end = request.origin.clone().add(direction.clone().mulScalar(range));
++
++    const blockerHit = this.physics.castStageSegment(
+-    const end = request.origin.clone().add(direction.clone().mulScalar(range));
+-
+-    const blockerHit = this.physics.castStageSegment(
+       request.origin,
+       end,
+       'ink-projectile'
+diff --git a/src/app/F4LocalCombat.mjs b/src/app/F4LocalCombat.mjs
+--- a/src/app/F4LocalCombat.mjs
++++ b/src/app/F4LocalCombat.mjs
+@@ -38,7 +38,18 @@
+  return (covered?-5:0)-Math.abs(next-band.ideal)*.35+(lateral===0?-.2:recentlyHit?.45:.1)+(ownInk?.25:0);
+ }
+ 
++// Soft separation from real living teammates and their current goals.
++// Never turn an ally into a static obstacle or veto a recovery route.
++export function combatAllySeparation(foot,allies=[],reservations=[]){
++ if(!point(foot)||!Array.isArray(allies)||!Array.isArray(reservations))return 0;
++ const cost=(points,radius,weight)=>points.slice(0,3).reduce((sum,p)=>{
++  if(!point(p)||Math.abs(p.y-foot.y)>.65)return sum;
++  return sum+Math.max(0,1-distance(foot,p)/radius)*weight;
++ },0);
++ return Math.min(2.4,cost(allies,2.1,1.3)+cost(reservations,1.8,.9));
++}
++
++export function tacticalIntent(s){
+-export function tacticalIntent(s){
+  if(!s||s.f4!==true||s.alive!==true||s.grounded!==true||s.rejoined!==true||
+  s.localWalkingAllowed!==true||s.centerTransferPending!==false||s.respawnPending!==false||
+  s.currentSupport!==true||!point(s.foot)||!finite(s.hp)||s.hp<=0||s.hp>100||
+@@ -88,7 +99,8 @@
+   const benefit=(Math.abs(d-band.ideal)-Math.abs(next-band.ideal))/Math.max(.1,s.rangeM);
+   const lateral=lateralMove(s.foot,c.foot,s.enemy.foot);
+   const score=(recovering?Math.min(2,next-d)*.7+(c.coveredFromEnemy===true?4:0):benefit*2)
++   +turf-move*.12+(mode==="HOLD_RANGE"?Math.min(1,lateral)*(s.recentlyHit?.7:.35):0)
++   -(recovering?0:combatAllySeparation(c.foot,s.allyFeet,s.allyReservations));
+-   +turf-move*.12+(mode==="HOLD_RANGE"?Math.min(1,lateral)*(s.recentlyHit?.7:.35):0);
+   options.push({c,score,i});
+  }
+  options.sort((a,b)=>b.score-a.score||a.i-b.i);
+diff --git a/src/app/F4LocalCombat.d.mts b/src/app/F4LocalCombat.d.mts
+--- a/src/app/F4LocalCombat.d.mts
++++ b/src/app/F4LocalCombat.d.mts
+@@ -1,10 +1,11 @@
+ type Point = Readonly<{x:number;y:number;z:number}>;
+ export type F4InkRelation='OWN'|'NEUTRAL'|'ENEMY'|'UNKNOWN';
+ type Band={near:number;far:number;ideal:number};
++type State={f4:boolean;alive:boolean;grounded:boolean;rejoined:boolean;localWalkingAllowed:boolean;centerTransferPending:boolean;respawnPending:boolean;currentSupport:boolean;foot:Point;hp:number|undefined;ink:number|undefined;weaponClass:string;rangeM:number;enemy:{alive:boolean;visibleNow:boolean;foot:Point;hitPoint?:Point};muzzleHeight?:number;inkRelation:F4InkRelation;recovering?:boolean;recentlyHit?:boolean;allyFeet?:readonly Point[];allyReservations?:readonly Point[];committedAction?:boolean;specialActive?:boolean};
+-type State={f4:boolean;alive:boolean;grounded:boolean;rejoined:boolean;localWalkingAllowed:boolean;centerTransferPending:boolean;respawnPending:boolean;currentSupport:boolean;foot:Point;hp:number|undefined;ink:number|undefined;weaponClass:string;rangeM:number;enemy:{alive:boolean;visibleNow:boolean;foot:Point;hitPoint?:Point};muzzleHeight?:number;inkRelation:F4InkRelation;recovering?:boolean;recentlyHit?:boolean;committedAction?:boolean;specialActive?:boolean};
+ export function preferredBand(weaponClass:string,rangeM:number):Band|null;
+ export function combatSpacing(weaponClass:string,rangeM:number,d:number,visible:boolean,recovering:boolean):{band:Band;advance:-1|0|1}|null;
+ export function f4CombatGoalFitsSpacing(plan:{band:Band;advance:-1|0|1}|null,currentDistance:number,nextDistance:number):boolean;
+ export function rankCombatCandidate(input:{distance:number;band:Band;covered:boolean;ownInk:boolean;recovering:boolean;lateral:number;recentlyHit:boolean}):number;
++export function combatAllySeparation(foot:Point,allies?:readonly Point[],reservations?:readonly Point[]):number;
++export function tacticalIntent(state:State):{mode:'BASELINE'}|{mode:'RETREAT'|'APPROACH'|'HOLD_RANGE';band:Band;distance:number;recovering:boolean};
+-export function tacticalIntent(state:State):{mode:'BASELINE'}|{mode:'RETREAT'|'APPROACH'|'HOLD_RANGE';band:Band;distance:number;recovering:boolean};
+ export function chooseLocalCombatGoal(state:State,candidates:ReadonlyArray<{foot:Point;existingNativePoint:boolean;localTrafficAllowed:boolean;inkRelation:F4InkRelation;coveredFromEnemy?:boolean}>,admit:(foot:Point,mode:'APPROACH'|'RETREAT'|'HOLD_RANGE')=>{reached:boolean;staticSupport:boolean;trafficAllowed:boolean;step:Point;inkRelation?:F4InkRelation;coveredFromEnemy?:boolean}|null,options?:{maxChecks?:number}):{mode:'APPROACH'|'RETREAT'|'HOLD_RANGE';step:Point;checks:number}|null;
+diff --git a/src/app/UndertowF3SourceTraffic.ts b/src/app/UndertowF3SourceTraffic.ts
+--- a/src/app/UndertowF3SourceTraffic.ts
++++ b/src/app/UndertowF3SourceTraffic.ts
+@@ -70,7 +70,7 @@
+  originalNativeRampFootReprojection,
+  originalNativeRightLowFootReprojection}
+  from '../stage/undertow/UndertowOriginalNativeLandingFootReprojection';
++import {combatSpacing,rankCombatCandidate,f4CombatGoalFitsSpacing,combatAllySeparation} from './F4LocalCombat.mjs';
+-import {combatSpacing,rankCombatCandidate,f4CombatGoalFitsSpacing} from './F4LocalCombat.mjs';
+ 
+ import {chooseLocalCombatGoal,type F4InkRelation} from './F4LocalCombat.mjs';
+ 
+@@ -1719,7 +1719,15 @@
+   };
+   const ownsInk=(point:Vec3)=>this.f4PlayableRecovery?
+    this.f4RecoveryOwnFloor(point,bot.team):inkRelation(point)==='OWN';
++  if(!visible&&recovering&&ownsInk(foot))return result(null);
++  const allies=this.f4PlayableRecovery?this.bots.filter(a=>a.id!==bot.id&&a.team===bot.team&&
++    sourceNativeLiveRejoinedCpu(a,this.physicallyRejoined)):[];
++  const allyFeet=allies.map(a=>a.position);
++  const allyReservations=allies.flatMap(a=>{
++   const g=this.f4WholeGoals.get(a.id);
++   return g&&!g.patrolVeto&&this.b137NativeTick-g.advanced<48?[g.point]:[];
++  });
++  const crowdCost=(point:Vec3)=>recovering?0:combatAllySeparation(point,allyFeet,allyReservations);
+-  if(!visible&&recovering&&ownsInk(foot))return result(null);
+   // Combat waypoints used to expire without registering the same lack of
+   // real progress as patrol goals. Avoid repeatedly selecting that blocked
+   // lane; ordinary Recast/Rapier/KCC admission remains unchanged.
+@@ -1730,7 +1738,8 @@
+   if(previous?.opponent===seen.id&&previous.recovering===recovering&&!previous.patrolVeto&&
+      !this.f4PatrolNavigation.avoids(bot.id,this.b137NativeTick,foot,previous.point)&&
+      foot.distance(previous.point)>.35&&this.b137NativeTick-previous.issued<42&&
++     this.b137NativeTick-previous.advanced<30&&fitsSpacing(previous.point)&&
++     crowdCost(previous.point)<=Math.max(1.25,crowdCost(foot)+.5))return result(previous.point);
+-     this.b137NativeTick-previous.advanced<30&&fitsSpacing(previous.point))return result(previous.point);
+ 
+   const forwardX=dx/horizontal,forwardZ=dz/horizontal;
+   const advance=spacingPlan.advance;
+@@ -1756,7 +1765,7 @@
+    if(!fitsSpacing(floor.point))continue;
+    const score=rankCombatCandidate({distance:spacing,band:spacingPlan.band,
+     covered,ownInk:ownsInk(floor.point),recovering,lateral,recentlyHit})-
++    (inkRelation(floor.point)==='ENEMY'?(recovering?3:1.6):0)-crowdCost(floor.point);
+-    (inkRelation(floor.point)==='ENEMY'?(recovering?3:1.6):0);
+    candidates.push({point:new Vec3(p.x,p.y,p.z),score,covered,
+     localVerified:projection.success&&projection.distanceMeters!==null&&
+      projection.distanceMeters<=.25&&Math.abs(floor.point.y-p.y)<=.12});
+@@ -1769,8 +1778,8 @@
+    const nativeCandidates=candidates.filter(c=>c.localVerified&&
+     (recovering||!c.covered)&&!this.f4PatrolNavigation.avoids(bot.id,this.b137NativeTick,foot,c.point)).map(c=>c.point);
+    const tactical=this.f4AdmitLocalCombat(bot,foot,sight.actorId,range,nativeCandidates,
++    target,recovering,recentlyHit,allyFeet,allyReservations);
++   if(tactical&&!this.f4PatrolNavigation.avoids(bot.id,this.b137NativeTick,foot,tactical))return result(tactical);
+-    target,recovering,recentlyHit);
+-   if(tactical&&!this.f4PatrolNavigation.avoids(bot.id,this.b137NativeTick,foot,tactical))return result(tactical);
+   }
+   for(const {point,covered} of candidates.sort((a,b)=>b.score-a.score)){
+    if(!recovering&&covered&&visible&&distance<=range)continue;
+@@ -1781,7 +1790,8 @@
+   return visible&&distance<=range?result(null):null;
+  }
+  private f4AdmitLocalCombat(bot:F3TrafficCpu,foot:Vec3,opponent:string,range:number,
++  nativeCandidates:readonly Vec3[],visibleHitPoint:Vec3,recovering:boolean,recentlyHit:boolean,
++  allyFeet:readonly Vec3[]=[],allyReservations:readonly Vec3[]=[]):Vec3|null{
+-  nativeCandidates:readonly Vec3[],visibleHitPoint:Vec3,recovering:boolean,recentlyHit:boolean):Vec3|null{
+   if(!this.physics||!bot.weaponId)return null;
+   // Stay on the same local lane, clear of all center transfer and spawn bands.
+   const local=(point:Readonly<{x:number;y:number;z:number}>)=>
+@@ -1823,8 +1833,8 @@
+    foot,hp:bot.hp,ink:bot.ink,weaponClass:weaponProfile(bot.weaponId,true).weaponClass,
+    rangeM:range,enemy:{alive:true,visibleNow:true,foot:enemy,hitPoint:visibleHitPoint},
+    muzzleHeight:GAME_CONFIG.cpu.muzzleHeightMeters,inkRelation:inkRelation(foot),
++   recovering,recentlyHit,allyFeet,allyReservations
++  },candidates,point=>{
+-   recovering,recentlyHit
+-  },candidates,point=>{
+    const step=this.f4WholeWalkTarget(foot,new Vec3(point.x,point.y,point.z),true);
+    if(!step||!local(step)||step.distance(foot)>1.3)return null;
+    const toward=step.clone().sub(foot);
+diff --git a/src/app/UndertowF3PlayablePreviewApp.ts b/src/app/UndertowF3PlayablePreviewApp.ts
+--- a/src/app/UndertowF3PlayablePreviewApp.ts
++++ b/src/app/UndertowF3PlayablePreviewApp.ts
+@@ -6740,7 +6740,9 @@
+      (this.f4Special.ownsWeaponInput('human',nextSpecialTick)||
+       (f4SpecialPressed&&(this.f4SpecialProbe||this.f4Special.naturalReady('human',nextSpecialTick))&&alive&&this.player.canShoot&&this.matchState==='PLAYING'&&
+        !this.stopReason&&document.pointerLockElement===this.canvas)));
++    const mist=this.f4SharedBombsEnabled?this.humanSub.sampleF4Mist('human',Team.A,
++     alive?this.player.getPosition(this.p):null,this.stats.playerInk):undefined;
++    const b379Mobility=applyB379NativePlayerWeaponMobility({
+-    const b379Mobility=applyB379NativePlayerWeaponMobility({
+      input:this.input,player:this.player,weapons:this.projectiles,
+      realPointerLocked:document.pointerLockElement===this.canvas,
+      humanAlive:alive,sourceRoundPhase:this.matchState,
+@@ -6748,15 +6750,15 @@
+      canonicalSourceRound:this.nativeLiveSourcePrestart,
+      weaponInputBlocked:f4SpecialOwnsMobility,
+      payTwinCometsDodgeInk:twin?()=>this.resources.tryConsumeContactInk(
++      // 720 mist slows ordinary movement and increases dodge ink usage.
++      // 3.5x is a provisional local multiplier pending exact 720 extraction.
++      mist?7*3.5:7,profile.shooter!.recoveryLockSeconds):undefined
+-      7,profile.shooter!.recoveryLockSeconds):undefined
+     });
+     const contactStart=alive&&!f4SpecialOwnsMobility&&this.stats.playerGrounded&&this.player.currentMode==='HUMAN'&&
+      (twin||this.input.fireHeld&&profile.contactWeapon)?
+      this.player.getPosition().sub(new Vec3(0,PLAYER_CHARACTER_PHYSICS.humanFootOffsetMeters,0)):
+      undefined;
++    const observeHuman=alive&&this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe&&this.matchState==='PLAYING';
+-    const mist=this.f4SharedBombsEnabled?this.humanSub.sampleF4Mist('human',Team.A,
+-     alive?this.player.getPosition(this.p):null,this.stats.playerInk):undefined;
+-    const observeHuman=alive&&this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe&&this.matchState==='PLAYING';
+     if(observeHuman)this.player.getPosition(this.f4HumanMotionStart);
+     if(alive)this.player.computeFixed(seconds,twin&&!f4SpecialOwnsMobility?this.input.fireHeld:undefined,
+      f4SpecialOwnsMobility?undefined:this.projectiles.f4SaberLungeVelocity(),mist?.speedScale);
+@@ -6843,8 +6845,11 @@
+      // remaining CPU bodies are still completing actual F2 drops.
+      nativeHumanPrestartLocked:this.nativeLiveSourcePrestart
+     });
++    if(cpuWorldReady){
++     // Actual 180-second clock, never STAGING time or wall clock.
++     this.cpu.setF4RoundRemaining(this.f4ProvisionalTurfEnabled&&
++      this.matchState==='PLAYING'&&!this.stopReason?this.remainingSeconds:null);
++     this.cpu.fixedUpdate(seconds,true,Team.A,
+-    if(cpuWorldReady){
+-     this.cpu.fixedUpdate(seconds,true,Team.A,
+       this.player.getPosition(this.p),alive&&!this.w10b14,
+       this.stats.playerGrounded,cpuCanStartActions,alive,
+       this.player.currentMode);
