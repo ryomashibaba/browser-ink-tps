@@ -1,0 +1,134 @@
+diff --git a/src/ai/CpuAgentSystem.ts b/src/ai/CpuAgentSystem.ts
+--- a/src/ai/CpuAgentSystem.ts
++++ b/src/ai/CpuAgentSystem.ts
+@@ -52,7 +52,7 @@
+ import { chooseRailRelease, reachablePreference, chooseF4PhysicalSight, reuseF4PhysicalSight, chooseF4LaunchPoint } from './F4CpuAttackPolicy.mjs';
+ import { sameCpuFireLife, unemittedCpuMainDisposition } from './F4CpuCommitment.mjs';
+ import { F4_SUB_REPEAT, f4SubRecovery } from '../subweapon/F4SubRules';
+-import { recoveringInk, recoveryAction, shouldThrowCombatSub, mergedRecovery } from './F4CpuRecoveryPolicy.mjs';
++import { recoveringInk, recoveryAction, shouldThrowCombatSub, mergedRecovery, f4CombatSubIntent, f4TurfSubAllowed } from './F4CpuRecoveryPolicy.mjs';
+ import { F4_SABER_TIMING, railCharge, weaponProfile, type WeaponId } from '../weapons/WeaponCatalog';
+ import {
+   specialWeaponProfile,
+@@ -3683,7 +3683,7 @@
+         this.stage.metadata.id==='undertow-t21d-partial-connectivity-qa'&&
+         !!this.b181OriginalCombatStageRay&&
+         this.f3dSourceGoals.isLiveRejoinedSourceCpu?.(bot.id)===true;
+-      if(genuineSourceEnemy&&!specialPreferred&&
++      if(!(this.f4WholeNavigation&&this.f4PlayableTactics)&&genuineSourceEnemy&&!specialPreferred&&
+          !this.cpuTargetInRange(bot,visibleEnemy,weaponProfile(bot.weaponId, this.f4WholeNavigation))&&
+          distance>=GAME_CONFIG.cpu.kit.subMinTargetDistanceMeters&&
+          distance<=GAME_CONFIG.cpu.kit.subMaxTargetDistanceMeters){
+@@ -3701,6 +3701,9 @@
+       if(this.sourceTurfHasActionableEnemy(bot,visibleEnemy))
+         return false;
+     }
++    if(this.f4WholeNavigation&&this.f4PlayableTactics&&!f4TurfSubAllowed(subId,bot.ink,
++       subWeaponProfile(subId).inkCost,GAME_CONFIG.inkEconomy.capacity,
++       bot.f4RecoveringInk===true||bot.f4RecoveringHp===true))return false;
+     const target=this.chooseB216OriginalSourceSubPaintAim(bot);
+     if(!target)return false;
+     const direction=target.clone().sub(bot.position);
+@@ -3789,18 +3792,26 @@
+     const subId=weaponKit(bot.weaponId,true).sub;
+     const cost=subWeaponProfile(subId).inkCost;
+     const capacity=GAME_CONFIG.inkEconomy.capacity;
++    const playable=this.f4PlayableTactics;
+     if(bot.ink-cost<capacity*.25-1e-6||
+-       !['pulse-bomb','snap-bomb','anchor-bomb','torpedo'].includes(subId))return false;
++       (!playable&&!['pulse-bomb','snap-bomb','anchor-bomb','torpedo'].includes(subId)))return false;
+     const target=this.chooseCombatTarget(bot,humanTeam,humanPosition,humanActive,0);
+     if(!target)return false;
+     const range=cpuWeaponRangeMeters(weaponProfile(bot.weaponId,true));
+     const distance=this.f4CombatMuzzleDistance(bot,target);
+-    if(distance<=range)return false;
++    if(!playable&&distance<=range)return false;
+     const main=this.chooseCombatTarget(bot,humanTeam,humanPosition,humanActive,0,true);
+-    if(!shouldThrowCombatSub({subId,visible:true,mainTargetVisible:main!==null,
+-      committed:false,recovering:bot.f4RecoveringInk===true,ink:bot.ink,cost,capacity,distance,
++    const situation={subId,visible:true,mainTargetVisible:main!==null,
++      committed:false,recovering:bot.f4RecoveringInk===true||playable&&bot.f4RecoveringHp===true,ink:bot.ink,cost,capacity,distance,
+       mainRange:range,subMin:GAME_CONFIG.cpu.kit.subMinTargetDistanceMeters,
+-      subMax:GAME_CONFIG.cpu.kit.subMaxTargetDistanceMeters}))return false;
++      subMax:GAME_CONFIG.cpu.kit.subMaxTargetDistanceMeters};
++    if(playable){
++      const intent=f4CombatSubIntent({...situation,hp:bot.hp,
++        heightDelta:target.y-bot.position.y-GAME_CONFIG.cpu.muzzleHeightMeters,
++        recentHit:bot.b213ActualHitTick>=0&&this.b181NativeFrame>=bot.b213ActualHitTick&&
++          this.b181NativeFrame-bot.b213ActualHitTick<=60});
++      if(intent==='NONE')return false;
++    }else if(!shouldThrowCombatSub(situation))return false;
+     const direction=target.clone().sub(bot.position);
+     if(direction.lengthSq()<=1e-8)return false;
+     return this.queueCpuPaidSub(bot,subId,target,direction.normalize());
+@@ -3977,7 +3988,10 @@
+     // The legacy kit fallback must not bypass its actual main-range/sight and
+     // reserve-ink checks. Keep utility subs and genuine floor-paint throws.
+     if(this.f4WholeNavigation&&combatTarget&&
+-       ['pulse-bomb','snap-bomb','anchor-bomb','torpedo'].includes(kit.sub))return;
++       (this.f4PlayableTactics||['pulse-bomb','snap-bomb','anchor-bomb','torpedo'].includes(kit.sub)))return;
++    if(this.f4WholeNavigation&&this.f4PlayableTactics&&!combatTarget&&
++       !f4TurfSubAllowed(kit.sub,bot.ink,subWeaponProfile(kit.sub).inkCost,GAME_CONFIG.inkEconomy.capacity,
++         bot.f4RecoveringInk===true||bot.f4RecoveringHp===true))return;
+     this.queueCpuPaidSub(bot,kit.sub,target,direction,
+       !!actualSourceSubPaintAim&&!combatTarget);
+   }
+diff --git a/src/ai/F4CpuRecoveryPolicy.mjs b/src/ai/F4CpuRecoveryPolicy.mjs
+--- a/src/ai/F4CpuRecoveryPolicy.mjs
++++ b/src/ai/F4CpuRecoveryPolicy.mjs
+@@ -19,6 +19,45 @@
+  return s.ink-s.cost>=s.capacity*.25-1e-6&&s.distance>s.mainRange&&s.distance>=s.subMin&&s.distance<=s.subMax;
+ }
+ 
++// Playable F4 only: prefer a paid main in close combat, preserve recovery,
++// and choose subs by their actual implemented roles. No aim or effect grant.
++export function f4CombatSubIntent(s){
++ const none='NONE';
++ if(!s||s.visible!==true||s.committed!==false||s.recovering!==false||
++    ![s.ink,s.cost,s.capacity,s.distance,s.mainRange,s.subMin,s.subMax,s.hp,s.heightDelta].every(Number.isFinite)||
++    s.capacity<=0||s.cost<=0||s.ink>s.capacity+1e-6||s.hp<=0||
++    s.mainRange<=0||s.subMin<0||s.subMax<s.subMin||s.distance<s.subMin||s.distance>s.subMax||
++    s.ink-s.cost<s.capacity*.25-1e-6)return none;
++ const main=s.mainTargetVisible===true;
++ const outside=s.distance>s.mainRange&&!main;
++ const edge=main&&s.distance>=s.mainRange*.85;
++ const pressured=s.recentHit===true;
++ const ample=s.ink-s.cost>=s.capacity*.30-1e-6;
++ if(s.subId==='sprinkler')return none; // Not a direct enemy-aiming weapon.
++ if(s.subId==='poison-mist'){
++  // A control field helps exposed approach pressure; never pretend it
++  // deals damage. Avoid replacing a close, reachable main action.
++  return outside||edge&&pressured&&ample?'CONTROL':none;
++ }
++ if(s.subId==='curling-bomb'){
++  // Ground-contact route only, small vertical difference; the actual
++  // projectile still owns ricochet, paint, support and damage.
++  return outside&&Math.abs(s.heightDelta)<=.55?'LANE':none;
++ }
++ if(!['pulse-bomb','snap-bomb','anchor-bomb','torpedo'].includes(s.subId))return none;
++ if(outside)return 'POKE';
++ // A distant main-range edge may be contested by a tracking torpedo or
++ // contact bomb, but only under actual pressure and with spare ink.
++ if(edge&&pressured&&ample&&(s.subId==='torpedo'||s.subId==='snap-bomb'))return 'PRESSURE';
++ return none;
++}
++export function f4TurfSubAllowed(subId,ink,cost,capacity,recovering){
++ if(recovering||![ink,cost,capacity].every(Number.isFinite)||capacity<=0||cost<=0||
++    ink>capacity+1e-6||ink-cost<capacity*.25-1e-6)return false;
++ // Mist is a control field, not a turf-paint substitute.
++ return ['pulse-bomb','snap-bomb','anchor-bomb','torpedo','curling-bomb','sprinkler'].includes(subId);
++}
++
+ export function mergedRecovery(previous,next){
+  if(![previous,next].every(Number.isFinite)||previous<0||next<0)return null;
+  return Math.max(previous,next);
+diff --git a/src/ai/F4CpuRecoveryPolicy.d.mts b/src/ai/F4CpuRecoveryPolicy.d.mts
+--- a/src/ai/F4CpuRecoveryPolicy.d.mts
++++ b/src/ai/F4CpuRecoveryPolicy.d.mts
+@@ -1,4 +1,6 @@
+ export function recoveringInk(previous:boolean,ink:number,capacity:number):boolean;
+ export function recoveryAction(s:{recovering:boolean;committed:boolean;ink:number;minCost:number;range:number;visible:boolean;distance:number}):'NORMAL'|'FINISH'|'DEFEND'|'RECOVER';
+ export function shouldThrowCombatSub(s:{subId:string;visible:boolean;mainTargetVisible:boolean;committed:boolean;recovering:boolean;ink:number;cost:number;capacity:number;distance:number;mainRange:number;subMin:number;subMax:number}):boolean;
++export function f4CombatSubIntent(s:{subId:string;visible:boolean;mainTargetVisible:boolean;committed:boolean;recovering:boolean;ink:number;cost:number;capacity:number;distance:number;mainRange:number;subMin:number;subMax:number;hp:number;heightDelta:number;recentHit:boolean}):'NONE'|'POKE'|'PRESSURE'|'CONTROL'|'LANE';
++export function f4TurfSubAllowed(subId:string,ink:number,cost:number,capacity:number,recovering:boolean):boolean;
+ export function mergedRecovery(previous:number,next:number):number|null;
