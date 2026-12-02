@@ -4487,7 +4487,11 @@ export class CpuAgentSystem {
 
   private advanceCpuWeaponTimers(bot:CpuBot,dt:number,fixedCadence=false):void{
     const remaining = bot.fireRemaining - dt;
-    bot.fireRemaining = Math.max(0, fixedCadence && remaining < 1e-8 ? 0 : remaining);
+    // F4 Saber also has integer native-frame recovery (16/22). Keep
+    // its exact release cadence through normal, windup and recovery paths.
+    const nativeFrameCadence=fixedCadence||
+      (this.f4WholeNavigation&&bot.weaponId==='ink-saber');
+    bot.fireRemaining = Math.max(0, nativeFrameCadence && remaining < 1e-8 ? 0 : remaining);
     bot.weaponBurstCooldown=Math.max(0,bot.weaponBurstCooldown-dt);
     bot.weaponRollPaintCooldown=Math.max(0,bot.weaponRollPaintCooldown-dt);
     bot.weaponGuardBreakSeconds=Math.max(0,bot.weaponGuardBreakSeconds-dt);

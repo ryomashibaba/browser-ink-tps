@@ -3007,6 +3007,83 @@ describe('genuine SOURCE CPU sight follows the real human collider mode',()=>{
  });
 });
 
+describe('F4 Saber real CPU swing cadence and payment',()=>{
+ const setup=(distance:number,ink=100,whole=true)=>{
+  const {system,bot}=fixture(true);
+  system.f4WholeNavigation=whole;
+  system.phase14qF2RecoverableSteps=false;
+  system.qaTurfShotCooldown=new Map();
+  bot.weaponId='ink-saber';bot.hp=100;bot.ink=ink;
+  bot.position.set(0,0,0);bot.weaponFacing=new Vec3(1,0,0);
+  bot.weaponChargeSeconds=0;bot.weaponBurstShotsRemaining=0;
+  bot.weaponBurstCooldown=0;bot.weaponRollPaintCooldown=0;
+  bot.weaponGuardHp=100;bot.weaponGuardBreakSeconds=0;
+  bot.fireRemaining=0;bot.inkRecoveryLockSeconds=0;
+  system.stats.cpuShots=0;
+  const target=new Vec3(distance,GAME_CONFIG.cpu.muzzleHeightMeters,0);
+  system.chooseCombatTarget=vi.fn(()=>target);
+  const tick=()=>system.updateCpuWeapon(bot,1/60,Team.A,new Vec3(),true);
+  return {system,bot,tick};
+ };
+ it('pays exactly three ink for one horizontal reservation every 16 native ticks',()=>{
+  const {system,bot,tick}=setup(5);
+  tick();
+  expect(system.pendingShots).toHaveLength(1);
+  expect(system.pendingShots[0]).toMatchObject({
+   weaponId:'ink-saber',action:'SPLATANA_RELEASE',charge:1/16,
+   f4SourceLifeSerial:1
+  });
+  expect(bot.ink).toBe(97);
+  expect(bot.fireRemaining).toBe(16/60);
+  for(let i=0;i<15;i++)tick();
+  expect(system.pendingShots).toHaveLength(1);
+  expect(bot.ink).toBe(97);
+  tick();
+  expect(system.pendingShots).toHaveLength(2);
+  expect(bot.ink).toBe(94);
+  expect(system.stats.cpuShots).toBe(2);
+ });
+ it('starts the next charged swing at exactly 22 ticks and pays six ink only on release',()=>{
+  const {system,bot,tick}=setup(1);
+  for(let i=0;i<15;i++)tick();
+  expect(system.pendingShots).toHaveLength(0);
+  expect(bot.ink).toBe(100);
+  tick();
+  expect(system.pendingShots).toHaveLength(1);
+  expect(system.pendingShots[0]).toMatchObject({
+   weaponId:'ink-saber',action:'SPLATANA_RELEASE',charge:1
+  });
+  expect(bot.ink).toBe(94);
+  expect(bot.fireRemaining).toBe(22/60);
+  for(let i=0;i<21;i++)tick();
+  expect(bot.weaponChargeSeconds).toBe(0);
+  expect(system.pendingShots).toHaveLength(1);
+  tick();
+  expect(bot.fireRemaining).toBe(0);
+  expect(bot.weaponChargeSeconds).toBeCloseTo(1/60,10);
+  for(let i=0;i<15;i++)tick();
+  expect(system.pendingShots).toHaveLength(2);
+  expect(bot.ink).toBe(88);
+ });
+ it('downgrades a close attack to a paid horizontal swing with insufficient charged ink',()=>{
+  const {system,bot,tick}=setup(1,5);
+  tick();
+  expect(system.pendingShots).toHaveLength(1);
+  expect(system.pendingShots[0].charge).toBeCloseTo(1/16,10);
+  expect(bot.ink).toBe(2);
+  for(let i=0;i<16;i++)tick();
+  expect(system.pendingShots).toHaveLength(1);
+  expect(bot.ink).toBe(2);
+ });
+ it('keeps non-F4 Saber timer semantics unchanged',()=>{
+  const {system,bot}=setup(5,100,false);
+  bot.fireRemaining=16/60;
+  for(let i=0;i<16;i++)system.advanceCpuWeaponTimers(bot,1/60);
+  expect(bot.fireRemaining).toBeGreaterThan(0);
+  expect(bot.fireRemaining).toBeLessThan(1e-8);
+ });
+});
+
 describe('selected SOURCE genuine STRINGER/SPLATANA charge target continuity',()=>{
  for(const weaponId of ['chord-stringer','ink-saber'] as const){
   it('finishes an actual paid charge despite raster aim switching or disappearing: '+weaponId,()=>{
