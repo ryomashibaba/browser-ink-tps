@@ -50,6 +50,8 @@ jobs:
           npm exec --offline -- vitest run
           src/ai/CpuAgentSystem.F3LethalLifecycle.test.ts
           src/ai/CpuSpecialRejection.test.ts
+          src/ai/CpuAgentSystem.SourceGoalPhysicalSupport.test.ts
+          src/app/F4CombatConfirmation.test.ts
           src/projectile/NativeSourceChargerAndImpactAuthority.test.ts
           src/projectile/NativeSourceGuardProjectileHp.test.ts
           src/projectile/NativeSourceHumanPause.test.ts

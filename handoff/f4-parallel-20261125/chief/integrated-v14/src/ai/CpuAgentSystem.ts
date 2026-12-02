@@ -5810,7 +5810,7 @@ export class CpuAgentSystem {
    * physical return. No extra shots, actor, floor or stage permission. */
   private liveSourceCombatOpponent(enemy:CpuBot):boolean{
     if(!this.f3dSourceGoals)return true; // frozen T20 behavior
-    return Number.isFinite(enemy.hp)&&enemy.hp>0&&
+    return enemy.lifeState==='ACTIVE'&&Number.isFinite(enemy.hp)&&enemy.hp>0&&
       ((this.f4WholeNavigation&&((enemy.mobilityState==='F4_ZIP'&&this.f4ZipRuns.get(enemy.id)?.motion.lifeId===String(enemy.f4LifeSerial))||(enemy.mobilityState==='FIRST_DROP_FALL'&&this.f4ZipRecovery.has(enemy.id))))||
        (enemy.mobilityState==='GROUND'&&(!this.f3dSourceGoals.isLiveRejoinedSourceCpu||
         this.f3dSourceGoals.isLiveRejoinedSourceCpu(enemy.id))));

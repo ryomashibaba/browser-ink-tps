@@ -87,6 +87,11 @@ function fixture(physicalGapMeters:number,routeStartSnap=0){
   cpu.b178RealSourceInkRecovery=false;
   cpu.b212NativeLeadEnabled=false;
   cpu.b181OriginalCombatStageRay=null;
+  cpu.f4ResearchCombatStageRay=null;
+  cpu.f4WholeNavigation=false;
+  cpu.f4ShadowGroundedThisTick=new Set();
+  cpu.f4ZipRuns=new Map();
+  cpu.f4ZipRecovery=new Set();
   cpu.phase14qHumanCrowd=null;
   cpu.stats={cpuTacticalRetargets:0,cpuQaSuspectedStalls:0,
     cpuQaLongestStationarySeconds:0};
@@ -96,89 +101,86 @@ function fixture(physicalGapMeters:number,routeStartSnap=0){
   return {cpu,bot,agent,foot,destination,tick};
 }
 
-describe('F4 center transfer physical-abort integration',()=>{
- const create=(jump:boolean,landedFoot:Readonly<{x:number;y:number;z:number}>)=>{
-  const from=jump?([-2.58,0,3.36] as const):
-   ([1.40,1.5,-1.84] as const);
-  const to=jump?([-.55,1.5,2.4] as const):
-   ([3.8,0,-4.6] as const);
-  const bot:any={id:'A1',position:new Vec3(...from),
-   mobilityState:'F4_CENTER_TRANSFER',jumpCooldownSeconds:0,
-   agent:null,thinkRemaining:5};
+// Retired reservation tests remain in the root SOURCE suite. Exercise
+// the integrated whole-mesh physical drop and staged rejoin instead.
+describe('F4 whole-mesh physical landing and abort integration',()=>{
+ const create=(foot:Vec3,target:Vec3,grounded:boolean,elapsed:number)=>{
+  const bot:any={id:'A1',team:Team.A,lifeState:'ACTIVE',hp:100,
+   position:foot.clone(),mobilityState:'FIRST_DROP_FALL',agent:null,
+   jumpCooldownSeconds:0,thinkRemaining:5};
   const cpu:any=Object.create(CpuAgentSystem.prototype);
-  cpu.f4CenterFlights=new Map([['A1',{
-   transfer:{from,to,continueTo:[-1,1.5,0] as const,jump},
-   speedY:0,elapsed:.6
-  }]]);
+  cpu.f4WholeNavigation=true;cpu.bots=[bot];
+  cpu.f4Drops=new Map([['A1',{target,verticalSpeed:0,elapsed,center:true}]]);
+  cpu.f4ZipRecovery=new Set();cpu.f4VoidCheck=vi.fn(()=>false);
+  const agent={resetMoveTarget:vi.fn()};
   cpu.phase14qGroundCollision={
-   moveF4CenterTransfer:vi.fn(()=>({
-    foot:landedFoot,grounded:true
-   })),
-   syncRealCpuFoot:vi.fn()
+   moveF4WholeDrop:vi.fn(()=>({foot,grounded})),syncRealCpuFoot:vi.fn(),
+   sourceFootSupport:vi.fn(()=>grounded?{solidId:'T21_F4_LOCAL_F3L_RESEARCH',point:foot.clone()}:null)
   };
-  const agent={id:'REJOINED_NATIVE_CROWD'};
   cpu.navigation={
-   auditPath:vi.fn(()=>({
-    querySuccess:true,reachedTarget:true,pointCount:2,
-    startSnapDistanceMeters:0,endSnapDistanceMeters:0
-   })),
-   addAgent:vi.fn(()=>agent)
+   auditNavMeshProjection:vi.fn(()=>({success:true,nearestPoint:foot.clone(),distanceMeters:0})),
+   addAgent:vi.fn(()=>agent),removeAgent:vi.fn()
   };
-  cpu.f3dSourceGoals={
-   noteF4CenterTakeoffAbort:vi.fn(),noteF4CenterLanding:vi.fn()
-  };
-  return {cpu,bot,agent,from};
+  const tick=()=>cpu.updateF4Drop(bot,1/60);
+  return {cpu,bot,agent,tick};
  };
- it('requeues a verified return to its own original takeoff without moving the CPU',()=>{
-  const from={x:-2.58,y:0,z:3.36};
-  const {cpu,bot,agent}=create(true,from);
-  cpu.advanceF4CenterTransfer(bot,1/60);
-  expect(bot.position).toMatchObject(from);
+ it('reattaches an aborted drop at its supported unchanged takeoff foot',()=>{
+  const foot=new Vec3(-2.58,0,3.36),target=new Vec3(-.55,1.5,2.4);
+  const {cpu,bot,agent,tick}=create(foot,target,true,1.8);
+  tick();
+  expect(bot.position).toEqual(foot);
   expect(bot.agent).toBe(agent);
+  expect(bot.mobilityState).toBe('FIRST_DROP_REJOIN');
+  expect(cpu.navigation.addAgent).toHaveBeenCalledWith(foot);
+  tick();tick();tick();
   expect(bot.mobilityState).toBe('GROUND');
-  expect(bot.jumpCooldownSeconds).toBe(.75);
-  expect(cpu.f4CenterFlights.size).toBe(0);
-  expect(cpu.f3dSourceGoals.noteF4CenterTakeoffAbort).toHaveBeenCalledOnce();
-  expect(cpu.f3dSourceGoals.noteF4CenterTakeoffAbort).toHaveBeenCalledWith('A1');
-  expect(cpu.f3dSourceGoals.noteF4CenterLanding).not.toHaveBeenCalled();
+  expect(bot.jumpCooldownSeconds).toBe(1.5);
+  expect(cpu.f4Drops.size).toBe(0);
+  expect(bot.position).toEqual(foot);
  });
- it('cannot mistake the same-height floor a meter away for the original takeoff',()=>{
-  const {cpu,bot}=create(true,{x:-1.58,y:0,z:3.36});
-  cpu.advanceF4CenterTransfer(bot,1/60);
-  expect(bot.mobilityState).toBe('F4_CENTER_TRANSFER');
+ it('does not prematurely finish at another same-height point away from the target',()=>{
+  const foot=new Vec3(-1.58,0,3.36),target=new Vec3(-.55,1.5,2.4);
+  const {cpu,bot,tick}=create(foot,target,true,.6);
+  tick();
+  expect(bot.position).toEqual(foot);
+  expect(bot.mobilityState).toBe('FIRST_DROP_FALL');
   expect(bot.agent).toBeNull();
-  expect(cpu.f4CenterFlights.has('A1')).toBe(true);
-  expect(cpu.f3dSourceGoals.noteF4CenterTakeoffAbort).not.toHaveBeenCalled();
   expect(cpu.navigation.addAgent).not.toHaveBeenCalled();
  });
- it('does not certify a same-height, reachable but WRONG F4 landing ledge',()=>{
-  const {cpu,bot}=create(true,{x:-2.58,y:1.5,z:3.36});
-  // Native Recast succeeds in this fixture. Only correct physical
-  // LOCATION may change the CPU's passage phase to the opposite side.
-  cpu.advanceF4CenterTransfer(bot,1/60);
-  expect(bot.mobilityState).toBe('F4_CENTER_TRANSFER');
+ it('rejects a wrong same-height ledge before the supported abort timeout',()=>{
+  const foot=new Vec3(-2.58,1.5,3.36),target=new Vec3(-.55,1.5,2.4);
+  const {cpu,bot,tick}=create(foot,target,true,.6);
+  tick();
+  expect(bot.position).toEqual(foot);
+  expect(bot.mobilityState).toBe('FIRST_DROP_FALL');
+  expect(cpu.navigation.addAgent).not.toHaveBeenCalled();
+ });
+ it('admits a real target landing only after staged physical rejoin checks',()=>{
+  const foot=new Vec3(-.40,1.5,2.60),target=new Vec3(-.55,1.5,2.4);
+  const {cpu,bot,agent,tick}=create(foot,target,true,.6);
+  tick();
+  expect(bot.agent).toBe(agent);
+  expect(bot.mobilityState).toBe('FIRST_DROP_REJOIN');
+  tick();tick();
+  expect(bot.mobilityState).toBe('FIRST_DROP_REJOIN');
+  tick();
+  expect(bot.mobilityState).toBe('GROUND');
+  expect(bot.jumpCooldownSeconds).toBe(0);
+  expect(cpu.f4Drops.size).toBe(0);
+  expect(bot.position).toEqual(foot);
+ });
+ it('cancels staged rejoin if registered physical floor support is lost',()=>{
+  const foot=new Vec3(1.4,1.5,-1.84),target=new Vec3(3.8,0,-4.6);
+  const {cpu,bot,agent,tick}=create(foot,target,true,1.8);
+  tick();
+  expect(bot.mobilityState).toBe('FIRST_DROP_REJOIN');
+  cpu.phase14qGroundCollision.sourceFootSupport.mockReturnValue(null);
+  tick();
+  expect(bot.mobilityState).toBe('FIRST_DROP_FALL');
   expect(bot.agent).toBeNull();
-  expect(cpu.f4CenterFlights.has('A1')).toBe(true);
-  expect(cpu.f3dSourceGoals.noteF4CenterLanding).not.toHaveBeenCalled();
- });
- it('admits a physically grounded landing near the authentic F4 target',()=>{
-  const {cpu,bot,agent}=create(true,{x:-.40,y:1.5,z:2.60});
-  cpu.advanceF4CenterTransfer(bot,1/60);
-  expect(bot.mobilityState).toBe('GROUND');
-  expect(bot.agent).toBe(agent);
-  expect(cpu.f4CenterFlights.has('A1')).toBe(false);
-  expect(cpu.f3dSourceGoals.noteF4CenterLanding)
-   .toHaveBeenCalledWith('A1',true);
-  expect(cpu.f3dSourceGoals.noteF4CenterTakeoffAbort).not.toHaveBeenCalled();
- });
- it('holds the upper shoulder reservation after a real failed descent',()=>{
-  const {cpu,bot,agent}=create(false,{x:1.40,y:1.5,z:-1.84});
-  cpu.advanceF4CenterTransfer(bot,1/60);
-  expect(bot.mobilityState).toBe('GROUND');
-  expect(bot.agent).toBe(agent);
-  expect(cpu.f4CenterFlights.size).toBe(0);
-  expect(cpu.f3dSourceGoals.noteF4CenterTakeoffAbort).not.toHaveBeenCalled();
-  expect(cpu.f3dSourceGoals.noteF4CenterLanding).not.toHaveBeenCalled();
+  expect(cpu.navigation.removeAgent).toHaveBeenCalledWith(agent);
+  expect(cpu.f4Drops.has('A1')).toBe(true);
+  expect(bot.position).toEqual(foot);
  });
 });
 
@@ -218,7 +220,7 @@ describe('F4 supported fall recovery',()=>{
    mobilityState:'GROUND',position:foot.clone(),agent};
   const cpu:any=Object.create(CpuAgentSystem.prototype);
   cpu.f4WholeNavigation=true;cpu.f4Drops=new Map();
-  cpu.f4ZipRecovery=new Map();
+  cpu.f4ZipRecovery=new Set();
   cpu.f3dSourceGoals={isLiveRejoinedSourceCpu:vi.fn(()=>false)};
   cpu.sourceLiveNativeMotionGoal=new Map([['B1',{}]]);
   cpu.sourceLastAdmittedRouteGoal=new Map([['B1',new Vec3(1,2,3)]]);
@@ -251,7 +253,7 @@ describe('F4 supported fall recovery',()=>{
   const cpu:any=Object.create(CpuAgentSystem.prototype);
   cpu.bots=[bot];cpu.f4WholeNavigation=true;
   cpu.f4Drops=new Map([['B2',{target,verticalSpeed:-24,elapsed:42.8,center:true}]]);
-  cpu.f4ZipRecovery=new Map();
+  cpu.f4ZipRecovery=new Set();
   cpu.f4VoidCheck=vi.fn(()=>false);
   cpu.sourceLiveNativeMotionGoal=new Map([['B2',{}]]);
   cpu.sourceLastAdmittedRouteGoal=new Map([['B2',new Vec3(0,0,0)]]);
@@ -296,7 +298,7 @@ describe('F4 supported fall recovery',()=>{
   const cpu:any=Object.create(CpuAgentSystem.prototype);
   cpu.bots=[bot];cpu.f4WholeNavigation=true;
   cpu.f4Drops=new Map([['A2',{target,verticalSpeed:0,elapsed:15.2,center:false}]]);
-  cpu.f4ZipRecovery=new Map();
+  cpu.f4ZipRecovery=new Set();
   cpu.f4VoidCheck=vi.fn(()=>false);
   cpu.navigation={
    addAgent:vi.fn(()=>crowdAgent),
@@ -496,7 +498,7 @@ describe('SOURCE human-to-CPU live hit eligibility remains guarded',()=>{
   rejoined=true,lifeState:'ACTIVE'|'SPLATTED'='ACTIVE')=>{
   const cpu:any=Object.create(CpuAgentSystem.prototype);
   cpu.f3dSourceGoals={isLiveRejoinedSourceCpu:vi.fn(()=>rejoined)};
-  cpu.f4CenterFlights=new Map();
+  cpu.f4WholeNavigation=false;
   const bot:any={id:'B2',hp,lifeState,mobilityState:state,
    position:new Vec3(0,1,0)};
   return cpu.liveSourceCombatOpponent(bot);
