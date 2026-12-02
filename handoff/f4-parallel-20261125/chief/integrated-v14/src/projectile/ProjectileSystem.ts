@@ -972,6 +972,7 @@ export class ProjectileSystem {
     this.shooterCadence?.delete('human');
     this.brushSwings?.delete('human');
     this.contactHitFrames?.delete('human');
+    this.stats.playerWeaponChargePercent = 0;
     this.stats.playerWeaponChargeRing = 0;
     this.stats.playerWeaponGuarding = false;
     this.stats.playerWeaponAction = 'LOCKED';
