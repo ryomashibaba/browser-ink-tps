@@ -36,6 +36,7 @@ jobs:
       - name: Install pinned direct dependencies
         run: npm install --no-audit --no-fund --no-package-lock
       - name: Actual integrated TypeScript and Vite build
+        id: integrated_build
         run: npm run build
       - name: Existing dependency-free placement regression
         run: node --test src/special/F4WavePlacementSensor.test.mjs
@@ -43,24 +44,8 @@ jobs:
       - name: Integrated native CPU lifecycle and route regression
         run: npx vitest run src/app/UndertowF3SourceTraffic.LiveRejoin.test.ts
 
-      - name: Confirm F4 development entry stays local and unconfigured terrain fails closed
-        shell: bash
-        run: |
-          set -euo pipefail
-          test ! -e dist/play-f4.html
-          env -u T21_F4_LOCAL_TERRAIN -u T21_F4_HOME_TARGET node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4176 --strictPort >"${RUNNER_TEMP}/t21-f4-dev.log" 2>&1 &
-          server=$!
-          trap 'kill "$server" 2>/dev/null || true' EXIT
-          for attempt in {1..30}; do
-            if curl --silent --fail --output "${RUNNER_TEMP}/t21-f4-entry.html" http://127.0.0.1:4176/play-f4.html; then break; fi
-            sleep 1
-          done
-          grep -Fq 'openF4LocalPlay' "${RUNNER_TEMP}/t21-f4-entry.html"
-          code=$(curl --silent --show-error --output "${RUNNER_TEMP}/t21-f4-hold.txt" --write-out '%{http_code}' http://127.0.0.1:4176/)
-          test "$code" = 503
-          grep -Fq 'F4 HOLD: verified local terrain/launcher not configured.' "${RUNNER_TEMP}/t21-f4-hold.txt"
-          echo 'F4 DEV entry served; production excluded; missing verified local terrain fails closed. No match was started.'
       - name: Integrated combat ink movement and restored API regressions
+        if: ${{ !cancelled() && steps.integrated_build.outcome == 'success' }}
         run: >-
           npm exec --offline -- vitest run
           src/ai/CpuAgentSystem.F3LethalLifecycle.test.ts
@@ -84,3 +69,52 @@ jobs:
           src/app/UndertowF3LTexturedSourcePreview.test.ts
           src/stage/undertow/UndertowOriginalFootEdgeAudit.test.ts
           src/stage/undertow/UndertowPhase14QSharedActorCollision.test.ts
+
+      - name: Confirm F4 development entry stays local and unconfigured terrain fails closed
+        if: ${{ !cancelled() && steps.integrated_build.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e dist/play-f4.html
+          echo 'Production build excludes F4 entry.'
+          env -u T21_F4_LOCAL_TERRAIN -u T21_F4_HOME_TARGET node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4176 --strictPort >"${RUNNER_TEMP}/t21-f4-dev.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          ready=0
+          for attempt in {1..30}; do
+            if curl --noproxy '*' --silent --fail --output "${RUNNER_TEMP}/t21-f4-entry.html" http://127.0.0.1:4176/play-f4.html; then ready=1; break; fi
+            if ! kill -0 "$server" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          if [ "$ready" != 1 ]; then cat "${RUNNER_TEMP}/t21-f4-dev.log"; exit 1; fi
+          echo 'F4 entry HTTP 200.'
+          node --input-type=module <<'NODE'
+          import {readFile} from 'node:fs/promises';
+          import assert from 'node:assert/strict';
+          const origin = 'http://127.0.0.1:4176';
+          const html = await readFile(process.env.RUNNER_TEMP+'/t21-f4-entry.html','utf8');
+          assert.match(html, /<title>Browser Ink TPS/);
+          // Vite may extract inline module code into a same-origin HTML proxy.
+          // Inspect the delivered code, not only the raw HTML.
+          let source = html;
+          if (!source.includes('openF4LocalPlay')) {
+            const urls = [...html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/gi)]
+              .map(m => new URL(m[1].replaceAll('&amp;', '&'), origin+'/play-f4.html'))
+              .filter(u => u.origin === origin && u.pathname === '/play-f4.html' && u.searchParams.has('html-proxy'));
+            assert.ok(urls.length, 'No F4 inline module or Vite HTML proxy');
+            for (const url of urls) {
+              const res = await fetch(url);
+              assert.equal(res.status, 200, 'F4 HTML proxy HTTP status');
+              source += '\n'+await res.text();
+            }
+          }
+          assert.match(source, /openF4LocalPlay/);
+          assert.match(source, /t21F4ProvisionalTurf/);
+          assert.match(source, /t21F4Trimesh/);
+          console.log('F4 delivered entry module verified (not executed in browser).');
+          NODE
+          code=$(curl --noproxy '*' --silent --show-error --output "${RUNNER_TEMP}/t21-f4-hold.txt" --write-out '%{http_code}' http://127.0.0.1:4176/)
+          echo "Unconfigured local root HTTP $code"
+          test "$code" = 503
+          grep -Fq 'F4 HOLD: verified local terrain/launcher not configured.' "${RUNNER_TEMP}/t21-f4-hold.txt"
+          echo 'F4 DEV entry served; production excluded; missing verified local terrain fails closed. No match was started.'
