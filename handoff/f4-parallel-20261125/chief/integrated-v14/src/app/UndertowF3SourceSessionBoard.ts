@@ -97,6 +97,8 @@ export interface SourceSessionMetrics {
  productionAuthorized:boolean;
  unrestricted4v4Certified:boolean;
  cpu:{physicalRejoins:readonly string[]};
+ /** Display-only original terrain research label. */
+ f4OriginalTerrainResearch?:boolean;
  b23HumanInkFeedback:{
   humanChangedCells:number;humanChangedImpactCount:number;
   /** Optional actual post-PaintCoordinator B41 source evidence. */
@@ -149,8 +151,24 @@ export function sourceSessionSummary(s:SourceSessionMetrics){
     !Number.isFinite(s.timeRemainingSeconds)||s.timeRemainingSeconds<0||
     s.timeRemainingSeconds>180.01||
     s.cpu.physicalRejoins.length>7||
-    new Set(s.cpu.physicalRejoins).size!==s.cpu.physicalRejoins.length)
+    new Set(s.cpu.physicalRejoins).size!==s.cpu.physicalRejoins.length||
+    s.cpu.physicalRejoins.some(id=>!['A1','A2','A3','B1','B2','B3','B4'].includes(id)))
   throw Error('W10_B58_INVALID_NATIVE_SESSION_VALUES');
+
+ // The ordinary 180s F4 combat round already supplies post-HP human
+ // direct-hit and direct-splat counters. Expose them regardless of the
+ // separately opted-in B343/B384 SOURCE circuit. Absent old callers are
+ // UNKNOWN, never invented zero hits; malformed partial ledgers fail closed.
+ const hasHumanDirect=s.humanCpuDirectHits!==undefined||
+  s.humanCpuDirectSplats!==undefined;
+ if(hasHumanDirect&&(
+  !Number.isSafeInteger(s.humanCpuDirectHits)||
+  !Number.isSafeInteger(s.humanCpuDirectSplats)||
+  s.humanCpuDirectHits!<0||s.humanCpuDirectSplats!<0||
+  s.humanCpuDirectSplats!>s.humanCpuDirectHits!))
+  throw Error('W10_B58_INVALID_REAL_HUMAN_CPU_COMBAT');
+ const realHumanCpuHits=hasHumanDirect?s.humanCpuDirectHits!:null;
+ const realHumanCpuSplats=hasHumanDirect?s.humanCpuDirectSplats!:null;
 
  // B395: a native human bomb ledger is not an official score or CPU hit.
  // Missing historical data stays UNKNOWN rather than a fabricated zero.
@@ -264,11 +282,13 @@ export function sourceSessionSummary(s:SourceSessionMetrics){
     f4Combat.directSplats<0||f4Combat.directSplats>f4Combat.hpReducingHits))
   throw Error('F4_UNTRUSTED_PHYSICAL_COMBAT_RECAP');
  return {sourceShooter,roundMilestones:memory??null,bombRecap,
-  f4Combat,
+  f4Combat,realHumanCpuHits,realHumanCpuSplats,
   state:s.stopReason?'SAFE_STOP' as const:
    done?'COMPLETE' as const:s.matchState,
   finished:done,
   headline:s.stopReason?'SOURCE SAFETY STOP':
+   s.f4OriginalTerrainResearch===true?
+    (done?'F4 RESEARCH ROUND FINISHED':s.matchState==='PLAYING'?'LIVE F4 RESEARCH COMBAT':'F4 RESEARCH STAGING'):
    done?'SOURCE SESSION FINISHED':s.matchState==='PLAYING'?
     'LIVE SOURCE-LOCAL PLAY':'SOURCE-STAGED ENTRY',
   result:'NO OFFICIAL TURF RESULT' as const,
