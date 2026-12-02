@@ -3007,6 +3007,68 @@ describe('genuine SOURCE CPU sight follows the real human collider mode',()=>{
  });
 });
 
+describe('F4 low ink finishes only an existing supported turf commitment',()=>{
+ const setup=(kind:'missing'|'clear'|'covered')=>{
+  const {system,bot}=fixture(true);
+  system.f4WholeNavigation=true;system.f4PlayableTactics=true;
+  system.phase14qF2RecoverableSteps=true;
+  system.f4ResearchCombatStageRay=vi.fn(()=>kind==='covered');
+  system.phase14qGroundCollision.sourceFootSupport=vi.fn(()=>({point:bot.position.clone()}));
+  system.gameplayInk={sampleWorld:vi.fn(()=>({surface:{isScoreable:false},owner:Team.Neutral}))};
+  system.f3dSourceGoals.isLiveRejoinedSourceCpu=()=>true;
+  system.f3dSourceGoals.chooseSourceAllySupportInkTarget=vi.fn(()=>false);
+  system.b215SelectedBattlePaintPacing=true;
+  system.b64InkAngleSweepEnabled=false;system.p2OuterOriginalBackfill=true;
+  system.qaTurfShotCooldown=new Map();
+  system.chooseCombatTarget=vi.fn(()=>null);
+  system.chooseOriginalSourceTurfTarget=vi.fn(()=>new Vec3(1.5,0,0));
+  system.chooseF4NearbyTurfTarget=vi.fn(()=>new Vec3(1.5,0,0));
+  system.chooseB216ActualOriginalPaintBackfill=vi.fn(()=>new Vec3(1.5,0,0));
+  system.updateCpuKit=vi.fn();
+  bot.weaponId='ink-saber';bot.hp=100;bot.ink=10;
+  bot.weaponFacing=new Vec3(1,0,0);
+  bot.weaponChargeSeconds=15/60;bot.weaponBurstShotsRemaining=0;
+  bot.weaponBurstCooldown=0;bot.weaponRollPaintCooldown=0;
+  bot.weaponGuardHp=100;bot.weaponGuardBreakSeconds=0;
+  bot.fireRemaining=0;bot.inkRecoveryLockSeconds=0;
+  system.stats.cpuShots=0;
+  const retained=new Vec3(1,0,0);
+  if(kind!=='missing')system.sourceCommittedPaintAims.set(bot.id,{weaponId:bot.weaponId,target:retained});
+  const tick=()=>system.updateCpuWeaponsAndKit(bot,1/60,Team.A,new Vec3(),true);
+  const noNewSearch=()=>{
+   expect(system.f3dSourceGoals.chooseSourceAllySupportInkTarget).not.toHaveBeenCalled();
+   expect(system.chooseOriginalSourceTurfTarget).not.toHaveBeenCalled();
+   expect(system.chooseF4NearbyTurfTarget).not.toHaveBeenCalled();
+   expect(system.chooseB216ActualOriginalPaintBackfill).not.toHaveBeenCalled();
+   expect(system.updateCpuKit).not.toHaveBeenCalled();
+  };
+  return {system,bot,retained,tick,noNewSearch};
+ };
+ it('finishes the retained physical aim once and then returns to recovery',()=>{
+  const {system,bot,retained,tick,noNewSearch}=setup('clear');
+  tick();
+  expect(system.pendingShots).toHaveLength(1);
+  expect(system.pendingShots[0]).toMatchObject({target:retained,sourceFloorPaint:true,charge:1});
+  expect(bot.ink).toBe(4);
+  expect(bot.weaponChargeSeconds).toBe(0);
+  tick();
+  expect(system.pendingShots).toHaveLength(1);
+  expect(bot.ink).toBe(4);
+  noNewSearch();
+ });
+ for(const kind of ['missing','covered'] as const){
+  it('cancels the charge rather than starting new turf work: '+kind,()=>{
+   const {system,bot,tick,noNewSearch}=setup(kind);
+   tick();tick();
+   expect(system.pendingShots).toHaveLength(0);
+   expect(bot.ink).toBe(10);
+   expect(bot.weaponChargeSeconds).toBe(0);
+   expect(system.sourceCommittedPaintAims.has(bot.id)).toBe(false);
+   noNewSearch();
+  });
+ }
+});
+
 describe('F4 Saber real CPU swing cadence and payment',()=>{
  const setup=(distance:number,ink=100,whole=true)=>{
   const {system,bot}=fixture(true);

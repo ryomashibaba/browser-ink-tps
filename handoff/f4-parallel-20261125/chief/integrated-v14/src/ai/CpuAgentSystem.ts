@@ -4090,7 +4090,7 @@ export class CpuAgentSystem {
         // DEFEND uses only the already visible, affordable close target;
         // it cannot fall through into turf painting or optional kit fire.
         this.updateCpuWeapon(bot,dt,humanTeam,humanPosition,humanActive,groundTravel,
-          mode==='DEFEND'&&target?target:undefined);
+          mode==='DEFEND'&&target?target:undefined,mode==='FINISH');
         return;
       }
       if(this.tryF4CombatSubBeforeMain(bot,humanTeam,humanPosition,humanActive)){
@@ -4506,7 +4506,8 @@ export class CpuAgentSystem {
     humanPosition: Vec3,
     humanActive: boolean,
     groundTravel?: GroundTravel,
-    defenseTarget?: Vec3
+    defenseTarget?: Vec3,
+    finishRecovery=false
   ): void {
     const profile = weaponProfile(bot.weaponId, this.f4WholeNavigation);
     this.advanceCpuWeaponTimers(bot,dt,Boolean(
@@ -4537,6 +4538,10 @@ export class CpuAgentSystem {
        profile.weaponClass === 'BRELLA' ||
        profile.weaponClass === 'STRINGER' ||
        profile.weaponClass === 'SPLATANA');
+    // Recovery may complete an existing charge/burst, not acquire a fresh
+    // turf assignment after its old physical aim is lost. The retained
+    // aim gate below still independently revalidates support and sight.
+    const canSearchTurf=canTurfPaint&&!finishRecovery;
     const cooldown = Math.max(0,
       (this.qaTurfShotCooldown.get(bot.id) ?? 0) - dt);
     this.qaTurfShotCooldown.set(bot.id, cooldown);
@@ -4551,7 +4556,7 @@ export class CpuAgentSystem {
     // B151: A SOURCE AIM IS NOT A SHOT. Don't consume a scarce
     // floor candidate while the genuine weapon fire timer still blocks
     // a projectile; the original actual CPU weapon decides readiness.
-    const allyProposal = canTurfPaint && !hasCombatInRange && cooldown <= 0 &&
+    const allyProposal = canSearchTurf && !hasCombatInRange && cooldown <= 0 &&
       bot.fireRemaining <= 0 &&
       this.f3dSourceGoals?.chooseSourceAllySupportInkTarget?.(
        bot.id,bot.position,this.targetPoint)
@@ -4571,7 +4576,7 @@ export class CpuAgentSystem {
       actualWeaponFireRemaining:bot.fireRemaining,
       completingActualSplatlingBurst:finishTurfBurst
     });
-    if(this.b215SelectedBattlePaintPacing&&canTurfPaint&&
+    if(this.b215SelectedBattlePaintPacing&&canSearchTurf&&
        !hasCombatInRange&&cooldown<=0&&!b215QueryPaint)
       this.b215RealWeaponCooldownPaintScansDeferred++;
     // The previous genuine 180s RAW showed CPU shots continuing long
@@ -4588,12 +4593,12 @@ export class CpuAgentSystem {
     // Existing ally assistance and committed attacks retain precedence.
     const closingSearch=f4PreferClosingTurf({
       seconds:this.f4RoundRemaining,enabled:this.f4PlayableTactics&&this.f4WholeNavigation,
-      canPaint:!!canTurfPaint,combat:hasCombatInRange,ready:bot.fireRemaining<=0&&b215QueryPaint,
+      canPaint:!!canSearchTurf,combat:hasCombatInRange,ready:bot.fireRemaining<=0&&b215QueryPaint,
       recovering:bot.f4RecoveringInk===true||bot.f4RecoveringHp===true,
       committed:bot.weaponChargeSeconds>0||bot.weaponBurstShotsRemaining>0,cooldown
     })&&!allyInk;
     const closingAim=closingSearch?this.chooseF4NearbyTurfTarget(bot,profile):null;
-    let turfTarget = canTurfPaint && !hasCombatInRange &&
+    let turfTarget = canSearchTurf && !hasCombatInRange &&
       b215QueryPaint&&(cooldown <= 0 || finishTurfBurst)
       ? allyInk ?? closingAim ?? (this.b64InkAngleSweepEnabled?
          (realImpactSaturation?
@@ -4615,7 +4620,7 @@ export class CpuAgentSystem {
          this.chooseOriginalSourceTurfTarget(bot)) : null;
     // Existing valid combat and paint aims retain priority. A failed old
     // goal-based search can now fall back to independently backed turf.
-    if(this.f4WholeNavigation&&canTurfPaint&&!hasCombatInRange&&
+    if(this.f4WholeNavigation&&canSearchTurf&&!hasCombatInRange&&
        !closingSearch&&(!turfTarget||(this.f4PlayableTactics&&realSaturatedImpacts>=8&&!allyInk))&&
        (cooldown<=0||finishTurfBurst)&&bot.weaponChargeSeconds<=0&&
        bot.weaponBurstShotsRemaining<=0){
@@ -4643,7 +4648,7 @@ export class CpuAgentSystem {
     // still requires true ownerGrid, weapon range, registered ORIGINAL
     // Rapier foot/target support and unobstructed original shot line.
     // Nothing changes for normal SOURCE or any earlier valid aim.
-    if(this.p2OuterOriginalBackfill&&canTurfPaint&&
+    if(this.p2OuterOriginalBackfill&&canSearchTurf&&
        !p2ChargeInProgress&&
        !hasCombatInRange&&b215QueryPaint&&
        (cooldown<=0||finishTurfBurst)){
@@ -4703,7 +4708,7 @@ export class CpuAgentSystem {
     }
     // Observe only already-computed real SOURCE weapon-ready decisions.
     // No additional ink, ray, Crowd, geometry or actor operation.
-    if(this.b215SelectedBattlePaintPacing&&canTurfPaint&&
+    if(this.b215SelectedBattlePaintPacing&&canSearchTurf&&
        !hasCombatInRange&&b215QueryPaint&&
        (cooldown<=0||finishTurfBurst)){
       const row=this.b215ReadOnlyInkRow(bot.id);
