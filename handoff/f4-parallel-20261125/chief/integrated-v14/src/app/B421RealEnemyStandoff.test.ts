@@ -1,5 +1,6 @@
 import {Vec3} from 'playcanvas';
 import {Team} from '../ink/types';
+import {GAME_CONFIG} from '../config/game/gameConfig';
 import {UndertowF3SourceTraffic} from './UndertowF3SourceTraffic';
 import {PLAYER_CHARACTER_PHYSICS} from '../player/PlayerCharacterPhysics';
 import {describe,it,expect} from 'vitest';
@@ -93,7 +94,8 @@ describe('SOURCE CPU pursuit uses physical SQUID height, no imaginary torso',()=
   const actor:any={id:'B1',team:Team.B,weaponId:'pulse-sprayer'};
   traffic.prepare(110,{x:12,y:4,z:-40,grounded:true,active:true,mode:'HUMAN'});
   traffic.chooseActualSourceCombatGoal(path,path[3],-1,actor,true);
-  expect(rays.some(row=>row.to.y===4.68)).toBe(true);
+  expect(rays.some(row=>Math.abs(row.to.y-
+   (4+PLAYER_CHARACTER_PHYSICS.humanFootOffsetMeters))<1e-6)).toBe(true);
   rays.length=0;
   traffic.prepare(111,{x:12,y:4,z:-40,grounded:true,active:true,mode:'SQUID'});
   const valid=traffic.chooseActualSourceCombatGoal(path,path[3],-1,actor,true);
@@ -104,7 +106,8 @@ describe('SOURCE CPU pursuit uses physical SQUID height, no imaginary torso',()=
   // The same SOURCE CPU-vs-CPU target does not inherit human shape.
   rays.length=0;
   traffic.chooseActualSourceCombatGoal(path,path[3],-1,actor,false);
-  expect(rays.some(row=>row.to.y===4.68)).toBe(true);
+  expect(rays.some(row=>Math.abs(row.to.y-
+   (4+GAME_CONFIG.cpu.hitSphereOffsetsMeters[1]))<1e-6)).toBe(true);
  });
  it('does not retain an invalid SQUID state after the native input ends',()=>{
   const traffic:any=Object.create(UndertowF3SourceTraffic.prototype);

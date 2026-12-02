@@ -137,7 +137,7 @@ describe('T21 Phase14N original-source real PlayerController and actual CPU proj
   const combat=new CombatTargetSystem(w.app,w.stats);
   const feedback={updateChargeVisual:vi.fn(),shot:vi.fn(),impact:vi.fn(),
     stringerFuse:vi.fn(),stringerBurst:vi.fn(),melee:vi.fn(),beam:vi.fn()};
-  const cpu={findNearestCombatHit:()=>null,applyAreaDamage:()=>0,
+  const cpu={useF4CommittedMainQuery:vi.fn(),findNearestCombatHit:()=>null,applyAreaDamage:()=>0,
     applyProjectileHit:()=>null};
   const projectiles=new ProjectileSystem(
     w.app,w.surfaces,w.physics,coordinator as never,resources,combat,
@@ -193,7 +193,7 @@ describe('T21 Phase14N original-source real PlayerController and actual CPU proj
   const coordinator={enqueue:(r:PaintRequest)=>paints.push(r)};
   const feedback={updateChargeVisual:vi.fn(),shot:vi.fn(),impact:vi.fn(),
     stringerFuse:vi.fn(),stringerBurst:vi.fn(),melee:vi.fn(),beam:vi.fn()};
-  const cpu={findNearestCombatHit:()=>null,applyAreaDamage:()=>0,
+  const cpu={useF4CommittedMainQuery:vi.fn(),findNearestCombatHit:()=>null,applyAreaDamage:()=>0,
     applyProjectileHit:()=>null};
   const projectile=new ProjectileSystem(
     w.app,w.surfaces,w.physics,coordinator as never,resources,

@@ -34,13 +34,16 @@ export function originalCanonicalSourceVisualRegistration(href:string):
 /** Dedicated F4 local-only, opt-in study. Never authorizes the original
  * Phive collider, navigation, painted surfaces, or official SOURCE. */
 export function originalF4LocalResearchVisualRegistration(href:string):OriginalVisualPose|null{
- const url=new URL(href),q=url.searchParams;
- if(!['localhost','127.0.0.1','[::1]'].includes(url.hostname)||
-    q.get('t21Play')!=='preview'||q.get('t21QaDrive')!=='source'||
-    q.get('t21W10B203')!=='fullRound'||q.get('t21F4Central')!=='research'||
-    q.get('t21F4Terrain')!=='original'||q.getAll('t21F4Trimesh').length!==1||
-    q.get('t21F4Trimesh')!=='full'||q.has('production')||q.has('scoreable')||
-    q.has('t21QaInput'))return null;
+ let url:URL;
+ try{url=new URL(href);}catch{return null;}
+ const q=url.searchParams;
+ const exact=(key:string,value:string)=>q.getAll(key).length===1&&q.get(key)===value;
+ if(url.protocol!=='http:'||!['localhost','127.0.0.1','[::1]'].includes(url.hostname)||
+    !exact('t21Play','preview')||!exact('t21QaDrive','source')||
+    !exact('t21W10B203','fullRound')||!exact('t21F4Central','research')||
+    !exact('t21F4Terrain','original')||!exact('t21F4Trimesh','full')||
+    q.has('t21FullSource')||q.has('t21F3Registration')||
+    q.has('production')||q.has('scoreable')||q.has('t21QaInput'))return null;
  return modelToProjectVisualPose();
 }
 function modelToProjectVisualPose():OriginalVisualPose{

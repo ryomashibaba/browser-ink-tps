@@ -6,6 +6,7 @@
  * original Crowd CPUs, physical Rapier actor collisions and original drops.
  * Not a claim of full Undertow match logic or approved Visual Freeze.
  */
+import {F4PointerLockRequest} from './F4PointerLockRequest';
 import {
  AppBase,AppOptions,CameraComponentSystem,Color,ContainerHandler,
  createGraphicsDevice,DEVICETYPE_WEBGL2,Entity,FILLMODE_FILL_WINDOW,
@@ -22,6 +23,7 @@ import {PlayerResources} from '../combat/PlayerResources';
 import {ThirdPersonCamera,sourceRegisteredPaintHitActive} from '../camera/ThirdPersonCamera';
 import {GAME_CONFIG} from '../config/game/gameConfig';
 import {FixedStepClock} from '../core/FixedStepClock';
+import {NativeSourceRoundClock,NATIVE_SOURCE_TICK_RATE} from './NativeSourceRoundClock';
 import {PerformanceStats} from '../core/PerformanceStats';
 import {GameFeedback} from '../feedback/GameFeedback';
 import {SourcePracticeAudio} from '../audio/SourcePracticeAudio';
@@ -272,7 +274,7 @@ import {installB251SourceOpticalSeparation,type B251OpticalView}
 import {buildF3OriginalOpticalStructures}
  from './UndertowF3OriginalSourceContext';
 
-const STEP=1/60;
+const STEP=1/NATIVE_SOURCE_TICK_RATE;
 function recordF4StartupTiming(canvas:HTMLCanvasElement,name:string,start:number){
  if(!new URL(location.href).searchParams.has('t21F4Central'))return;
  let timing:Record<string,number>={};
@@ -355,7 +357,7 @@ export class UndertowF3PlayablePreviewApp{
  }
 
  private readonly stats=new PerformanceStats();
- private readonly clock=new FixedStepClock(60,8,.25);
+ private readonly clock=new FixedStepClock(NATIVE_SOURCE_TICK_RATE,8,.25);
  private readonly ink=new GameplayInkSystem();
  private readonly rawStage=undertowT21dConnectivityQaStage();
  private readonly f4ResearchMode=new URL(location.href).searchParams
@@ -760,7 +762,8 @@ export class UndertowF3PlayablePreviewApp{
  private readonly b21RenderSamplesMs:number[]=[];
  private radarVisible=true;
  private matchState:'STAGING'|'PLAYING'|'TIME_UP'='STAGING';
- private remainingSeconds=180;
+ private readonly roundClock=new NativeSourceRoundClock();
+ private get remainingSeconds():number{return this.roundClock.remainingSeconds;}
  private humanSplats=0;
  private humanRespawns=0;
  /** Browser-only original-floor witness; never a certified 4v4 encounter. */
@@ -1415,7 +1418,7 @@ export class UndertowF3PlayablePreviewApp{
   const f4ProbeCpu=this.f4SpecialProbe?sessionStorage.getItem('t21F4SpecialProbeCpu'):null;
   if(f4ProbeCpu&&/^(A[123]|B[1234])$/.test(f4ProbeCpu)&&this.f4Special){
    const runtime=this.f4Special;
-   const nextRoundTick=()=>Math.min(10800,Math.round((180-this.remainingSeconds)*60)+1);
+   const nextRoundTick=()=>this.roundClock.nextTick;
    this.cpu.useF4PhysicalSpecialProbe({actorId:f4ProbeCpu,
     step:({foot,aim,team,weapon,hasOpponent,canStart,lifeId})=>runtime.actorTick(nextRoundTick(),{
      actorId:f4ProbeCpu,lifeId,team,weapon
@@ -1431,7 +1434,7 @@ export class UndertowF3PlayablePreviewApp{
   if(this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe&&this.f4Special){
    const runtime=this.f4Special;
    runtime.useNaturalReadyCue(()=>this.feedback.specialReady());
-   const tick=()=>Math.min(10800,Math.round((180-this.remainingSeconds)*60)+1);
+   const tick=()=>this.roundClock.nextTick;
    this.cpu.useF4NaturalSpecial({
     tick,
     zipReady:actor=>runtime.cpuZipReady(actor,tick()),
@@ -1569,7 +1572,7 @@ export class UndertowF3PlayablePreviewApp{
      if(!special)return null;
      // The native clock includes pre-round CPU staging; special ownership
      // is keyed to the actual 180-second battle clock at physical launch.
-     const roundTick=Math.round((180-this.remainingSeconds)*60);
+     const roundTick=this.roundClock.tick;
      if(id==='human'){
       const lifeId=String(this.f4SpecialLife);
       return this.resources.currentHp>0&&!this.player.f4ZipNaturalActive&&
@@ -2229,7 +2232,7 @@ export class UndertowF3PlayablePreviewApp{
       if(actor.weapon==='arc-blaster'){
        const active=this.player.f4ZipNaturalActive;
        // HUD admission mirrors the actual natural ZIP input gate; wall geometry is still checked on G.
-       const nextTick=Math.min(10800,Math.round((180-this.remainingSeconds)*60)+1);
+       const nextTick=this.roundClock.nextTick;
        return {...view,active,executorReady:this.f4WholeTrimeshInstalled&&this.ink.readF4ProvisionalTurf()?.status==='LIVE',
         ready:!active&&this.player.canShoot&&this.remainingSeconds>750/60&&
          this.f4Special.naturalZipReady(actor,nextTick),
@@ -2286,6 +2289,15 @@ export class UndertowF3PlayablePreviewApp{
   resumeButton.style.cssText='padding:12px;width:100%;border-radius:9px;'+
    'border:1px solid #bcffe9;background:#14604f;color:#edfff8;'+
    'font:850 12px/1.45 system-ui;cursor:pointer;pointer-events:auto';
+  const f4LockRequest=new F4PointerLockRequest();
+  const showF4LockRejection=()=>{
+   if(document.pointerLockElement===this.canvas)return;
+   this.canvas.dataset.t21F4PointerLockRequest='REJECTED';
+   // This is caller-facing recovery guidance, not a weaker input gate.
+   this.f4PointerLockIssue='ブラウザがマウス操作を拒否しました。単独Chromeのゲーム画面を選択して再試行してください。';
+   this.refreshF4ReadyStatus();
+   this.refreshB25PaintRun();
+  };
   resumeButton.addEventListener('click',()=>{
    if(this.stopReason){
     // Exact source-fall STOP never resumes the old native physics.
@@ -2306,20 +2318,13 @@ export class UndertowF3PlayablePreviewApp{
        this.resumeAfterRealPointerLock&&this.b25Run.snapshot().status==='RUNNING'))
     {
      if(!this.f4ProvisionalTurfEnabled||this.f4SpecialProbe){void this.canvas.requestPointerLock();return;}
-     this.f4PointerLockIssue='';
-     this.canvas.dataset.t21F4PointerLockRequest='REQUESTED';
-     const rejected=(error:unknown)=>{
-      if(document.pointerLockElement===this.canvas)return;
-      this.canvas.dataset.t21F4PointerLockRequest='REJECTED';
-      // Chromium's generic UnknownError is implementation detail and gives
-      // no useful recovery path in embedded browser hosts. Keep the real
-      // pointer-lock gate, but tell the player how to retry in standalone Chrome.
-      this.f4PointerLockIssue='ブラウザがマウス操作を拒否しました。単独Chromeのゲーム画面を選択して再試行してください。';
-      this.refreshF4ReadyStatus();
-     };
-     if(document.hidden||!document.hasFocus()){rejected(null);return;}
-     try{void Promise.resolve(this.canvas.requestPointerLock()).catch(rejected);}
-     catch(error){rejected(error);}
+     f4LockRequest.begin(!document.hidden&&document.hasFocus(),
+      ()=>this.canvas.requestPointerLock(),()=>{
+       this.f4PointerLockIssue='';
+       this.canvas.dataset.t21F4PointerLockRequest='REQUESTED';
+       this.refreshF4ReadyStatus();
+       this.refreshB25PaintRun();
+      },showF4LockRejection);
     }
   });
   // B378: Existing physical weapon profiles become playable in source
@@ -3011,12 +3016,11 @@ export class UndertowF3PlayablePreviewApp{
   });
   if(this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe){
    document.addEventListener('pointerlockerror',()=>{
-    if(this.canvas.dataset.t21F4PointerLockRequest!=='REQUESTED')return;
-    this.canvas.dataset.t21F4PointerLockRequest='REJECTED';
-    resumeButton.textContent='CLICK GAME WINDOW · TRY AGAIN';
+    f4LockRequest.rejectEvent(showF4LockRejection);
    });
    document.addEventListener('pointerlockchange',()=>{
     if(document.pointerLockElement===this.canvas){
+     f4LockRequest.acquired();
      this.canvas.dataset.t21F4PointerLockRequest='LOCKED';
      resumeButton.textContent='RESUME THIS ROUND · SAME REAL WORLD';
     }
@@ -4337,7 +4341,7 @@ export class UndertowF3PlayablePreviewApp{
    ...(this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe?{
     provisionalMatch:{mode:'F4_PROVISIONAL_TURF',officialCertification:false,
      floorRegistration:this.canvas.dataset.t21F4ProvisionalFloors??'NOT_REGISTERED',
-     nativeTick:this.clock.tick,roundTick:Math.round((180-this.remainingSeconds)*60),
+     nativeTick:this.clock.tick,roundTick:this.roundClock.tick,
      score:this.ink.readF4ProvisionalTurf()}
    }:{})};
   const bytes=new Blob([JSON.stringify(evidence,null,2)+'\n'],
@@ -6505,6 +6509,21 @@ export class UndertowF3PlayablePreviewApp{
     !this.survey.snapshot().active&&this.galleryIndex<0
   };
  }
+ private f4FinishedWeaponReplayHref(weaponId:string):string|null{
+  if(!this.f4ProvisionalTurfEnabled||this.f4SpecialProbe||!this.f4WholeCpuConnected||
+     this.matchState!=='TIME_UP'||!this.paused||document.pointerLockElement!==null)return null;
+  return sourceFinishedReplayHref({...this.sourceFinishedReplayEvidence(),weaponId});
+ }
+ private replayF4WithAnotherWeapon(weaponId:string):boolean{
+  if(weaponId===this.projectiles.currentPlayerWeapon.id)return false;
+  const next=this.f4FinishedWeaponReplayHref(weaponId);
+  if(!next)return false;
+  // Existing validated loopback route. Rebuild the native world on
+  // navigation; never change the finished world's actors, ink or score.
+  if(next===window.location.href)window.location.reload();
+  else window.location.assign(next);
+  return true;
+ }
  private restart(){
   // All genuine 180s SOURCE modes, including B441/B448 combat, must
   // replay in a NEW Rapier/Recast world, never by resetting the live
@@ -6755,7 +6774,7 @@ export class UndertowF3PlayablePreviewApp{
      const origin=this.projectiles.clipF4SpecialMuzzle(this.player.getPosition(),this.player.getMuzzlePosition(aim));
      this.player.beginF4ZipResearch(origin,aim,this.f4ZipResearchAimed?'aimed':'reviewed');
     }
-    const nextSpecialTick=Math.min(10800,Math.round((180-this.remainingSeconds)*60)+1);
+    const nextSpecialTick=this.roundClock.nextTick;
     const naturalSpecial=this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe;
     this.cpu.setF4CombatRoundOpen(naturalSpecial&&this.matchState==='PLAYING'&&!this.stopReason);
     if(naturalSpecial&&this.f4Special){
@@ -6964,10 +6983,8 @@ export class UndertowF3PlayablePreviewApp{
      if(this.nativeLiveSourcePrestart)
       this.input.setSourcePrestartMovementBlocked(false);
     }
-    if(this.matchState==='PLAYING'){
-     this.remainingSeconds=Math.max(0,this.remainingSeconds-seconds);
-     if(this.remainingSeconds===0)this.matchState='TIME_UP';
-    }
+    if(this.matchState==='PLAYING'&&this.roundClock.advancePlayingTick())
+     this.matchState='TIME_UP';
     const projectileStart=this.b20ProfileStart();
     // Actual native clock from the genuine fixed-step loop, read-only.
     this.projectiles.b346SetRealSourceNativeTick(this.clock.tick);
@@ -7000,7 +7017,7 @@ export class UndertowF3PlayablePreviewApp{
     this.camera.update(this.player.getPosition(this.p));
     const primaryTap=this.input.consumePrimaryPressed();
     const realPointerFire=this.input.fireHeld||primaryTap;
-    const f4RoundTick=this.f4Special?Math.round((180-this.remainingSeconds)*60):0;
+    const f4RoundTick=this.roundClock.tick;
     if((this.f4SpecialProbe||naturalSpecial)&&this.matchState==='PLAYING')this.f4Special?.update(f4RoundTick);
     let f4SpecialOwnsInput=f4SpecialOwnsMobility;
     const humanShotsBefore=this.stats.shotsFired;
@@ -9083,7 +9100,7 @@ export class UndertowF3PlayablePreviewApp{
    this.f4AimSample=null;this.f4AimLastSampleTick=-Infinity;return;
   }
   // Special runtime uses round-relative ticks, not the cumulative clock.
-  const roundTick=Math.round((180-this.remainingSeconds)*60);
+  const roundTick=this.roundClock.tick;
   const playableAim=!!(aimPoint&&this.f4ProvisionalTurfEnabled&&
    !this.f4SpecialProbe&&this.player.canShoot&&!this.player.f4ZipNaturalActive&&
    !this.f4Special?.ownsWeaponInput('human',roundTick));
@@ -10767,7 +10784,7 @@ export class UndertowF3PlayablePreviewApp{
      if(!this.f4ProvisionalTurfEnabled||this.f4SpecialProbe||!this.f4WholeCpuConnected||
         !(this.matchState==='TIME_UP'||this.matchState==='PLAYING'&&this.paused))return null;
      return {nativeTick:this.clock.tick,matchState:this.matchState,remainingSeconds:this.remainingSeconds,
-      mode:'F4_PROVISIONAL_TURF',roundTick:Math.round((180-this.remainingSeconds)*60),stopped:!!this.stopReason,
+      mode:'F4_PROVISIONAL_TURF',roundTick:this.roundClock.tick,stopped:!!this.stopReason,
       stopReason:this.stopReason,weapon:this.projectiles.currentPlayerWeapon.id,
       human:{body:this.player.getPosition().toArray(),hp:this.resources.currentHp,grounded:this.stats.playerGrounded,
        directHits:this.stats.humanCpuDirectHits,directSplats:this.stats.humanCpuDirectSplats,
@@ -10787,7 +10804,7 @@ export class UndertowF3PlayablePreviewApp{
       floorContact:this.player.sourceNativeFloorInkWitness(),
       humanPlay:this.readF4HumanPlay(),
       score:this.ink.readF4ProvisionalTurf()};
-    });
+    },id=>this.replayF4WithAnotherWeapon(id));
    const f4Weapon=this.projectiles.currentPlayerWeapon;
    const f4Sub=subWeaponProfile(this.sourceWeaponKit(f4Weapon.id).sub);
    this.f4PlayerPresentation.render({
@@ -10798,6 +10815,7 @@ export class UndertowF3PlayablePreviewApp{
     score:this.ink.readF4ProvisionalTurf(),matchState:state.matchState,
     paused:state.paused,stopped:!!state.stopReason,remainingSeconds:state.timeRemainingSeconds,
     pointerLockState:this.canvas.dataset.t21F4PointerLockRequest??null,
+    replayWeaponId:this.f4FinishedWeaponReplayHref(f4Weapon.id)?f4Weapon.id:undefined,
     matchSummary:state.matchState==='TIME_UP'?{
      directHits:state.humanCpuDirectHits,directSplats:state.humanCpuDirectSplats,
      attributedSplats:this.cpu.f4HumanSplatSummary(),

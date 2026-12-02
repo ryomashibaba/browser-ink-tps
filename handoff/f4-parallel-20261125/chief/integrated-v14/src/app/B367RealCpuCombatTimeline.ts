@@ -172,6 +172,7 @@ export class B367RealCpuCombatTimeline {
   if(newestSequence!==x.source.physicalHumanCpuHpHits){
    this.reset();return null;
   }
+  const newestByActor=new Map(seen.map(event=>[event.botId,event] as const));
   for(const e of seen){
    if(!validCount(e.sequence)||e.sequence!==this.lastSequence+1||
       !validCount(e.nativeFrame)||e.nativeFrame>x.nativeTick||
@@ -185,8 +186,14 @@ export class B367RealCpuCombatTimeline {
     this.reset();return null;
    }
    this.lastSequence=e.sequence;
+   // The tick snapshot measures final actor HP, not every intermediate hit.
+   // Validate the whole ordered journal, but only the last hit on each CPU
+   // can produce a notice, and only when that actor confirms the same HP.
+   if(newestByActor.get(e.botId)!==e)continue;
+   const actual=x.cpu.find(c=>c.id===e.botId);
+   if(!actual||actual.lifeState==='UNKNOWN'||actual.hp===null||
+      Math.abs(actual.hp-e.hpAfter)>1e-5)continue;
    if(e.lethalHpZero){
-    const actual=x.cpu.find(c=>c.id===e.botId);
     // F3 source collision now calls native splatBot immediately on REAL
     // projectile damage, before B367 samples this same physics tick.
     // Only a NEW count delta since a preceding verified native frame,

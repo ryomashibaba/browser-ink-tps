@@ -512,10 +512,13 @@ describe('genuine SOURCE bomb stamps use a real paintable grid center',()=>{
   const stamps:{surfaceId:string}[]=[];
   const receiver=Object.create(CpuKitSystem.prototype) as {
    surfaces:PaintSurface[];nativeOriginalSourceCombatantSubContactEnabled:boolean;
+   physics:{hasF4WholeResearchTrimesh:false};
    coordinator:{enqueue:(v:{surfaceId:string})=>void};
    stats:{cpuSpecialPaintRequestsEnqueued:number}
   };
   receiver.surfaces=[near,far];receiver.nativeOriginalSourceCombatantSubContactEnabled=true;
+  // Constructor-skipping fixture for original SOURCE / legacy, not F4.
+  receiver.physics={hasF4WholeResearchTrimesh:false};
   receiver.coordinator={enqueue:v=>stamps.push(v)};
   receiver.stats={cpuSpecialPaintRequestsEnqueued:0};
   const fn=(CpuKitSystem.prototype as unknown as {
@@ -537,10 +540,13 @@ describe('genuine SOURCE bomb stamps use a real paintable grid center',()=>{
   const stamps:{surfaceId:string}[]=[];
   const receiver=Object.create(SubWeaponSystem.prototype) as {
    surfaces:PaintSurface[];nativeSourceHumanSubBodyContactEnabled:boolean;
+   physics:{hasF4WholeResearchTrimesh:false};
    coordinator:{enqueue:(v:{surfaceId:string})=>void};
    currentEnqueuedStampSurfaceIds:string[]|null
   };
   receiver.surfaces=[near,far];receiver.nativeSourceHumanSubBodyContactEnabled=true;
+  // Constructor-skipping fixture for original SOURCE / legacy, not F4.
+  receiver.physics={hasF4WholeResearchTrimesh:false};
   receiver.coordinator={enqueue:v=>stamps.push(v)};
   receiver.currentEnqueuedStampSurfaceIds=[];
   const fn=(SubWeaponSystem.prototype as unknown as {

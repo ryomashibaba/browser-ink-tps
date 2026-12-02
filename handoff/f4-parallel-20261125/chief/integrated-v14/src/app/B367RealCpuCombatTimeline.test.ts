@@ -89,6 +89,19 @@ describe('B367 original physical CPU damage and native life',()=>{
    officialWinner:'NONE',gameplayWrites:0
   });
  });
+ it('does not use an earlier hit as evidence when the final journal HP disagrees',()=>{
+  const timeline=new B367RealCpuCombatTimeline(),frame=sample();
+  timeline.observe(frame);shot(frame,65);
+  frame.source.events=[...frame.source.events,{
+   sequence:2,nativeFrame:frame.nativeTick,botId:'B1',
+   weaponId:'pulse-sprayer',hpBefore:65,hpAfter:40,
+   actualHpLoss:25,lethalHpZero:false
+  }];
+  frame.source.physicalHumanCpuHpHits=2;
+  frame.humanDirectHits=2;
+  expect(timeline.observe(frame)).toBeNull();
+  expect(timeline.currentNotice(frame.nativeTick,true,false)).toBeNull();
+ });
  it('refuses a fabricated event without a matching physical HP-hit count',()=>{
   const w=new B367RealCpuCombatTimeline(),f=sample();
   w.observe(f);

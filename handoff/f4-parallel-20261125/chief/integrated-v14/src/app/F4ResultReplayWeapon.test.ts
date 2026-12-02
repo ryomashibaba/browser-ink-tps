@@ -1,0 +1,87 @@
+import {afterEach,describe,expect,it,vi} from 'vitest';
+import {f4CanChooseReplayWeapon} from './F4MatchFlowExtras.mjs';
+import {UndertowF3PlayablePreviewApp} from './UndertowF3PlayablePreviewApp';
+import {sourceF4WholeBootWeapon} from './SourcePlayPortal';
+import {DEFAULT_WEAPON_ID,WEAPON_ORDER} from '../weapons/WeaponCatalog';
+
+const f4='http://127.0.0.1:4176/?t21Play=preview&t21QaDrive=source&t21W10B183=firstDropPlay&'+
+ 't21W10B192=humanCombat&t21W10B203=fullRound&t21W10B441=sourceFrontline&t21W10B448=realA3Front&'+
+ 't21F4Central=research&t21F4Terrain=original&t21F4Trimesh=full';
+const priorWeapon='ink-saber';
+
+const make=()=>{
+ const replay={hidden:false,disabled:false,style:{display:''}};
+ const finish={hidden:false,style:{display:''},dataset:{t21B59State:'FINISHED'},
+  querySelector:()=>replay};
+ const doc={pointerLockElement:null as object|null};
+ const location={href:f4+'&t21W10B389='+priorWeapon,assign:vi.fn<(href:string)=>void>(),reload:vi.fn()};
+ vi.stubGlobal('document',doc);vi.stubGlobal('window',{location});
+ const app=Object.assign(Object.create(UndertowF3PlayablePreviewApp.prototype) as {
+  replayF4WithAnotherWeapon(weapon:string):boolean;
+ }, {
+  b203FullRound:true,f4ProvisionalTurfRequested:true,f4SpecialProbe:false,f4WholeCpuConnected:true,
+  paused:true,matchState:'TIME_UP',stopReason:null as string|null,
+  canvas:{},clock:{tick:10831},roundClock:{remainingSeconds:0},f4ResearchMode:true,
+  b58SessionBoard:{finish},projectiles:{currentPlayerWeapon:{id:priorWeapon}},
+  rawStage:{solids:Array(25),paintSurfaces:Array(17),navigationLinks:Array(26)},
+  b45SourceSurfaces:[{isScoreable:false}],survey:{snapshot:()=>({active:false})},galleryIndex:-1
+ });
+ // An own property permits the same test on the legacy base and with the round-clock patch.
+ Object.defineProperty(app,'remainingSeconds',{value:0});
+ return {app,doc,finish,replay,location};
+};
+afterEach(()=>vi.unstubAllGlobals());
+
+describe('F4 end-of-match choose a new weapon',()=>{
+ it('shows the chooser only with the existing real replay controls and unlocked finished overlay',()=>{
+  const frame={matchState:'TIME_UP',playerView:true,stopped:false,paused:true};
+  const gate={finishedVisible:true,nativeReplayAvailable:true,pointerLocked:false};
+  expect(f4CanChooseReplayWeapon(frame,gate)).toBe(true);
+  for(const invalid of [{matchState:'PLAYING'},{playerView:false},{paused:false},{stopped:true}])
+   expect(f4CanChooseReplayWeapon({...frame,...invalid},gate)).toBe(false);
+  for(const invalid of [{finishedVisible:false},{nativeReplayAvailable:false},{pointerLocked:true}])
+   expect(f4CanChooseReplayWeapon(frame,{...gate,...invalid})).toBe(false);
+ });
+
+ it('navigates each alternate real kit without changing the finished world',()=>{
+  for(const next of WEAPON_ORDER.filter(id=>id!==priorWeapon)){
+   const {app,location}=make();
+   expect(app.replayF4WithAnotherWeapon(next)).toBe(true);
+   expect(location.assign).toHaveBeenCalledTimes(1);
+   expect(location.reload).not.toHaveBeenCalled();
+   const url=location.assign.mock.calls[0]![0];
+   expect(sourceF4WholeBootWeapon(url)).toBe(next===DEFAULT_WEAPON_ID?null:next);
+   const destination=new URL(url);
+   destination.searchParams.delete('t21W10B389');
+   expect(destination.href).toBe(f4);
+   expect(app.projectiles.currentPlayerWeapon.id).toBe(priorWeapon);
+   expect(app.clock.tick).toBe(10831);
+   expect(app.matchState).toBe('TIME_UP');
+  }
+ });
+
+ it('does not navigate for forged, same-kit, unsafe, live, locked or stopped requests',()=>{
+  for(const invalid of ['not-an-installed-kit',priorWeapon]){
+   const {app,location}=make();
+   expect(app.replayF4WithAnotherWeapon(invalid)).toBe(false);
+   expect(location.assign).not.toHaveBeenCalled();
+  }
+  for(const block of [
+   (s:ReturnType<typeof make>)=>{s.location.href+='&scoreable=1';},
+   (s:ReturnType<typeof make>)=>{s.location.href=s.location.href.replace('127.0.0.1','example.com');},
+   (s:ReturnType<typeof make>)=>{s.app.matchState='PLAYING';},
+   (s:ReturnType<typeof make>)=>{s.app.stopReason='F4_STOP';},
+   (s:ReturnType<typeof make>)=>{s.app.clock.tick=10799;},
+   (s:ReturnType<typeof make>)=>{s.app.b45SourceSurfaces[0]!.isScoreable=true;},
+   (s:ReturnType<typeof make>)=>{s.app.f4WholeCpuConnected=false;},
+   (s:ReturnType<typeof make>)=>{s.doc.pointerLockElement={};},
+   (s:ReturnType<typeof make>)=>{s.finish.hidden=true;},
+   (s:ReturnType<typeof make>)=>{s.replay.disabled=true;}
+  ]){
+   const context=make();block(context);
+   expect(context.app.replayF4WithAnotherWeapon(DEFAULT_WEAPON_ID)).toBe(false);
+   expect(context.location.assign).not.toHaveBeenCalled();
+   expect(context.location.reload).not.toHaveBeenCalled();
+  }
+ });
+});

@@ -424,7 +424,7 @@ describe('W9: source turf ink and real projectile effects after seven physical C
    vi.spyOn(coordinator,'enqueue').mockImplementation(r=>{requests.push(r);enqueue(r);});
    const feedback={updateChargeVisual:vi.fn(),shot:vi.fn(),impact:vi.fn(),
     stringerFuse:vi.fn(),stringerBurst:vi.fn(),melee:vi.fn(),beam:vi.fn()};
-   const cpu={findNearestCombatHit:()=>null,applyAreaDamage:()=>0,
+   const cpu={useF4CommittedMainQuery:vi.fn(),findNearestCombatHit:()=>null,applyAreaDamage:()=>0,
     applyProjectileHit:()=>null};
    const projectile=new ProjectileSystem(app,surfaces,physics,coordinator,
     new PlayerResources(stats),new CombatTargetSystem(app,stats,false),

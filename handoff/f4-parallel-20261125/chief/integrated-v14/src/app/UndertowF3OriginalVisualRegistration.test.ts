@@ -78,7 +78,7 @@ describe('canonical SOURCE playable stage uses only preinstalled local optical g
 describe('F4 pinned-local original UV stage in the same physical frame',()=>{
  const url='http://127.0.0.1:4176/?t21Play=preview&t21QaDrive=source&'+
   't21W10B183=firstDropPlay&t21W10B192=humanCombat&'+
-  't21W10B203=fullRound&t21F4Central=research&t21F4Terrain=original';
+  't21W10B203=fullRound&t21F4Central=research&t21F4Terrain=original&t21F4Trimesh=full';
  it('reuses the exact F3L pose without upgrading collision or score',()=>{
   const pose=originalF4LocalResearchVisualRegistration(url)!;
   expect(pose).toEqual(originalVisualRegistration(new URLSearchParams(
@@ -103,7 +103,9 @@ describe('F4 pinned-local original UV stage in the same physical frame',()=>{
    url.replace('t21F4Central=research','t21F4Central=play'),
    url+'&t21F4Terrain=original',url+'&production=1',
    url+'&scoreable=1',url+'&t21QaInput=deterministic',
-   url+'&t21FullSource=review',url+'&t21F3Registration=project'
+   url+'&t21FullSource=review',url+'&t21F3Registration=project',
+   url.replace('&t21F4Trimesh=full',''),url+'&t21F4Trimesh=full',
+   url+'&t21F4Central=research','not-a-url'
   ])expect(originalF4LocalResearchVisualRegistration(candidate)).toBeNull();
  });
 });
