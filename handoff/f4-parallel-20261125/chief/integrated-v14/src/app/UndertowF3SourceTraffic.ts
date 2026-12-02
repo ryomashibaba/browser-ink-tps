@@ -1736,6 +1736,18 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
   if(!spacingPlan)return null;
   const fitsSpacing=(point:Vec3)=>!this.f4WholeSupport||f4CombatGoalFitsSpacing(spacingPlan,distance,
    Math.hypot(point.x-target.x,point.y+GAME_CONFIG.cpu.muzzleHeightMeters-target.y,point.z-target.z));
+  // A retained goal or native route endpoint is not necessarily the same
+  // firing lane as the original candidate. In whole-mesh F4, preserve a
+  // currently usable main shot unless recovery deliberately seeks cover.
+  // Read actual registered support and the current physical target sample.
+  const keepsFiringLane=(point:Vec3)=>{
+   if(!this.f4WholeSupport||recovering||!visible||distance>range)return true;
+   const floor=this.sourceNativeCharacterFootHit(point);
+   if(!floor||Math.abs(floor.point.y-point.y)>.42)return false;
+   const muzzle=floor.point.clone().add(new Vec3(0,GAME_CONFIG.cpu.muzzleHeightMeters,0));
+   return muzzle.distance(target)<=range&&
+    !this.physics!.castStageSegment(muzzle,target,'ink-projectile');
+  };
   // Use the same physically supported swimmable owner cell as CPU resources.
   const inkRelation=(point:Vec3)=>{
    const floor=this.sourceNativeCharacterFootHit(point);
@@ -1764,7 +1776,8 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
      !this.f4PatrolNavigation.avoids(bot.id,this.b137NativeTick,foot,previous.point)&&
      foot.distance(previous.point)>.35&&this.b137NativeTick-previous.issued<42&&
      this.b137NativeTick-previous.advanced<30&&fitsSpacing(previous.point)&&
-     crowdCost(previous.point)<=Math.max(1.25,crowdCost(foot)+.5))return result(previous.point);
+     crowdCost(previous.point)<=Math.max(1.25,crowdCost(foot)+.5)&&
+     keepsFiringLane(previous.point))return result(previous.point);
 
   const forwardX=dx/horizontal,forwardZ=dz/horizontal;
   const advance=spacingPlan.advance;
@@ -1779,7 +1792,9 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
     foot.y,foot.z+step*(forwardZ*advance+forwardX*lateral));
    const projection=this.nav.auditNavMeshProjection(point);
    const p=projection.nearestPoint;
-   if(!p||Math.hypot(p.x-point.x,p.z-point.z)>.25||Math.abs(p.y-foot.y)>.65)continue;
+   if(!p||Math.hypot(p.x-point.x,p.z-point.z)>.25||Math.abs(p.y-foot.y)>.65||
+      (this.f4WholeSupport&&(!projection.success||projection.distanceMeters===null||
+       !Number.isFinite(projection.distanceMeters))))continue;
    const floor=this.sourceNativeCharacterFootHit(p);
    if(!floor||Math.abs(floor.point.y-foot.y)>.42||floor.point.distance(foot)<.4)continue;
    const muzzle=floor.point.clone().add(new Vec3(0,GAME_CONFIG.cpu.muzzleHeightMeters,0));
@@ -1804,13 +1819,15 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
     (recovering||!c.covered)&&!this.f4PatrolNavigation.avoids(bot.id,this.b137NativeTick,foot,c.point)).map(c=>c.point);
    const tactical=this.f4AdmitLocalCombat(bot,foot,sight.actorId,range,nativeCandidates,
     target,recovering,recentlyHit,allyFeet,allyReservations,posture);
-   if(tactical&&!this.f4PatrolNavigation.avoids(bot.id,this.b137NativeTick,foot,tactical))return result(tactical);
+   if(tactical&&!this.f4PatrolNavigation.avoids(bot.id,this.b137NativeTick,foot,tactical)&&
+      keepsFiringLane(tactical))return result(tactical);
   }
   for(const {point,covered} of candidates.sort((a,b)=>b.score-a.score)){
    if(!recovering&&covered&&visible&&distance<=range)continue;
    if(this.f4PatrolNavigation.avoids(bot.id,this.b137NativeTick,foot,point))continue;
    const walk=this.f4WholeWalkTarget(foot,point);
-   if(walk&&fitsSpacing(walk)&&!this.f4PatrolNavigation.avoids(bot.id,this.b137NativeTick,foot,walk))return result(walk);
+   if(walk&&fitsSpacing(walk)&&!this.f4PatrolNavigation.avoids(bot.id,this.b137NativeTick,foot,walk)&&
+      keepsFiringLane(walk))return result(walk);
   }
   return visible&&distance<=range?result(null):null;
  }

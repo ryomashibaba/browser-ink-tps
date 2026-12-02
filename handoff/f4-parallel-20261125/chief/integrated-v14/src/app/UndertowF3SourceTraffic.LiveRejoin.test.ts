@@ -1,4 +1,4 @@
-import {describe,expect,it} from 'vitest';
+import {describe,expect,it,vi} from 'vitest';
 import {initializeRapier,RapierStagePhysics} from '../physics/RapierStagePhysics';
 import {initializeRecastNavigation,RecastStageNavigation}
  from '../navigation/RecastStageNavigation';
@@ -77,6 +77,70 @@ function wholeFixture(){
   previousFeet:new Map(f.bots.map(b=>[b.id,b.position.clone()]))});
  return {...f,t,navigation,support,goals};
 }
+describe('F4 combat movement preserves a current physical firing lane',()=>{
+ const setup=()=>{
+  const {t,bots}=wholeFixture(),bot=bots[0]!,enemy=bots[3]!;
+  bot.position.set(0,3,20);bot.weaponId='needle-smg';bot.ink=100;
+  enemy.position.set(0,3,26);
+  const foot=bot.position.clone(),target=new Vec3(0,3.68,26);
+  t.f4PlayableRecovery=false;
+  t.f4Posture=()=> 'EVEN';
+  t.f4LiveCpuSight=()=>({actorId:enemy.id,target});
+  t.sourceNativeCharacterFootHit=vi.fn((p:Vec3)=>({
+   solidId:'registered-floor',point:new Vec3(p.x,p.y,p.z)
+  }));
+  t.physics={castStageSegment:vi.fn(()=>null)};
+  t.nav={auditNavMeshProjection:vi.fn((p:Vec3)=>({
+   success:true,nearestPoint:p.clone(),distanceMeters:0
+  }))};
+  t.f4WholeWalkTarget=vi.fn((_from:Vec3,p:Vec3)=>p.clone());
+  const old={point:new Vec3(1.2,3,20),local:true,issued:95,advanced:99,
+   bestDistance:1.2,opponent:enemy.id,recovering:false,patrolVeto:false};
+  const choose=(previous:any)=>t.f4WholeCombatGoal(bot,foot,previous,false);
+  return {t,bot,foot,target,old,choose};
+ };
+ it('retains a still-supported in-range clear firing lane',()=>{
+  const {t,bot,foot,old,choose}=setup();
+  expect(choose(old)?.point).toBe(old.point);
+  expect(t.physics.castStageSegment).toHaveBeenCalled();
+  expect(t.nav.auditNavMeshProjection).not.toHaveBeenCalled();
+  expect(bot.position).toEqual(foot);
+ });
+ it('reselects an open lane if the retained goal is now physically covered',()=>{
+  const {t,bot,foot,old,choose}=setup();
+  t.physics.castStageSegment.mockImplementation((from:Vec3)=>from.x>.5?{distance:1}:null);
+  const next=choose(old);
+  expect(next?.point).not.toBeNull();
+  expect(next?.point?.x).toBeLessThan(0);
+  expect(next?.point).not.toBe(old.point);
+  expect(bot.position).toEqual(foot);
+ });
+ it('does not walk to a covered route endpoint even when the proposed candidate is clear',()=>{
+  const {t,bot,foot,choose}=setup();
+  t.physics.castStageSegment.mockImplementation((from:Vec3)=>from.x>2?{distance:1}:null);
+  t.f4WholeWalkTarget.mockReturnValue(new Vec3(2.1,3,20));
+  expect(choose(undefined)?.point).toBeNull();
+  expect(t.f4WholeWalkTarget).toHaveBeenCalled();
+  expect(bot.position).toEqual(foot);
+ });
+ it('rejects failed native projection witnesses before route selection',()=>{
+  const {t,bot,foot,choose}=setup();
+  t.nav.auditNavMeshProjection.mockImplementation((p:Vec3)=>({
+   success:false,nearestPoint:p.clone(),distanceMeters:0
+  }));
+  expect(choose(undefined)?.point).toBeNull();
+  expect(t.f4WholeWalkTarget).not.toHaveBeenCalled();
+  expect(bot.position).toEqual(foot);
+ });
+ it('allows a recovering actor to retain a physically covered retreat goal',()=>{
+  const {t,bot,foot,old,choose}=setup();
+  bot.hp=30;old.recovering=true;
+  old.point.set(0,3,18.5);
+  t.physics.castStageSegment.mockReturnValue({distance:1});
+  expect(choose(old)?.point).toBe(old.point);
+  expect(bot.position).toEqual(foot);
+ });
+});
 describe('F4 whole-mesh native goal rejection cannot invent or move a CPU',()=>{
  it('vetoes only a verified current grounded goal, preserving other actors',()=>{
   const {traffic,bots,t,navigation,support,goals}=wholeFixture();
