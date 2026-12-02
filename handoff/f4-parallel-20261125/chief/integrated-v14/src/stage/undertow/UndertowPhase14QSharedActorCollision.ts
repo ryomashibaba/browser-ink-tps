@@ -18,6 +18,19 @@ export const ORIGINAL_SOURCE_CPU_CAPSULE=Object.freeze({
   centerOffsetMeters:.68
 });
 export type T21QFoot=Readonly<{x:number;y:number;z:number}>;
+export function f4GroundedCenterSidestepIntents(delta:T21QFoot):
+ readonly T21QFoot[]{
+ const horizontal=Math.hypot(delta.x,delta.z);
+ if(![delta.x,delta.y,delta.z].every(Number.isFinite)||
+    delta.y>0||horizontal<.01||
+    horizontal>GAME_CONFIG.cpu.maxSpeedMetersPerSecond/60+1e-5)return [];
+ const c=.5,s=Math.sqrt(3)/2;
+ return [
+  {x:c*delta.x-s*delta.z,y:delta.y,z:s*delta.x+c*delta.z},
+  {x:c*delta.x+s*delta.z,y:delta.y,z:-s*delta.x+c*delta.z}
+ ];
+}
+
 export type T21QContactResult=Readonly<{
   source:'ORIGINAL_25_SOLID_RAPIER_SHARED_ACTOR_WORLD';
   approved:boolean;

@@ -7,6 +7,13 @@ import {ADDRESS_REPEAT,BLEND_NONE,BLEND_NORMAL,CULLFACE_NONE,Color,Entity,
  FILTER_LINEAR,FILTER_LINEAR_MIPMAP_LINEAR,Mesh,MeshInstance,
  StandardMaterial,Texture,SHADERLANGUAGE_GLSL,Vec3,type AppBase} from 'playcanvas';
 import {T21_F3G_SOURCE_SHA256} from './UndertowF3GWholeSourcePreview';
+import {stageSolidCollisionEnabled,stageSolidNavigationEnabled,
+ type StageDefinition,type StageVector3} from '../stage/StageDefinition';
+import {stageSolidTriangleWorldVertices} from '../stage/StageTriangleMesh';
+import {undertowTemple01ModelXZToProjectXZ}
+ from '../stage/undertow/UndertowSpillwayModelXZGeometry';
+import {UNDERTOW_TEMPLE01_REMODEL_GEOMETRY_AUDIT as audit}
+ from '../stage/undertow/UndertowSpillwayRemodelGeometryAudit';
 import {f4StageMaterialLook,f4FloorAnisotropy} from './F4StageMaterialLook.mjs';
 import {traceF4WallWitness,extractF4ConcreteWallTiles,f4WallRowContainsWitness,
  F4_WALL_CONTACT_WITNESS} from '../stage/F4ConcreteWallTiles.mjs';
@@ -65,7 +72,12 @@ export function f3lNativePlayerShouldRenderSourceMaterial(
   f3lIsUnverifiedBridgeOverlay(sourceMaterialName));
 }
 export function f3lSourceReadabilityStyle(kind:Kind,mode:F3lStageReadabilityMode,
- registeredFloorPriority=false,sourceMaterialName=''){
+ registeredFloorPriority=false,sourceMaterialName='',f4Exact=false,f4Supported=false){
+ // Only explicitly measured legacy optical support can select this style.
+ if(registeredFloorPriority&&f4Supported)
+  return {opacity:.72,depthWrite:false,opaque:false};
+ if(registeredFloorPriority&&f4Exact)
+  return {opacity:1,depthWrite:true,opaque:true};
  // Real SOURCE PLAYER: those original FloorLine/FloorFence overlays used to
  // appear opaque as a false bridge. Keep real 25 Rapier solids fully visible.
  // Preview-only UV mode, wall/support materials and KCC are not modified.
@@ -251,6 +263,97 @@ void getOpacity() {
  dAlpha*=1.0-b256ApertureStrength*aperture;
 }
 `;
+function physicalKey(v:readonly StageVector3[]):string{
+ if(v.length!==3||v.some(p=>!p.every(Number.isFinite)))
+  throw Error('F4_ORIGINAL_TRIANGLE_INVALID');
+ return v.map(p=>p.map(x=>Math.round(x*1000)).join(','))
+  .sort().join('|');
+}
+export function f4OriginalCollidingTriangles(stage:Pick<StageDefinition,'solids'>){
+ const out=new Map<string,Set<string>>();
+ for(const solid of stage.solids){
+  if(!solid.id.startsWith('T21V28:F4-local-original:')||
+     !solid.triangleMesh||!stageSolidCollisionEnabled(solid)||
+     !stageSolidNavigationEnabled(solid))continue;
+  const vs=stageSolidTriangleWorldVertices(solid),ids=solid.triangleMesh.indices;
+  if(ids.length%3)throw Error('F4_SOURCE_FACE_COUNT');
+  const keys=new Set<string>();
+  for(let i=0;i<ids.length;i+=3){
+   const a=vs[ids[i]!]!,b=vs[ids[i+1]!]!,c=vs[ids[i+2]!]!;
+   if(!a||!b||!c)throw Error('F4_SOURCE_FACE_INDEX');
+   keys.add(physicalKey([a,b,c]));
+  }
+  if(keys.size!==ids.length/3)throw Error('F4_DUPLICATE_SOURCE_FACE');
+  out.set(solid.id,keys);
+ }
+ return out;
+}
+/** Research-only source UV support: uses existing Rapier physics and
+ * navigation-authorized stage solids. Never creates any collision. */
+export type F4OriginalFootProbe=(point:StageVector3)=>{
+ solidId:string;surfaceY:number}|null;
+/** Seven barycentric samples including all edges and the center. Decline
+ * large faces, steep decorations, inferred repairs and holes. */
+export function f4UvFaceHasPhysicalSupport(
+ v:readonly StageVector3[],probe:F4OriginalFootProbe):boolean{
+ if(v.length!==3||v.some(p=>p.some(q=>!Number.isFinite(q))))return false;
+ const a=v[0]!,b=v[1]!,c=v[2]!;
+ const ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2];
+ const vx=c[0]-a[0],vy=c[1]-a[1],vz=c[2]-a[2];
+ const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+ const area2=Math.hypot(nx,ny,nz);
+ if(area2<.003||area2>3.2||Math.abs(ny)/area2<.78||
+  Math.hypot(ux,uz)>2.5||Math.hypot(vx,vz)>2.5||
+  Math.hypot(c[0]-b[0],c[2]-b[2])>2.5)return false;
+ const weights=[[.85,.075,.075],[.075,.85,.075],[.075,.075,.85],
+  [.5,.5,0],[0,.5,.5],[.5,0,.5],[1/3,1/3,1/3]] as const;
+ let id:string|null=null;
+ for(const [wa,wb,wc] of weights){
+  const p:StageVector3=[a[0]*wa+b[0]*wb+c[0]*wc,
+   a[1]*wa+b[1]*wb+c[1]*wc,
+   a[2]*wa+b[2]*wb+c[2]*wc];
+  const hit=probe(p);
+  if(!hit||!Number.isFinite(hit.surfaceY)||
+   hit.solidId.startsWith('T21V28:F4-photo-reconstruction:')||
+   Math.abs(hit.surfaceY-p[1])>.075||
+   (id!==null&&id!==hit.solidId))return false;
+  id=hit.solidId;
+ }
+ return id!==null;
+}
+/** The three canonical SOURCE diagnostic passes B259/B260/B261 depend on
+ * exactly one original material node named *_NO_COLLISION. The newer F4
+ * research mesh partitions MUST NEVER change canonical SOURCE identity. */
+export function f3lOriginalMaterialNodeName(
+ materialName:string,f4Local:boolean,exact:boolean,supported:boolean):string{
+ const suffix=!f4Local?'_NO_COLLISION':exact?'_EXACT_F4':
+  supported?'_F4_SUPPORTED':'_OPTICAL_ONLY';
+ return 'T21F3L:ORIGINAL_STATIC_'+materialName+suffix;
+}
+export function f4PartitionOriginalUv(
+ pos:Float32Array,existing:ReadonlySet<string>,
+ probe?:F4OriginalFootProbe,budget?:{remaining:number}){
+ if(pos.length%9)throw Error('F4_INVALID_UV_TRIANGLES');
+ const backed:number[]=[],supported:number[]=[],unbacked:number[]=[],
+  matched=new Set<string>();
+ const dy=audit.projectNormalization.modelToProjectYOffset;
+ for(let i=0;i<pos.length;i+=9){
+  const world:StageVector3[]=[];
+  for(let j=i;j<i+9;j+=3){
+   const [x,z]=undertowTemple01ModelXZToProjectXZ([pos[j]!,pos[j+2]!]);
+   world.push([x,pos[j+1]!+dy,z]);
+  }
+  const key=physicalKey(world),found=existing.has(key);
+  if(found)matched.add(key);
+  const tryProbe=!found&&!!probe&&!!budget&&budget.remaining>=7;
+  if(tryProbe)budget.remaining-=7;
+  const observed=tryProbe&&f4UvFaceHasPhysicalSupport(world,probe!);
+  (found?backed:observed?supported:unbacked).push(i/3,i/3+1,i/3+2);
+ }
+ return {backed:new Uint32Array(backed),supported:new Uint32Array(supported),
+  unbacked:new Uint32Array(unbacked),matched};
+}
+
 const BASE_COLOR:Record<Kind,[number,number,number]>={
  FLOOR:[.46,.53,.59],SLOPE:[.64,.59,.47],METAL:[.40,.47,.51],
  GLASS:[.32,.67,.76],SUPPORT:[.54,.57,.59],STRUCTURE:[.49,.53,.56],

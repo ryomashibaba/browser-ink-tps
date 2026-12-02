@@ -61,6 +61,20 @@ function queryF4SampleBuckets(rows:readonly PaintSampleBound[],bins:Map<string,P
 
 export class GameplayInkSystem {
   private readonly surfaces = new Map<string, PaintSurface>();
+  // Independent registration deny-list gate; never substitutes for live cell support.
+  private physicallyBackedSurfaceIds: ReadonlySet<string> | null = null;
+
+  public restrictToPhysicallyBackedSurfaces(ids: ReadonlySet<string>): void {
+    if (this.f4ProvisionalTurf!==null) throw new Error('INK_PHYSICAL_BACKING_GATE_AFTER_TURF_START');
+    if (this.physicallyBackedSurfaceIds !== null)
+      throw new Error('INK_PHYSICAL_BACKING_GATE_ALREADY_SET');
+    for (const id of ids) {
+      if (!this.surfaces.has(id))
+        throw new Error('INK_PHYSICAL_BACKING_UNKNOWN_SURFACE_'+id);
+    }
+    this.physicallyBackedSurfaceIds = new Set(ids);
+  }
+
   private backedCell:((surface:PaintSurface,u:number,v:number)=>boolean)|null=null;
   private readonly backingCache=new Map<string,Uint8Array>();
   private f4ProvisionalTurf:F4ProvisionalTurf|null=null;
@@ -86,6 +100,7 @@ export class GameplayInkSystem {
   }
 
   private isPhysicallyBacked(surface:PaintSurface,x:number,y:number,index:number):boolean{
+    if(this.physicallyBackedSurfaceIds!==null&&!this.physicallyBackedSurfaceIds.has(surface.id))return false;
     // A provisional wall has no paint/ink authority without live mesh backing.
     if(!this.backedCell)return !surface.id.startsWith('F4ProvisionalWall:')&&!surface.id.startsWith('F4ProvisionalFloor:');
     let cache=this.backingCache.get(surface.id);
@@ -286,6 +301,7 @@ export class GameplayInkSystem {
     // brush input before constructing bounds: Infinity could otherwise paint
     // an entire raster, while NaN could produce an untrustworthy visual stamp.
     if (
+      (this.physicallyBackedSurfaceIds!==null&&!this.physicallyBackedSurfaceIds.has(surface.id)) ||
       (surface.baseFlags & SurfaceFlags.Paintable) === 0 ||
       (event.team !== Team.A && event.team !== Team.B) ||
       !Number.isFinite(event.centerU) ||
