@@ -798,12 +798,46 @@ describe('F4 PRIVATE local R key matches the real finished replay button',()=>{
 describe('F4 original native capture does not swallow a genuine local replay',()=>{
  it('connects native R and B59 only via the checked local finished gate',()=>{
   const main=readFileSync(new URL('../main.ts',import.meta.url),'utf8');
-  expect(main).toContain('f4OriginalLocalReplayHotkeyEligible({');
-  expect(main).toContain('f4OriginalLocalFinishedReplayEligible(evidence)');
-  expect(main).toContain("q.get('t21F4Terrain')==='original'");
-  expect(main).toContain('ev.stopImmediatePropagation();return;');
-  // Existing frozen SOURCE and canonical replay remain independently gated.
+  expect(main).toContain('sourceReplayHotkeyAction({');
+  expect(main).toContain('nativeTick:native?.nativeTick');
+  expect(main).toContain('timeRemainingSeconds:native?.timeRemainingSeconds');
+  expect(main).toContain('localOriginalF4Round:native?.localOriginalF4Round');
+  expect(main).toContain('localOriginalF4WholeRound:native?.localOriginalF4WholeRound');
   expect(main).toContain('sourceNativeReplayOwnsKeyR({');
   expect(main).toContain('sourceFinishedReplayAction(evidence)');
+  expect(main).toContain("if(action==='BLOCK')return;");
+  expect(main).toContain("if(action==='RELOAD_NATIVE_SOURCE_WORLD')");
+  expect(main).toContain('game?.restart();');
  });
+});
+
+describe('live F4 original and whole-mesh replay authority',()=>{
+ const href='http://127.0.0.1:4176/?t21Play=preview&t21QaDrive=source&t21W10B183=firstDropPlay&t21W10B192=humanCombat&t21W10B203=fullRound&t21W10B441=sourceFrontline&t21W10B448=realA3Front&t21F4Central=research&t21F4Terrain=original';
+ const ready={href,matchState:'TIME_UP',stopped:false,pointerLocked:false,
+  nativeTick:10800,timeRemainingSeconds:0,originalSolids:25,originalPaint:17,
+  originalLinks:26,scoreable:0,finishedVisible:true,canClick:true,
+  code:'KeyR',repeat:false,modified:false,editing:false};
+ for(const evidence of [
+  {...ready,localOriginalF4Round:true},
+  {...ready,href:href+'&t21F4Trimesh=full',localOriginalF4WholeRound:true}
+ ]){
+  it('R and B59 share the real terminal and exact local launch gate',()=>{
+   expect(sourceFinishedReplayAction(evidence)).toBe('RELOAD_NATIVE_SOURCE_WORLD');
+   expect(sourceReplayHotkeyAction(evidence)).toBe('RELOAD_NATIVE_SOURCE_WORLD');
+   for(const change of [
+    {nativeTick:10799},{nativeTick:undefined},{timeRemainingSeconds:.5},
+    {timeRemainingSeconds:undefined},{matchState:'PLAYING'},{stopped:true},
+    {pointerLocked:true},{canClick:false},{finishedVisible:false},{scoreable:1},
+    {href:evidence.href.replace('4176','4177')},
+    {href:evidence.href.replace('http:','https:')},
+    {href:evidence.href.replace('127.0.0.1','example.org')},
+    {href:evidence.href+'&production=1'}
+   ]){
+    expect(sourceFinishedReplayAction({...evidence,...change})).toBe('BLOCK');
+    expect(sourceReplayHotkeyAction({...evidence,...change})).toBe('BLOCK');
+   }
+   for(const change of [{repeat:true},{modified:true},{editing:true}])
+    expect(sourceReplayHotkeyAction({...evidence,...change})).toBe('BLOCK');
+  });
+ }
 });

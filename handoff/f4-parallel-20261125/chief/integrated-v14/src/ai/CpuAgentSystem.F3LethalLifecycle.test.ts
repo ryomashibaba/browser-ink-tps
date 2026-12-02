@@ -30,7 +30,7 @@ function fixture(originalF3: boolean) {
     specialPoints: 0, subCooldownSeconds: 0,
     specialDecisionCooldownSeconds: 0,
     lethalHumanDirect: false, b213ActualAttackerId: null,
-    b213ActualHitTick: -1
+    b213ActualHitTick: -1, f4LifeSerial: 1
   };
   const system: any = Object.create(CpuAgentSystem.prototype);
   system.bots = [bot];
@@ -41,6 +41,10 @@ function fixture(originalF3: boolean) {
   // Object.create bypasses the F4 Map's real constructor initializer;
   // splatBot owns an unconditional genuine in-flight cleanup.
   system.f4CenterFlights = new Map();
+  system.f4ZipRuns = new Map();
+  system.f4ZipRecovery = new Set();
+  system.f4VisualAimTick = new Map();
+  system.f4ShadowGroundedThisTick = new Set();
   system.sourceCommittedPaintAims = new Map();
   // Object.create bypasses real constructor fields, including native
   // SOURCE enemy-ink movement speed state and splat/respawn cleanup.
@@ -677,6 +681,8 @@ describe('F3 real CPU HP-zero is a single immediate source-native splat', () => 
     bot.fireRemaining=0;
     system.stats.cpuShots=0;
     const launcher:any=Object.create(ProjectileSystem.prototype);
+    // Original SOURCE fixture, not the F4 whole mesh.
+    launcher.physics={hasF4WholeResearchTrimesh:false};
     launcher.queuedCpuShots=[];
     launcher.slots=[{active:false}];
     launcher.cpuAimDirection=new Vec3();
@@ -732,6 +738,8 @@ describe('F3 real CPU HP-zero is a single immediate source-native splat', () => 
     };
     system.bots.push(ally);
     const launcher:any=Object.create(ProjectileSystem.prototype);
+    // Original SOURCE fixture, not the F4 whole mesh.
+    launcher.physics={hasF4WholeResearchTrimesh:false};
     launcher.queuedCpuShots=[];
     launcher.slots=[{active:false}];
     launcher.cpuAimDirection=new Vec3();
@@ -1376,6 +1384,8 @@ describe('F3 real CPU HP-zero is a single immediate source-native splat', () => 
     system.f3dSourceGoals.isLiveRejoinedSourceCpu=()=>true;
     system.stats.cpuShots=0;
     const launcher:any=Object.create(ProjectileSystem.prototype);
+    // Original SOURCE fixture, not the F4 whole mesh.
+    launcher.physics={hasF4WholeResearchTrimesh:false};
     launcher.queuedCpuShots=[];launcher.slots=[];
     launcher.sourceCpuFairVolleyDispatch=false;
     launcher.cpuAimDirection=new Vec3();
@@ -1429,6 +1439,8 @@ describe('F3 real CPU HP-zero is a single immediate source-native splat', () => 
     expect(system.pendingShots).toHaveLength(1);
     expect(bot.weaponChargeSeconds).toBe(0);
     const launcher:any=Object.create(ProjectileSystem.prototype);
+    // Original SOURCE fixture, not the F4 whole mesh.
+    launcher.physics={hasF4WholeResearchTrimesh:false};
     launcher.queuedCpuShots=[];
     launcher.sourceCpuFairVolleyDispatch=false;
     launcher.cpuAgents=system;
@@ -1454,6 +1466,8 @@ describe('F3 real CPU HP-zero is a single immediate source-native splat', () => 
     bot.inkRecoveryLockSeconds=.12;
     system.stats.cpuShots=0;
     const launcher:any=Object.create(ProjectileSystem.prototype);
+    // Original SOURCE fixture, not the F4 whole mesh.
+    launcher.physics={hasF4WholeResearchTrimesh:false};
     launcher.queuedCpuShots=[];
     launcher.slots=[{active:false},{active:false}];
     launcher.cpuAimDirection=new Vec3();
@@ -1503,6 +1517,8 @@ describe('F3 real CPU HP-zero is a single immediate source-native splat', () => 
     const request=system.pendingShots.pop()!;
     expect(request.origin.distance(target)).toBe(0);
     const launcher:any=Object.create(ProjectileSystem.prototype);
+    // Original SOURCE fixture, not the F4 whole mesh.
+    launcher.physics={hasF4WholeResearchTrimesh:false};
     launcher.queuedCpuShots=[];
     launcher.sourceCpuFairVolleyDispatch=false;
     launcher.cpuAgents=system;
@@ -1517,6 +1533,8 @@ describe('F3 real CPU HP-zero is a single immediate source-native splat', () => 
 
   it('seven real SOURCE CPUs share a scarce physical slot rather than permanent roster priority',()=>{
     const launcher:any=Object.create(ProjectileSystem.prototype);
+    // Original SOURCE fixture, not the F4 whole mesh.
+    launcher.physics={hasF4WholeResearchTrimesh:false};
     launcher.queuedCpuShots=[];
     launcher.slots=[{active:false}];
     launcher.surfaces=new Array(17);
@@ -1568,6 +1586,8 @@ describe('F3 real CPU HP-zero is a single immediate source-native splat', () => 
 
   it('genuine SOURCE physical-shot priority cannot starve B1 when real contenders alternate',()=>{
     const launcher:any=Object.create(ProjectileSystem.prototype);
+    // Original SOURCE fixture, not the F4 whole mesh.
+    launcher.physics={hasF4WholeResearchTrimesh:false};
     launcher.queuedCpuShots=[];
     launcher.slots=[{active:false}]; // one real slot, no virtual capacity
     launcher.surfaces=new Array(17);
@@ -1624,6 +1644,8 @@ describe('F3 real CPU HP-zero is a single immediate source-native splat', () => 
 
   it('one genuine solo SOURCE shot affects priority at the next contested tick',()=>{
     const launcher:any=Object.create(ProjectileSystem.prototype);
+    // Original SOURCE fixture, not the F4 whole mesh.
+    launcher.physics={hasF4WholeResearchTrimesh:false};
     launcher.queuedCpuShots=[];
     launcher.slots=[{active:false}];
     launcher.surfaces=new Array(17);
@@ -1672,6 +1694,8 @@ describe('F3 real CPU HP-zero is a single immediate source-native splat', () => 
     system.qaTurfShotsByActor=new Map();
     system.stats.cpuShots=0;system.stats.cpuSourceTurfShots=0;
     const launcher:any=Object.create(ProjectileSystem.prototype);
+    // Original SOURCE fixture, not the F4 whole mesh.
+    launcher.physics={hasF4WholeResearchTrimesh:false};
     launcher.queuedCpuShots=[];
     launcher.slots=[]; // true pool refusal; no synthetic physical slot
     launcher.cpuAimDirection=new Vec3();
@@ -1756,6 +1780,8 @@ describe('F3 real CPU HP-zero is a single immediate source-native splat', () => 
       expectedInkAfterCharge:bot.ink,originalRecoveryLockSeconds:.25
     });
     const launcher:any=Object.create(ProjectileSystem.prototype);
+    // Original SOURCE fixture, not the F4 whole mesh.
+    launcher.physics={hasF4WholeResearchTrimesh:false};
     launcher.queuedCpuShots=[];
     launcher.slots=[{active:false}]; // One real slot, dualies requires two
     launcher.cpuAimDirection=new Vec3();

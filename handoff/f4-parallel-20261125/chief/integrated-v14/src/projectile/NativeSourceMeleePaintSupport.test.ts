@@ -362,8 +362,9 @@ describe('canonical human SOURCE melee damage carries real human splat attributi
   const x=game as unknown as {
    nativeSourceHumanPhysicalMode:unknown;physics:unknown;cpuAgents:unknown;
    combatTargets:unknown;currentHumanDamageable:boolean;
-   currentHumanTeam:Team;applyMeleeDamage:(...args:unknown[])=>void;
+   currentHumanTeam:Team;playerWeaponId:'ink-saber';applyMeleeDamage:(...args:unknown[])=>void;
   };
+  x.playerWeaponId='ink-saber';
   const flags:boolean[]=[];
   x.nativeSourceHumanPhysicalMode=()=> 'HUMAN';
   x.physics={castStageSegment:()=>null};

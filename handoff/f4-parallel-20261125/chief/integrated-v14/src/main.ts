@@ -88,6 +88,8 @@ async function boot(): Promise<void> {
           originalPaint:state?.originalPaintSurfaces,
           originalLinks:state?.originalSourceNavigationLinks,
           scoreable:state?.sourceScoreablePromotions,
+          nativeTick:native?.nativeTick,
+          timeRemainingSeconds:native?.timeRemainingSeconds,
           localOriginalF4Round:native?.localOriginalF4Round,
           localOriginalF4WholeRound:native?.localOriginalF4WholeRound,
           finishedVisible:finish?.dataset.t21B59State==='FINISHED'&&

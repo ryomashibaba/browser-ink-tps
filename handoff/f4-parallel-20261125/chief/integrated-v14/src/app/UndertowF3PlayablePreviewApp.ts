@@ -6452,6 +6452,7 @@ export class UndertowF3PlayablePreviewApp{
    href:window.location.href,matchState:this.matchState,
    stopped:!!this.stopReason,
    pointerLocked:document.pointerLockElement===this.canvas,
+   nativeTick:this.clock.tick,timeRemainingSeconds:this.remainingSeconds,
    localOriginalF4Round:this.f4ResearchMode&&this.f4OriginalCorridorsPresent&&
     this.f4HumanOriginalReturnGuide!==null&&!this.f4WholeTrimeshRequested,
    localOriginalF4WholeRound:this.f4WholeCpuConnected,

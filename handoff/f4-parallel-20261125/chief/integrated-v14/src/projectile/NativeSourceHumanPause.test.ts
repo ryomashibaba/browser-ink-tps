@@ -6,6 +6,7 @@ import {ProjectileSystem} from './ProjectileSystem';
 /** Actual game method, isolated without browser/GPU or synthetic match ticks. */
 type PauseState={
  nativeSourceHumanPhysicalMode:(()=> 'HUMAN'|'SQUID')|null;
+ physics:{hasF4WholeResearchTrimesh:boolean};
  wasFireHeld:boolean;chargeSeconds:number;burstShotsRemaining:number;
  splatlingStoredChargeSeconds:number;fireCooldown:number;
  stats:{playerInk:number;shotsFired:number;playerWeaponChargePercent:number;
@@ -15,6 +16,7 @@ function probe(source:boolean,burst=0){
  const game=Object.create(ProjectileSystem.prototype) as ProjectileSystem;
  const s=game as unknown as PauseState;
  s.nativeSourceHumanPhysicalMode=source?()=> 'HUMAN':null;
+ s.physics={hasF4WholeResearchTrimesh:false};
  s.wasFireHeld=true;s.chargeSeconds=1.14;
  s.burstShotsRemaining=burst;s.splatlingStoredChargeSeconds=burst>0?.92:0;
  s.fireCooldown=.13;

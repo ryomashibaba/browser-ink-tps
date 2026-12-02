@@ -137,7 +137,8 @@ export interface SourceFinishedReplayEvidence {
 }
 
 function localF4RoundLaunch(url:URL,whole:boolean):boolean{
- if((whole&&(url.protocol!=='http:'||url.port!=='4176'||url.pathname!=='/'))||
+ if(url.protocol!=='http:'||url.port!=='4176'||
+    (whole?url.pathname!=='/':!['/','/index.html'].includes(url.pathname))||
     url.hash!==''||!['localhost','127.0.0.1','[::1]'].includes(url.hostname))return false;
  const q=url.searchParams;
  const launch={
@@ -220,9 +221,15 @@ export function sourceFinishedReplayAction(
  const q=url.searchParams;
  // The existing Windows F4 return launcher uses the local original seed
  // and a full round. Its exact URL can reload only after actual TIME_UP.
- if((input.localOriginalF4WholeRound&&localF4RoundLaunch(url,true))||
-    (input.localOriginalF4Round&&localF4RoundLaunch(url,false)))
-  return 'RELOAD_NATIVE_SOURCE_WORLD';
+ if(input.localOriginalF4WholeRound||input.localOriginalF4Round){
+  // Preserve the original local-only completed-round safety contract.
+  if(!Number.isSafeInteger(input.nativeTick)||input.nativeTick!<10800||
+     !Number.isFinite(input.timeRemainingSeconds)||input.timeRemainingSeconds!<0||
+     input.timeRemainingSeconds!>=.001)return 'BLOCK';
+  return ((input.localOriginalF4WholeRound&&localF4RoundLaunch(url,true))||
+          (input.localOriginalF4Round&&localF4RoundLaunch(url,false)))
+    ? 'RELOAD_NATIVE_SOURCE_WORLD':'BLOCK';
+ }
  if(q.has('production')||q.has('scoreable')||q.has('t21QaInput')||
     q.get('t21W10B183')!=='firstDropPlay')return 'BLOCK';
  // P1: replay a completed SOURCE-only round only from a canonical
