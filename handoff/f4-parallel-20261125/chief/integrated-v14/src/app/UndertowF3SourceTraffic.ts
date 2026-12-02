@@ -2176,7 +2176,7 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
    if(support&&Math.abs(support.point.y-foot.y)<=.12){
     const proposals=f4RankReturnAllies({foot,forwardSign:side as 1|-1,role,allies:returnAllies});
     for(const c of proposals.slice(0,4)){
-     const projection=this.nav.auditNavMeshProjection(c.point),p=projection.nearestPoint;
+     const projection=this.nav.auditNavMeshProjection(new Vec3(c.point.x,c.point.y,c.point.z)),p=projection.nearestPoint;
      if(!projection.success||!p||projection.distanceMeters===null||projection.distanceMeters>.25||
         Math.abs(p.y-foot.y)>.45)continue;
      const point=new Vec3(p.x,p.y,p.z),floor=this.sourceNativeCharacterFootHit(point);
@@ -2202,7 +2202,7 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
      allies:returnAllies,transferPoints});
     const candidates:PatrolCandidate<Vec3>[]=[];
     for(const probe of probes){
-     const projection=this.nav.auditNavMeshProjection(probe),p=projection.nearestPoint;
+     const projection=this.nav.auditNavMeshProjection(new Vec3(probe.x,probe.y,probe.z)),p=projection.nearestPoint;
      if(!projection.success||!p||projection.distanceMeters===null||projection.distanceMeters>.2)continue;
      const point=new Vec3(p.x,p.y,p.z),floor=this.sourceNativeCharacterFootHit(point);
      if(!floor||floor.solidId!==support.solidId||Math.abs(floor.point.y-p.y)>.12||
