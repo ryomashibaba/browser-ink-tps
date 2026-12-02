@@ -1,6 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {extractF4ConcreteWallTiles} from './F4ConcreteWallTiles.mjs';
 import {f4SharedWallSeam} from './F4WallContinuity.mjs';
+import {prepareF4ProvisionalWalls} from './F4ProvisionalWalls';
 
 const inv=Math.SQRT1_2;
 function wallVertices(width){
@@ -20,6 +21,17 @@ function tiltedWallVertices(){
 }
 
 describe('F4 concrete wall tiles',()=>{
+ it('runs the live wall preparation with a legal extraction budget and still requires Rapier backing',()=>{
+  const app={graphicsDevice:{maxTextureSize:4096}};
+  const physics={hasF4WholeResearchTrimesh:true,castStageSegment:()=>null,
+   castCharacterFootSupport:()=>null,hasF4PaintBacking:()=>false};
+  let probe;
+  const result=prepareF4ProvisionalWalls(app,physics,wallVertices(2),false,undefined,p=>{probe=p;});
+  expect(result).toBeNull();
+  expect(probe.axisWallCandidates).toBeGreaterThan(0);
+  expect(probe.registeredSurfaces).toBe(0);
+ });
+
  it('extracts an exact oblique vertical source wall with its own plane basis',()=>{
   const rows=extractF4ConcreteWallTiles(wallVertices(2),64);
   expect(rows).toHaveLength(1);

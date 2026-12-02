@@ -64,7 +64,7 @@ export function prepareF4ProvisionalWalls(app:AppBase,physics:RapierStagePhysics
  }
  // Admit verified steep wall faces up to ~20 degrees from vertical. Exact
  // source/Rapier backing and the live hit plane still gate every cell.
- const rows=extractF4ConcreteWallTiles(vertices,128,true,.35,F4_WALL_CONTACT_WITNESS);
+ const rows=extractF4ConcreteWallTiles(vertices,64,true,.35,F4_WALL_CONTACT_WITNESS);
  const surfaces:PaintSurface[]=[];
  const positions:number[][]=[];
  type Prepared=F4ConcreteWallTile&{surface?:PaintSurface};

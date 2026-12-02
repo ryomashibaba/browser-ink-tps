@@ -80,9 +80,37 @@ export function f4EvidenceJson(frame,read){
 export function installF4MatchFlowExtras(root,finish,ui,readEvidence){
  const prior=installF4PlayerPresentation(root,finish,ui);
  const doc=root.ownerDocument,style=doc.createElement('style');
- style.textContent=F4_MATCH_FLOW_CSS;doc.head.append(style);
+ style.textContent=F4_MATCH_FLOW_CSS+`
+  .f4-flow-pause-body,.f4-flow-pause-actions{display:contents}
+  [data-f4-ui-skin="true"] #t21-f3-b202-real-pause:not([hidden]){
+   display:grid!important;grid-template-rows:minmax(0,1fr) auto;
+   overflow:hidden;pointer-events:auto!important;padding:clamp(8px,2dvh,20px)!important;
+  }
+  [data-f4-ui-skin="true"] .f4-flow-pause-body{
+   display:block;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;
+   padding:2px 4px;
+  }
+  [data-f4-ui-skin="true"] .f4-flow-pause-actions{
+   display:block;border-top:1px solid #82ebd655;padding-top:8px;
+  }
+  @media (min-width:760px) and (max-height:690px){
+   [data-f4-compact-active="true"][data-f4-ui-live="true"]{
+    left:12px!important;transform:none!important;
+   }
+  }
+ `;doc.head.append(style);
  const make=(tag,cls)=>{const n=doc.createElement(tag);n.className=cls;return n};
  const pause=ui.querySelector('#t21-f3-b202-real-pause'),select=pause?.querySelector('#t21-f3-b378-weapon'),label=select?.parentElement;
+ const pauseBody=make('div','f4-flow-pause-body'),pauseActions=make('div','f4-flow-pause-actions');
+ const actionSlots=[];
+ if(pause){
+  for(const node of [...pause.childNodes])pauseBody.append(node);
+  for(const id of ['t21-f4-ready-status','t21-f3-b202-resume']){
+   const node=pauseBody.querySelector('#'+id);if(!node)continue;
+   const slot=doc.createComment(id);node.before(slot);actionSlots.push({node,slot});pauseActions.append(node);
+  }
+  pause.append(pauseBody,pauseActions);
+ }
  const grid=make('section','f4-flow-picker');grid.hidden=true;grid.setAttribute('aria-label','使用ブキの直接選択');
  const heading=make('div','f4-flow-heading');heading.textContent='ブキ一覧 · クリックで選択';
  const buttons=make('div','f4-flow-choices');grid.append(heading,buttons);
@@ -93,7 +121,7 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence){
  for(const line of ['WASD 移動 ／ マウス 照準','左クリック メイン ／ F サブ ／ G スペシャル','Shift イカ ／ Space ジャンプ ／ Q 肩切替','Esc / P 一時停止 ／ M レーダー']){
   const row=make('span','');row.textContent=line;controls.append(row);
  }
- if(pause)pause.append(controls);
+ if(pause)pauseBody.append(controls);
  const stats=make('section','f4-flow-stats');stats.hidden=true;stats.setAttribute('aria-label','自分の実戦績');
  const statTitle=make('strong','');statTitle.textContent='今回の実戦績';
  const statNote=make('div','f4-flow-note');statNote.textContent='実HPが0になった攻撃元確認済みの撃破内訳と既存直撃・塗装診断。未帰属の撃破や正式個人得点は含みません。';
@@ -133,7 +161,7 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence){
   });
   evidenceButtons.push({button,status,phase});
  };
- addEvidenceButton(pause,'PLAYING');
+ addEvidenceButton(pause?pauseBody:null,'PLAYING');
  addEvidenceButton(scroll,'TIME_UP');
  const entries=[],statNodes=new Map();
  const set=(n,s)=>{if(n.textContent!==s)n.textContent=s};
@@ -153,7 +181,7 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence){
    if(button.getAttribute('aria-pressed')!==pressed)button.setAttribute('aria-pressed',pressed);
   }
  };
- if(rows&&label?.parentElement===pause){
+ if(rows&&label?.parentElement===pauseBody){
   for(const row of rows){
    const button=make('button','f4-flow-weapon');button.type='button';button.disabled=true;
    button.setAttribute('aria-pressed','false');
@@ -173,7 +201,7 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence){
    });
    entries.push({id:row.id,button});buttons.append(button);
   }
-  pause.insertBefore(grid,label.nextSibling);
+  pauseBody.insertBefore(grid,label.nextSibling);
   select.addEventListener('change',sync);
  }
  let lastRoster='';
@@ -213,5 +241,8 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence){
   },
   dispose(){if(disposed)return;disposed=true;current=null;select?.removeEventListener('change',sync);
    for(const {button,status} of evidenceButtons){button.remove();status.remove();}
-   grid.remove();controls.remove();stats.remove();style.remove();prior.dispose()}};
+   grid.remove();controls.remove();stats.remove();
+   for(const {node,slot} of actionSlots)slot.replaceWith(node);
+   pauseBody.replaceWith(...pauseBody.childNodes);pauseActions.remove();
+   style.remove();prior.dispose()}};
 }
