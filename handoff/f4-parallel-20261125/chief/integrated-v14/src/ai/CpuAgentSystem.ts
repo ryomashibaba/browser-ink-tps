@@ -5554,34 +5554,85 @@ export class CpuAgentSystem {
     // backed, paintable and not already owned; no hidden enemy tracking.
     const points:{target:Vec3;score:number}[]=[];
     const seen=new Set<string>();
+    const owned:GameplayInkSample[]=[];
+    const ownedKeys=new Set<string>();
+    const cellKey=(sample:GameplayInkSample)=>{
+      const s=sample.surface;
+      return s.id+':'+Math.min(s.widthCells-1,Math.floor(sample.u/s.cellSize))+':'+
+        Math.min(s.heightCells-1,Math.floor(sample.v/s.cellSize));
+    };
+    const addCandidate=(sample:GameplayInkSample,radius:number)=>{
+      if(sample.surface.isScoreable||sample.owner===bot.team||
+         (sample.owner!==Team.Neutral&&sample.owner!==Team.A&&sample.owner!==Team.B))return;
+      const target=sample.surface.localToWorld(sample.u,sample.v);
+      if(!this.cpuTargetInRange(bot,target,profile)||Math.abs(target.y-support.point.y)>.55)return;
+      if(this.f4PlayableTactics){
+        const key=cellKey(sample);
+        if(seen.has(key))return;
+        seen.add(key);
+        const value=this.f4TurfValue(sample,bot.team,Math.max(.35,profile.paintRadiusMeters));
+        if(value<=0)return;
+        const closing=f4ClosingTurfWindow(this.f4RoundRemaining);
+        points.push({target,score:value*3+(sample.owner===Team.Neutral?1:closing?3:2)-
+          radius*(closing?.22:.08)});
+      }else points.push({target,score:(sample.owner===Team.Neutral?2:1)+radius*.12});
+    };
+    const firstClear=()=>{
+      points.sort((x,y)=>y.score-x.score);
+      for(const {target} of points.slice(0,6)){
+        if(this.b216OriginalSourceTurfSightClear(bot,target)){
+          this.f4FloorAimMissTick.delete(bot.id);return target;
+        }
+      }
+      return null;
+    };
     for(const radius of [Math.min(1.7,reach),reach]){
       for(let i=0;i<8;i++){
         const angle=(i+phase/8)*Math.PI/4;
         const probe=new Vec3(support.point.x+radius*Math.cos(angle),
           support.point.y,support.point.z+radius*Math.sin(angle));
         const sample=this.gameplayInk.sampleWorld(probe,.35,SurfaceFlags.Paintable,SurfaceFlags.Wall);
-        if(!sample||sample.surface.isScoreable||sample.owner===bot.team)continue;
-        const target=sample.surface.localToWorld(sample.u,sample.v);
-        if(!this.cpuTargetInRange(bot,target,profile)||Math.abs(target.y-support.point.y)>.55)continue;
-        if(this.f4PlayableTactics){
-          const s=sample.surface;
-          const key=s.id+':'+Math.floor(sample.u/s.cellSize)+':'+Math.floor(sample.v/s.cellSize);
-          if(seen.has(key))continue;
-          seen.add(key);
-          const value=this.f4TurfValue(sample,bot.team,Math.max(.35,profile.paintRadiusMeters));
-          if(value<=0)continue;
-          // Favor larger unowned patches and enemy turf over distant
-          // single-cell holes. Keep the existing actual weapon range/ray.
-          const closing=f4ClosingTurfWindow(this.f4RoundRemaining);
-          points.push({target,score:value*3+(sample.owner===Team.Neutral?1:closing?3:2)-
-            radius*(closing?.22:.08)});
-        }else points.push({target,score:(sample.owner===Team.Neutral?2:1)+radius*.12});
+        if(!sample||sample.surface.isScoreable)continue;
+        if(sample.owner===bot.team){
+          if(this.f4PlayableTactics&&owned.length<4){
+            const key=cellKey(sample);
+            if(!ownedKeys.has(key)){ownedKeys.add(key);owned.push(sample);}
+          }
+          continue;
+        }
+        addCandidate(sample,radius);
       }
     }
-    points.sort((x,y)=>y.score-x.score);
-    for(const {target} of points.slice(0,6)){
-      if(this.b216OriginalSourceTurfSightClear(bot,target)){this.f4FloorAimMissTick.delete(bot.id);return target;}
+    const direct=firstClear();
+    if(direct)return direct;
+    // Sparse rings can land on an OWN cell beside useful turf. Only after
+    // direct candidates fail, examine at most four distinct owned centers
+    // and four nearby cells each. Every neighbor must be a fresh sample of
+    // the same registered surface with real backing, not an ownerGrid guess.
+    points.length=0;
+    for(const sample of owned){
+      const s=sample.surface;
+      const cx=Math.min(s.widthCells-1,Math.floor(sample.u/s.cellSize));
+      const cy=Math.min(s.heightCells-1,Math.floor(sample.v/s.cellSize));
+      const jump=Math.max(1,Math.round(.32/s.cellSize));
+      for(const [dx,dy] of [[jump,0],[-jump,0],[0,jump],[0,-jump]]){
+        const x=cx+dx!,y=cy+dy!;
+        if(!s.isCellActive(x,y))continue;
+        const owner=s.ownerGrid[s.index(x,y)];
+        if(owner===bot.team||(owner!==Team.Neutral&&owner!==Team.A&&owner!==Team.B))continue;
+        const point=s.localToWorld(
+          Math.min(s.widthMeters-1e-6,(x+.5)*s.cellSize),
+          Math.min(s.heightMeters-1e-6,(y+.5)*s.cellSize));
+        const radius=Math.hypot(point.x-support.point.x,point.z-support.point.z);
+        if(radius>reach||!s.projectWorldPoint(point).inside)continue;
+        const neighbor=this.gameplayInk.sampleWorld(point,.055,SurfaceFlags.Paintable,SurfaceFlags.Wall,
+          surface=>surface===s);
+        if(!neighbor||neighbor.owner!==owner)continue;
+        addCandidate(neighbor,radius);
+      }
     }
+    const adjacent=firstClear();
+    if(adjacent)return adjacent;
     this.f4FloorAimMissTick.set(bot.id,tick);
     return null;
   }

@@ -3007,6 +3007,73 @@ describe('genuine SOURCE CPU sight follows the real human collider mode',()=>{
  });
 });
 
+describe('F4 nearby turf fallback uses actual adjacent backed cells',()=>{
+ const setup=(backed=true,covered=false,other=false,playable=true)=>{
+  const {system,bot}=fixture(true);
+  system.f4WholeNavigation=true;system.f4PlayableTactics=playable;
+  system.b181NativeFrame=0;system.f4FloorAimMissTick=new Map();
+  system.f4RoundRemaining=60;
+  bot.hp=100;bot.ink=100;bot.fireRemaining=0;
+  bot.weaponId='needle-smg';
+  system.f3dSourceGoals.isLiveRejoinedSourceCpu=()=>true;
+  system.phase14qGroundCollision.sourceFootSupport=()=>({point:bot.position.clone()});
+  system.f4ResearchCombatStageRay=vi.fn(()=>covered);
+  const angle=Math.PI/32;
+  const probe=new Vec3(1.7*Math.cos(angle),0,1.7*Math.sin(angle));
+  const floor=new PaintSurface('F4ProvisionalFloor:adjacent-turf',probe.clone(),
+   new Vec3(1,0,0),new Vec3(0,0,-1),1.5,1.5,.125,
+   SurfaceFlags.Paintable|SurfaceFlags.Floor,4);
+  floor.ownerGrid.fill(Team.B);
+  const projected=floor.projectWorldPoint(probe);
+  const x=Math.floor(projected.u/floor.cellSize)+3,y=Math.floor(projected.v/floor.cellSize);
+  const u=(x+.5)*floor.cellSize,v=(y+.5)*floor.cellSize;
+  const target=floor.localToWorld(u,v);
+  floor.ownerGrid[floor.index(x,y)]=Team.A;
+  const ink=new GameplayInkSystem();
+  ink.setPhysicalPaintBacking((surface,su,sv)=>backed||surface!==floor||
+   Math.floor(su/floor.cellSize)!==x||Math.floor(sv/floor.cellSize)!==y);
+  ink.registerSurface(floor);
+  let direct:Vec3|null=null;
+  if(other){
+   direct=new Vec3(1.7*Math.cos(angle+Math.PI),0,1.7*Math.sin(angle+Math.PI));
+   const directFloor=new PaintSurface('F4ProvisionalFloor:direct-turf',direct,
+    new Vec3(1,0,0),new Vec3(0,0,-1),.5,.5,.125,
+    SurfaceFlags.Paintable|SurfaceFlags.Floor,4);
+   directFloor.ownerGrid.fill(Team.Neutral);ink.registerSurface(directFloor);
+  }
+  system.gameplayInk=ink;
+  const choose=()=>system.chooseF4NearbyTurfTarget(bot,weaponProfile(bot.weaponId,true));
+  return {system,bot,floor,target,direct,choose};
+ };
+ it('selects an actual backed enemy neighbor beside a fully owned ring sample',()=>{
+  const {system,bot,floor,target,choose}=setup();
+  const before=floor.ownerGrid.slice(),foot=bot.position.clone();
+  expect(choose()?.distance(target)).toBeLessThan(1e-6);
+  expect(system.pendingShots).toHaveLength(0);
+  expect(bot.position).toEqual(foot);
+  expect(bot.ink).toBe(100);
+  expect(floor.ownerGrid).toEqual(before);
+ });
+ it('rejects an adjacent cell with no physical backing',()=>{
+  const {system,bot,choose}=setup(false);
+  expect(choose()).toBeNull();
+  expect(system.f4FloorAimMissTick.get(bot.id)).toBe(0);
+ });
+ it('does not authorize an adjacent target through real stage cover',()=>{
+  const {system,choose}=setup(true,true);
+  expect(choose()).toBeNull();
+  expect(system.f4ResearchCombatStageRay).toHaveBeenCalled();
+ });
+ it('keeps a direct valid sample ahead of adjacent fallback',()=>{
+  const {direct,choose}=setup(true,false,true);
+  expect(choose()?.distance(direct!)).toBeLessThan(1e-6);
+ });
+ it('does not enable the new fallback in the non-playable research mode',()=>{
+  const {choose}=setup(true,false,false,false);
+  expect(choose()).toBeNull();
+ });
+});
+
 describe('F4 low ink finishes only an existing supported turf commitment',()=>{
  const setup=(kind:'missing'|'clear'|'covered')=>{
   const {system,bot}=fixture(true);
