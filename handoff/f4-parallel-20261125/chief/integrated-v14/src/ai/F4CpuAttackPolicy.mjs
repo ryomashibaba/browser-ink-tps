@@ -16,14 +16,23 @@ export function chooseRailRelease(s,rail){
  const affordable=shot.inkCost<=s.ink+1e-6;
  const reaches=shot.range>=s.distance;
  const fullAffordable=full.inkCost<=s.ink+1e-6;
- // Prefer a full real shot, except when close under pressure or when the
- // actual current tank cannot afford full charge. Never invent a charge.
+ // Close pressure still favors a quick shot. Outside pressure range, a
+ // partially filled tank should use the strongest *earned* charge it can
+ // pay for, rather than firing at the first reachable tick. The catalog
+ // rail curve has monotonic cost/range; inspect only the next step.
  const emergency=s.distance<=5||(s.recentlyHit===true&&s.distance<=11);
- const ready=fraction>=1-1e-8||!fullAffordable||emergency&&fraction>=Math.max(min,.35);
+ let lastAffordableStep=false;
+ if(!fullAffordable&&affordable){
+  const next=rail(Math.min(1,(heldSeconds+s.dt)/s.fullSeconds));
+  if(!next||!Number.isFinite(next.inkCost))return reset;
+  lastAffordableStep=next.inkCost>s.ink+1e-6;
+ }
+ const ready=fraction>=1-1e-8||lastAffordableStep||
+  emergency&&fraction>=Math.max(min,.35);
  if(ready&&affordable&&reaches)return {heldSeconds,releaseFraction:fraction};
- // An already held charge cannot be dialled down to bypass actual ink cost.
- // Release only if paid; allow recovery rather than locking a dry gun.
- if(!affordable&&!fullAffordable)return reset;
+ // No charge assignment or clamping to a cheaper fraction: either the
+ // actual held charge is legal and reaches, or recovery can take over.
+ if(!affordable||lastAffordableStep&&!reaches)return reset;
  return waiting;
 }
 
