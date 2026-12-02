@@ -39,3 +39,6 @@ jobs:
         run: npm run build
       - name: Existing dependency-free placement regression
         run: node --test src/special/F4WavePlacementSensor.test.mjs
+
+      - name: Integrated native CPU lifecycle and route regression
+        run: npx vitest run src/app/UndertowF3SourceTraffic.LiveRejoin.test.ts

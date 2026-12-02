@@ -8,8 +8,8 @@ import {originalNativeLandingFootReprojection}
  from '../stage/undertow/UndertowOriginalNativeLandingFootReprojection';
 import {Vec3} from 'playcanvas';
 import {Team} from '../ink/types';
-import {T21_F4_CPU_CENTER_STEPS}
- from '../stage/undertow/UndertowT21F4OriginalTerrain';
+import {F4PatrolNavigation} from '../ai/F4PatrolNavigation.mjs';
+import {F4PatrolSurvey} from '../ai/F4PatrolSurvey.mjs';
 import {undertowT21dConnectivityQaStage}
  from '../stage/undertow/UndertowSpillwayConnectivityQa';
 import {proposeB441OriginalFrontline,proposeB441OriginalRampLocalGoals}
@@ -58,65 +58,108 @@ function fixture(){
  });
  return {traffic,bots,historical};
 }
-describe('F4 aborted original takeoff yields the real central passage',()=>{
- it('releases only a genuine grounded takeoff, never an upper-shoulder abort',()=>{
-  const {traffic,bots}=fixture(),t:any=traffic;
-  const takeoff=T21_F4_CPU_CENTER_STEPS.positive.takeoff;
-  t.f4CenterOwner='A1';
-  t.f4CenterPatrol=new Map([
-   ['A1',{side:1,phase:'takeoff',returnIndex:0}],
-   ['B1',{side:-1,phase:'low',returnIndex:0}]
-  ]);
-  t.f4CenterWaiting=new Map([['A1',1],['B1',2]]);
-  bots[0]!.position.set(...takeoff);
-  bots[0]!.mobilityState='GROUND';
-  t.noteF4CenterTakeoffAbort('B1'); // not the lane owner
-  expect(t.f4CenterOwner).toBe('A1');
-  bots[0]!.position.z+=1;
-  t.noteF4CenterTakeoffAbort('A1'); // not the real takeoff floor
-  expect(t.f4CenterOwner).toBe('A1');
-  bots[0]!.position.set(...takeoff);
-  t.f4CenterPatrol.get('A1').phase='shoulder';
-  t.noteF4CenterTakeoffAbort('A1'); // shoulder remains reserved
-  expect(t.f4CenterOwner).toBe('A1');
-  t.f4CenterPatrol.get('A1').phase='takeoff';
-  bots[0]!.mobilityState='F4_CENTER_TRANSFER';
-  t.noteF4CenterTakeoffAbort('A1'); // airborne cannot release
-  expect(t.f4CenterOwner).toBe('A1');
-  bots[0]!.mobilityState='GROUND';
-  t.noteF4CenterTakeoffAbort('A1');
-  expect(t.f4CenterOwner).toBeNull();
-  expect(t.f4CenterPatrol.get('A1').phase).toBe('low');
-  expect(t.f4CenterWaiting.has('A1')).toBe(false);
-  expect(t.f4CenterWaiting.has('B1')).toBe(true);
-  expect(t.f4CenterPatrol.has('B1')).toBe(true);
-  expect(bots[0]!.position).toMatchObject({
-   x:takeoff[0],y:takeoff[1],z:takeoff[2]});
+// Whole-mesh F4 has no exclusive center-takeoff owner or waiting queue.
+// The original legacy tests remain unchanged in repository root src/.
+function wholeFixture(){
+ const f=fixture(),t:any=f.traffic;
+ const navigation=new F4PatrolNavigation(),survey=new F4PatrolSurvey();
+ const support={allowed:true};
+ for(const bot of f.bots)Object.assign(bot,{agent:{}});
+ const goals=new Map(f.bots.map(b=>[b.id,{
+  point:b.position.clone().add(new Vec3(0,0,b.team===Team.A?-4:4)),
+  issued:100,advanced:100,bestDistance:4,local:true,patrolVeto:false
+ }]));
+ Object.assign(t,{f4WholeSupport:()=>support.allowed,b137NativeTick:100,
+  f4WholeGoals:goals,f4WholeDirections:new Map([['A1',2],['B1',3]]),
+  f4LastSeenOpponent:new Map(),f4ReturnUntil:new Map([['A1',300],['B1',400]]),
+  f4NextCenterHold:new Map([['A1',180],['B1',190]]),
+  f4PatrolNavigation:navigation,f4PatrolSurvey:survey,
+  previousFeet:new Map(f.bots.map(b=>[b.id,b.position.clone()]))});
+ return {...f,t,navigation,support,goals};
+}
+describe('F4 whole-mesh native goal rejection cannot invent or move a CPU',()=>{
+ it('vetoes only a verified current grounded goal, preserving other actors',()=>{
+  const {traffic,bots,t,navigation,support,goals}=wholeFixture();
+  const a=bots[0]!,g=goals.get(a.id)!,other=goals.get('B1');
+  const foot=a.position.clone();
+  traffic.noteF4NativeGoalRejected('UNKNOWN',foot,g.point);
+  traffic.noteF4NativeGoalRejected(a.id,foot.clone().add(new Vec3(1,0,0)),g.point);
+  traffic.noteF4NativeGoalRejected(a.id,foot,g.point.clone().add(new Vec3(1,0,0)));
+  a.mobilityState='F4_CENTER_TRANSFER';
+  traffic.noteF4NativeGoalRejected(a.id,foot,g.point);
+  a.mobilityState='GROUND';
+  support.allowed=false;
+  traffic.noteF4NativeGoalRejected(a.id,foot,g.point);
+  support.allowed=true;
+  expect(g.patrolVeto).toBe(false);
+  expect(navigation.avoids(a.id,100,foot,g.point)).toBe(false);
+  traffic.noteF4NativeGoalRejected(a.id,foot,g.point);
+  expect(g.patrolVeto).toBe(true);
+  expect(g.advanced).toBe(52);
+  expect(navigation.avoids(a.id,100,foot,g.point)).toBe(true);
+  expect(goals.get('B1')).toBe(other);
+  expect(a.position.equals(foot)).toBe(true);
+  expect(t.f4WholeGoals.size).toBe(7);
+ });
+ it('requires three distinct real KCC rejection ticks for one current goal',()=>{
+  const {traffic,bots,t,goals}=wholeFixture();
+  const a=bots[0]!,g=goals.get(a.id)!,foot=a.position.clone();
+  const reject=()=>traffic.noteRealSourceKccRejectedStep(a.id,foot,[],
+   'UNSUPPORTED_OR_BLOCKED_F4_GROUND');
+  reject();reject();
+  expect(g.patrolVeto).toBe(false);
+  t.b137NativeTick=101;reject();
+  expect(g.patrolVeto).toBe(false);
+  t.b137NativeTick=102;reject();
+  expect(g.patrolVeto).toBe(true);
+  expect(a.position.equals(foot)).toBe(true);
+  expect(goals.get('B1')!.patrolVeto).toBe(false);
  });
 });
-describe('F4 central lane cannot stay owned by a splatted CPU',()=>{
- it('releases only the dead owner, preserving all other genuine reservations',()=>{
-  const {traffic}=fixture();const t:any=traffic;
-  t.f4CenterOwner='A1';
-  t.f4CenterPatrol=new Map([
-   ['A1',{side:1,phase:'takeoff',returnIndex:0}],
-   ['B1',{side:-1,phase:'low',returnIndex:0}]
-  ]);
-  t.f4CenterWaiting=new Map([['A1',2],['B1',3]]);
-  // An ACTIVE CPU may never release its own reservation by posing as a splat.
-  traffic.onNativeSourceCpuSplat('B1');
-  expect(t.f4CenterPatrol.has('B1')).toBe(true);
-  t.releaseF4CenterLane('B1');
-  expect(t.f4CenterOwner).toBe('A1');
-  expect(t.f4CenterPatrol.has('B1')).toBe(false);
-  expect(t.f4CenterWaiting.has('B1')).toBe(false);
-  expect(t.f4CenterPatrol.has('A1')).toBe(true);
-  t.bots[0].lifeState='SPLATTED';
-  traffic.onNativeSourceCpuSplat('A1');
-  expect(t.f4CenterOwner).toBeNull();
-  expect(t.f4CenterPatrol.size).toBe(0);
-  // A cleared lane is not a teleport or automatic new owner selection.
-  expect(t.f4CenterWaiting.size).toBe(0);
+describe('F4 whole-mesh death and respawn discard only obsolete life state',()=>{
+ it('clears dead actor goals and physical rejoin while preserving living teammates',()=>{
+  const {traffic,bots,t,goals,historical}=wholeFixture();
+  const a=bots[0]!,foot=a.position.clone(),other=goals.get('B1');
+  t.f4LastSeenOpponent.set('A1',{id:'B1',point:bots[3]!.position.clone(),tick:100});
+  traffic.observe(100);
+  expect(goals.has('A1')).toBe(true);
+  a.lifeState='SPLATTED';a.hp=0;
+  traffic.observe(101);
+  expect(historical.has('A1')).toBe(false);
+  expect(goals.has('A1')).toBe(false);
+  expect(t.f4LastSeenOpponent.has('A1')).toBe(false);
+  expect(t.f4ReturnUntil.has('A1')).toBe(false);
+  expect(t.f4NextCenterHold.has('A1')).toBe(false);
+  expect(goals.get('B1')).toBe(other);
+  expect(historical.has('B1')).toBe(true);
+  expect(t.f4ReturnUntil.get('B1')).toBe(400);
+  expect(a.position.equals(foot)).toBe(true);
+ });
+ it('rejects false respawns and invalidates old-life opponent sightings on real respawn',()=>{
+  const {traffic,bots,t,navigation,goals,historical}=wholeFixture();
+  const a=bots[0]!,b=bots[3]!,other=goals.get('B2'),foot=a.position.clone();
+  Object.assign(goals.get('B1')!,{opponent:'A1'});
+  t.f4LastSeenOpponent.set('B1',{id:'A1',point:foot.clone(),tick:100});
+  t.f4LastSeenOpponent.set('B2',{id:'A2',point:bots[1]!.position.clone(),tick:100});
+  navigation.noteStalled(a.id,100,foot,goals.get(a.id)!.point);
+  const oldGoal=goals.get(a.id)!.point.clone();
+  expect(()=>traffic.onNativeSourceCpuRespawn('A1'))
+   .toThrow('T21_F3_SOURCE_RESPAWN_REQUIRES_REAL_SPLATTED_CPU');
+  expect(goals.has('A1')).toBe(true);
+  a.lifeState='SPLATTED';a.hp=0;
+  traffic.onNativeSourceCpuRespawn('A1');
+  expect(historical.has('A1')).toBe(false);
+  expect(goals.has('A1')).toBe(false);
+  expect(goals.has('B1')).toBe(false);
+  expect(t.f4LastSeenOpponent.has('B1')).toBe(false);
+  expect(t.f4LastSeenOpponent.has('B2')).toBe(true);
+  expect(goals.get('B2')).toBe(other);
+  expect(historical.has('B1')).toBe(true);
+  expect(t.f4WholeDirections.has('A1')).toBe(false);
+  expect(t.f4ReturnUntil.get('A1')).toBe(820);
+  expect(navigation.avoids('A1',100,foot,oldGoal)).toBe(false);
+  expect(a.position.equals(foot)).toBe(true);
+  expect(b.lifeState).toBe('ACTIVE');
  });
 });
 
