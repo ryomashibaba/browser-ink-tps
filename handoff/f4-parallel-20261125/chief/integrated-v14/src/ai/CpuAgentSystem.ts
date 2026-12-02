@@ -862,6 +862,15 @@ export class CpuAgentSystem {
     bot.rejoinRetryCount=0;
     bot.rejoinPhysicalLandingFoot.copy(bot.position);
     this.phase14eFirstDrop!.cancel(bot.id);
+    // A same-floor F4 projection may legitimately exceed the old generic
+    // Crowd rejoin's .20m vertical limit. Retain physical ownership in the
+    // existing whole-mesh staged rejoin until three fresh checks pass;
+    // never allow the legacy loop to interpolate the foot toward Detour.
+    this.f4Drops.set(bot.id,{
+      target:bot.position.clone(),verticalSpeed:0,elapsed:0,center:false,
+      rejoining:true,rejoinStableFrames:0,rejoinFoot:bot.position.clone(),
+      rejoinJumpCooldown:1.5
+    });
     return true;
   }
 

@@ -392,8 +392,8 @@ describe('F4 supported fall recovery',()=>{
    rejoinPhysicalLandingFoot:foot.clone(),rejoinStableFrames:0,
    rejoinElapsedFrames:0,rejoinRetryCount:0};
   const cpu:any=Object.create(CpuAgentSystem.prototype);
-  cpu.f4WholeNavigation=true;
-  cpu.navigation={addAgent:vi.fn(()=>agent),auditNavMeshProjection:vi.fn(()=>({
+  cpu.f4WholeNavigation=true;cpu.f4Drops=new Map();cpu.f4ZipRecovery=new Set();
+  cpu.navigation={addAgent:vi.fn(()=>agent),removeAgent:vi.fn(),auditNavMeshProjection:vi.fn(()=>({
    success:true,nearestPoint:projected,distanceMeters:.43
   }))};
   cpu.phase14eFirstDrop={cancel:vi.fn()};
@@ -414,6 +414,17 @@ describe('F4 supported fall recovery',()=>{
   expect(cpu.phase14eFirstDrop.cancel).toHaveBeenCalledWith('B3');
   expect(cpu.phase14qGroundCollision.canRejoinF4WholeProjection)
    .toHaveBeenCalledWith(foot,projected);
+  // A .38m vertical projection is legal on this verified F4 floor
+  // but cannot settle through the obsolete .20m generic Crowd gate.
+  expect(cpu.f4Drops.get('B3')).toMatchObject({rejoining:true,rejoinStableFrames:0});
+  expect(cpu.updateF4Drop(bot,1/60)).toBe(true);
+  expect(cpu.updateF4Drop(bot,1/60)).toBe(true);
+  expect(bot.mobilityState).toBe('FIRST_DROP_REJOIN');
+  expect(cpu.updateF4Drop(bot,1/60)).toBe(true);
+  expect(bot.mobilityState).toBe('GROUND');
+  expect(bot.position).toEqual(foot);
+  expect(bot.jumpCooldownSeconds).toBe(1.5);
+  expect(cpu.f4Drops.size).toBe(0);
  });
 
  it('keeps a supported generic fall unjoined when the projection is another floor',()=>{
@@ -520,7 +531,7 @@ describe('F4 supported fall recovery',()=>{
   expect(bot.agent).toBe(agent);
   expect(bot.position).toEqual(foot);
   expect(bot.f4FirstDropStall).toBeUndefined();
-  expect(cpu.f4Drops.size).toBe(0);
+  expect(cpu.f4Drops.get('B1')).toMatchObject({rejoining:true,rejoinStableFrames:0});
  });
 
  it('resets a stationary fall streak on real motion or invalid step evidence',()=>{
