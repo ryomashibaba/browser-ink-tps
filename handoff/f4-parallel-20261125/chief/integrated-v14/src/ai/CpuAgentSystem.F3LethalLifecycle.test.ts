@@ -2635,7 +2635,11 @@ describe('SOURCE real CPU respawn executes on native tick 150',()=>{
   // Recast world. Navigation still advances once each native SOURCE tick.
   cpu.navigation={fixedUpdate:vi.fn()};
   cpu.b212NativeLeadEnabled=false;
-  cpu.b181OriginalCombatStageRay=false;
+  cpu.b181OriginalCombatStageRay=null;
+  cpu.f4ResearchCombatStageRay=null;
+  cpu.b181NativeFrame=0;
+  cpu.b212PreviousHuman=null;
+  cpu.f4ShadowGroundedThisTick=new Set();
   cpu.syncStats=vi.fn();
   cpu.b234ObserveRealCpu=vi.fn();
   cpu.respawnBot=vi.fn(()=>{bot.lifeState='ACTIVE'});
