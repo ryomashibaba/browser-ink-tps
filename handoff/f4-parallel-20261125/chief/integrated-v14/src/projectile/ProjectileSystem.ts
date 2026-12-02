@@ -905,6 +905,12 @@ export class ProjectileSystem {
    * original CPU actions and the real round clock. T20 never calls this. */
   public cancelUnreleasedNativeSourceHumanFire(): void {
     if (!this.nativeSourceHumanPhysicalMode) return;
+    // A real F4 pause freezes the native clock. Keep paid reservations at
+    // their original release ticks; clear only the uncommitted input.
+    if(this.f4PlayableShooterControls&&this.physics.hasF4WholeResearchTrimesh){
+      this.cancelF4UncommittedHumanIntent();
+      return;
+    }
     this.wasFireHeld = false;
     this.cancelHumanSlosh();
     this.cancelSaberSwing('human');
@@ -935,8 +941,17 @@ export class ProjectileSystem {
     this.clearF4WeaponInputBuffers();
     this.clearHumanContactInput();
     this.canopies?.releaseAttached('human');
-    this.stats.playerWeaponChargePercent = 0;
-    if (this.burstShotsRemaining <= 0) this.stats.playerWeaponChargeRing = 0;
+    if(this.burstShotsRemaining>0&&this.currentPlayerWeapon.id==='rotor-splatling'&&this.f4PlayableShooterControls){
+      const meter=f4RotorBurstMeter(this.currentPlayerWeapon,this.splatlingStoredChargeSeconds,this.burstShotsRemaining);
+      this.stats.playerWeaponChargePercent=meter.percent;
+      this.stats.playerWeaponChargeRing=meter.ring;
+    }else{
+      this.stats.playerWeaponChargePercent=0;
+      if(this.burstShotsRemaining<=0){
+        this.splatlingStoredChargeSeconds=0;
+        this.stats.playerWeaponChargeRing=0;
+      }
+    }
   }
 
   /** Only the actual HP-zero transition calls this. Never retire launched
@@ -1623,16 +1638,19 @@ export class ProjectileSystem {
     this.spawnQueuedCpuShots(
       team,
       playerPosition,
-      playerDamageable,
-      guarding,
+      playerDamageable && (!f4 || this.resources.currentHp>0),
+      guarding && (!f4 || this.resources.currentHp>0),
       aimDirection
     );
+    // Delayed explosions and queued CPU hitscan resolve before reserved
+    // human windups. Recheck actual HP after those physical attacks.
+    const humanEmissionAllowed=playerWeaponEnabled && playerDamageable &&
+      this.nativeSourceHumanPhysicalMode?.() !== 'SQUID' &&
+      (!f4 || this.resources.currentHp>0);
     this.emitPendingSloshes(muzzlePosition, aimDirection, playerPosition,
-      playerWeaponEnabled && playerDamageable && this.nativeSourceHumanPhysicalMode?.() !== 'SQUID',
-      cpuWeaponEnabled);
+      humanEmissionAllowed, cpuWeaponEnabled);
     if (this.physics?.hasF4WholeResearchTrimesh) {
-      const humanAllowed = playerWeaponEnabled && playerDamageable &&
-        this.nativeSourceHumanPhysicalMode?.() !== 'SQUID';
+      const humanAllowed = humanEmissionAllowed && this.resources.currentHp>0;
       this.emitSaberSwings(muzzlePosition, playerPosition, humanAllowed, cpuWeaponEnabled);
       this.emitCanopyVolleys(muzzlePosition, aimDirection, playerPosition, humanAllowed, cpuWeaponEnabled);
       this.stepF4Canopies(profile, team, playerPosition, aimDirection,
