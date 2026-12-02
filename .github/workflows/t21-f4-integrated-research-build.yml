@@ -1,0 +1,41 @@
+name: T21 F4 integrated research build (no deploy)
+
+on:
+  push:
+    branches: [research/t21-integrated-a1-c-patrol-four-mode-20261105]
+    paths:
+      - 'handoff/f4-parallel-20261125/chief/integrated-v14/**'
+      - '.github/workflows/t21-f4-integrated-research-build.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: t21-f4-integrated-research-build
+  cancel-in-progress: true
+
+jobs:
+  integrated-build:
+    if: github.repository == 'ryomashibaba/browser-ink-tps' && github.event.repository.private == false && github.ref == 'refs/heads/research/t21-integrated-a1-c-patrol-four-mode-20261105'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: handoff/f4-parallel-20261125/chief/integrated-v14
+    steps:
+      - name: Checkout public research source only
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            handoff/f4-parallel-20261125/chief/integrated-v14
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Install pinned direct dependencies
+        run: npm install --no-audit --no-fund --no-package-lock
+      - name: Actual integrated TypeScript and Vite build
+        run: npm run build
+      - name: Existing dependency-free placement regression
+        run: node --test src/special/F4WavePlacementSensor.test.mjs
