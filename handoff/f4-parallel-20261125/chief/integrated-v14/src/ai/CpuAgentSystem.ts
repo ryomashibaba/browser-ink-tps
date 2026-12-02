@@ -372,6 +372,8 @@ interface CpuBot {
   rejoinStableFrames: number;
   rejoinRetryCount: number;
   rejoinPhysicalLandingFoot: Vec3;
+  /** Independent consecutive stationary frames in a per-link F4 fall. */
+  f4FirstDropStall?: {foot:Vec3;frames:number};
   jumpMarker: Entity;
   jumpStartPosition: Vec3;
   jumpTargetPosition: Vec3;
@@ -850,6 +852,7 @@ export class CpuAgentSystem {
       bot.rejoinStableFrames=1;
     }
     if(!frame.landed&&bot.rejoinStableFrames<3)return false;
+    bot.f4FirstDropStall=undefined;
     const agent=this.navigation.addAgent(bot.position);
     agent.resetMoveTarget();
     bot.agent=agent;
@@ -871,24 +874,24 @@ export class CpuAgentSystem {
     if(!this.f4WholeNavigation||
        !this.phase14qGroundCollision?.moveF4WholeDrop||
        !this.phase14qGroundCollision.f4WholeRegisteredFloorBelow||
-       frame.stepMeters>.002||
+       !Number.isFinite(frame.stepMeters)||frame.stepMeters<0||frame.stepMeters>.002||
        !this.phase14qGroundCollision.f4WholeRegisteredFloorBelow(
          bot.id,bot.position,.32)){
-      bot.rejoinStableFrames=0;
+      bot.f4FirstDropStall=undefined;
       return false;
     }
-    if(bot.rejoinStableFrames>0&&
-       bot.position.distance(bot.rejoinPhysicalLandingFoot)<=.01)
-      bot.rejoinStableFrames++;
-    else{
-      bot.rejoinPhysicalLandingFoot.copy(bot.position);
-      bot.rejoinStableFrames=1;
-    }
-    if(bot.rejoinStableFrames<12)return false;
+    // The independent support/rejoin probe runs immediately before this
+    // probe. A failed projection must not erase a stationary-fall streak,
+    // and a stationary-fall sample must not count as supported rejoin.
+    const stall=bot.f4FirstDropStall;
+    if(stall&&bot.position.distance(stall.foot)<=.01)stall.frames++;
+    else bot.f4FirstDropStall={foot:bot.position.clone(),frames:1};
+    if(bot.f4FirstDropStall!.frames<12)return false;
     this.phase14eFirstDrop?.cancel(bot.id);
     this.f4Drops.set(bot.id,{
       target:bot.position.clone(),verticalSpeed:0,elapsed:0,center:false
     });
+    bot.f4FirstDropStall=undefined;
     bot.rejoinStableFrames=0;
     return true;
   }
@@ -1655,6 +1658,7 @@ export class CpuAgentSystem {
         for (const bot of this.bots) {
           if(this.f4ZipRuns.has(bot.id)||this.f4ZipRecovery.has(bot.id))continue;
           if (bot.mobilityState === 'FIRST_DROP_FALL') {
+            bot.f4FirstDropStall=undefined;
             this.phase14eFirstDrop.cancel(bot.id);
             bot.agent = this.navigation.addAgent(bot.position);
             bot.mobilityState = 'GROUND';
@@ -1795,6 +1799,7 @@ export class CpuAgentSystem {
         if(this.tryRejoinF4SupportedFirstDrop(bot,frame))continue;
         if(this.retryStalledF4FirstDropOnWholeStage(bot,frame))continue;
         if(frame.landed){
+          bot.f4FirstDropStall=undefined;
           const closest=this.navigation.closestPoint(bot.position);
           if(Math.hypot(
             closest.x-bot.position.x,closest.y-bot.position.y,
@@ -2251,6 +2256,8 @@ export class CpuAgentSystem {
         // physical first drop into a DIFFERENT lower native agent.
         this.sourceLiveNativeMotionGoal.delete(bot.id);
         this.sourceLastAdmittedRouteGoal.delete(bot.id);
+        bot.f4FirstDropStall=undefined;
+        bot.rejoinStableFrames=0;
         bot.mobilityState='FIRST_DROP_FALL';
         continue;
       }
@@ -6457,6 +6464,7 @@ export class CpuAgentSystem {
     this.f4ZipRuns.delete(bot.id);this.f4ZipRecovery.delete(bot.id);this.f4NaturalSpecial?.zipEnd(bot.id);
     this.f4LeadHistory?.delete(bot.id);
     if(this.f4WholeNavigation)this.f4Drops.delete(bot.id);
+    bot.f4FirstDropStall=undefined;
     if (bot.lifeState === 'SPLATTED') return;
     this.noteF4CpuDeath(bot);
     this.f4NaturalSpecial?.splat({actorId:bot.id,team:bot.team,weapon:bot.weaponId,lifeId:String(bot.f4LifeSerial)});
