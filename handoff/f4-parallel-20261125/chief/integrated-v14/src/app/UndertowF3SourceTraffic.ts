@@ -1949,8 +1949,14 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
   if(!bot?.agent||!this.f4WholeSupport?.(id,foot))return null;
   const drop=this.f4WholeDrops.get(bot.team);
   if(drop&&Math.abs(foot.y-drop.approach.y)<=.28&&
-     Math.hypot(foot.x-drop.approach.x,foot.z-drop.approach.z)<=.33)
-   return {target:drop.landing,jumpSpeed:0,center:false};
+     Math.hypot(foot.x-drop.approach.x,foot.z-drop.approach.z)<=.33){
+   const floor=this.sourceNativeCharacterFootHit(drop.landing);
+   if(!floor||!floor.normal||
+      floor.normal.y<Math.cos(PLAYER_CHARACTER_PHYSICS.maxSlopeClimbAngleRadians))
+    return null;
+   return {target:new Vec3(drop.landing.x,floor.point.y,drop.landing.z),
+    jumpSpeed:0,center:false};
+  }
   const z=Math.abs(foot.z);
   if(z>8&&z<44&&foot.y<3.25){
    const goal=this.f4WholeGoals.get(id);
@@ -1969,10 +1975,18 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
      const projected=this.nav.auditNavMeshProjection(probe);
      const landing=projected.nearestPoint;
      const floor=landing&&this.sourceNativeCharacterFootHit(landing);
-     if(landing&&floor&&projected.distanceMeters!==null&&projected.distanceMeters<=.24&&
+     // Detour's projected surface may sit above the original Rapier floor
+     // within the existing projection tolerance. A falling KCC must target
+     // the measured source floor height, or it can stop at the nav height
+     // with neither KCC grounded nor the stricter physical support query.
+     const physicalLanding=landing&&floor?
+      new Vec3(landing.x,floor.point.y,landing.z):null;
+     if(landing&&floor&&physicalLanding&&floor.normal&&
+        floor.normal.y>=Math.cos(PLAYER_CHARACTER_PHYSICS.maxSlopeClimbAngleRadians)&&
+        projected.distanceMeters!==null&&projected.distanceMeters<=.24&&
         Math.abs(floor.point.y-foot.y)<=.62&&
-        this.f4WholeWalkTarget(new Vec3(landing.x,landing.y,landing.z),goal.point))
-      return {target:new Vec3(landing.x,landing.y,landing.z),
+        this.f4WholeWalkTarget(physicalLanding,goal.point))
+      return {target:physicalLanding,
        jumpSpeed:GAME_CONFIG.player.jumpSpeedMetersPerSecond,center:false};
     }
    }

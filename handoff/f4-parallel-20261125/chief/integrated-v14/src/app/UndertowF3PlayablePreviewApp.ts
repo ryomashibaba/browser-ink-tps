@@ -3643,7 +3643,46 @@ export class UndertowF3PlayablePreviewApp{
      locomotionState:this.stats.playerLocomotionState,wallSurfaceId:this.stats.playerWallSurface,
      inkRelation:this.stats.playerInkRelation,
      pointerLocked:document.pointerLockElement===this.canvas,inputAvailable:this.input.sourceLiveInputAvailable,
-     moveX:this.input.moveX,moveY:this.input.moveY},humanPlay:this.readF4HumanPlay(),traffic:this.traffic.f4WholeMotionEvidence()
+     moveX:this.input.moveX,moveY:this.input.moveY},humanPlay:this.readF4HumanPlay(),
+    traffic:this.traffic.f4WholeMotionEvidence(),
+    cpuFootEvidence:this.traffic.f4WholeMotionEvidence()?.cpu.map(cpu=>{
+     const point=new Vec3(...cpu.foot);
+     const hit=this.physics.castCharacterFootSupport(point,0,'HUMAN');
+     const navProjection=this.nav.auditNavMeshProjection(point);
+     const projectedPoint=navProjection.nearestPoint;
+     const registeredSupport=this.shared.sourceFootSupport(cpu.id,point);
+     const projectedFloorHit=projectedPoint?this.physics.castCharacterFootSupport(
+      new Vec3(projectedPoint.x,point.y,projectedPoint.z),0,'HUMAN'):null;
+     return {id:cpu.id,foot:cpu.foot,rejoined:cpu.rejoined,
+      mobilityState:cpu.mobilityState,lastMovedTick:cpu.lastMovedTick,
+      sourceFloorHit:hit?{solidId:hit.solidId,point:hit.point.toArray(),
+       normal:hit.normal?.toArray()??null}:null,
+      navProjection,registeredSupport:registeredSupport?{
+       solidId:registeredSupport.solidId,point:registeredSupport.point.toArray()}:null,
+      projectedFloorHit:projectedFloorHit?{
+       solidId:projectedFloorHit.solidId,point:projectedFloorHit.point.toArray()}:null,
+      sameFloorProjectionGate:!!projectedPoint&&
+       this.shared.canRejoinF4WholeProjection?.(point,projectedPoint)===true,
+      sameFloorSeamProjectionGate:!!projectedPoint&&
+       this.shared.canRejoinF4SameFloorSeamProjection?.(
+        cpu.id,point,projectedPoint)===true};
+    }),
+    cpuDrops:this.cpu.f4DropMotionEvidence().map(drop=>{
+     const trafficFoot=this.traffic.f4WholeMotionEvidence()?.cpu.find(cpu=>cpu.id===drop.id)?.foot;
+     const physicalFoot=drop.lastStep?.foot??trafficFoot;
+     const point=physicalFoot?new Vec3(...physicalFoot):null;
+     const supportHit=point?this.physics.castCharacterFootSupport(point,0,'HUMAN'):null;
+     const targetPoint=new Vec3(...drop.target);
+     const targetHit=this.physics.castCharacterFootSupport(targetPoint,0,'HUMAN');
+     return {...drop,sourceSupport:!!point&&
+       this.shared.sourceFootSupport(drop.id,point)!==null,
+      trafficFoot:trafficFoot??null,
+      navProjection:point?this.nav.auditNavMeshProjection(point):null,
+      sourceFloorHit:supportHit?{solidId:supportHit.solidId,point:supportHit.point.toArray(),
+       normal:supportHit.normal?.toArray()??null}:null,
+      targetFloorHit:targetHit?{solidId:targetHit.solidId,point:targetHit.point.toArray(),
+       normal:targetHit.normal?.toArray()??null}:null};
+    })
    }:null,
    f4ZipKccResearch:()=>this.f4ZipResearchEnabled||this.f4ProvisionalTurfEnabled?this.player.f4ZipResearchSnapshot():null,
    f4ActualCombatEvidence:()=>this.f4WholeTrimeshInstalled?{
@@ -8997,14 +9036,18 @@ export class UndertowF3PlayablePreviewApp{
   const hits=this.stats.humanCpuDirectHits+(liveTurf?this.projectiles.f4HumanAreaHitCount():this.projectiles.f4SpecialSplashHitCount());
   const splats=liveTurf?this.cpu.f4HumanAttributedSplatCount():this.stats.humanCpuDirectSplats;
   const tick=this.clock.tick;
-  const active=this.matchState==='PLAYING'&&!this.paused&&!this.stopReason&&
-   this.resources.currentHp>0&&document.pointerLockElement===this.canvas;
-  if(!active||hits<this.f4ReticleHits||splats<this.f4ReticleSplats){
+  const roundVisible=this.matchState==='PLAYING'&&!this.paused&&!this.stopReason&&
+   document.pointerLockElement===this.canvas;
+  const active=roundVisible&&this.resources.currentHp>0;
+  // A trade or an in-flight attack can earn a splat during the respawn
+  // countdown. Keep that confirmation independent of the living reticle.
+  const showCombatConfirmation=active||roundVisible&&liveTurf;
+  if(!showCombatConfirmation||hits<this.f4ReticleHits||splats<this.f4ReticleSplats){
    this.f4ReticleHitTick=-Infinity;
    this.f4ReticleSplatTick=-Infinity;
   }
-  if(active&&hits>this.f4ReticleHits)this.f4ReticleHitTick=tick;
-  if(active&&splats>this.f4ReticleSplats)this.f4ReticleSplatTick=tick;
+  if(showCombatConfirmation&&hits>this.f4ReticleHits)this.f4ReticleHitTick=tick;
+  if(showCombatConfirmation&&splats>this.f4ReticleSplats)this.f4ReticleSplatTick=tick;
   this.f4ReticleHits=hits;
   this.f4ReticleSplats=splats;
   const cross=this.crosshair;
@@ -9019,8 +9062,8 @@ export class UndertowF3PlayablePreviewApp{
   const target=active?this.camera.sourceCombatAimSnapshot(twin&&
    this.player.twinCometsPhase==='ROLL_LOCK'):null;
   const confirmation=this.f4CombatConfirmation;
-  const text=!active?'':tick-this.f4ReticleSplatTick<54?'SPLAT':
-   tick-this.f4ReticleHitTick<27?'HIT':'';
+  const text=!showCombatConfirmation?'':tick-this.f4ReticleSplatTick<54?
+   (active?'SPLAT':'ENEMY SPLATTED'):tick-this.f4ReticleHitTick<27?'HIT':'';
   if(confirmation){
    // Keep the confirmation readable while the reticle returns to aiming.
    if(confirmation.textContent!==text)confirmation.textContent=text;

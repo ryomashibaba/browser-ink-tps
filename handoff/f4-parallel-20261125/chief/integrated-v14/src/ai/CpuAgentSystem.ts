@@ -103,6 +103,27 @@ export function f4CpuWoundedRecovery(previous:boolean,hp:number,maxHp:number):bo
   return previous?hp<maxHp*.65:hp<=maxHp*.35;
 }
 
+/** Proposes a short real KCC escape from a steep surface/CPU contact during
+ * an otherwise stalled F4 drop. It never moves an actor or grants support. */
+export function f4CpuDropEscapeDirection(contacts:readonly {
+  normal:readonly [number,number,number]
+}[]):readonly [number,number]|null{
+  const walkableY=Math.cos(PLAYER_CHARACTER_PHYSICS.maxSlopeClimbAngleRadians);
+  let x=0,z=0;
+  for(const contact of contacts){
+    const [nx,ny,nz]=contact.normal;
+    const horizontal=Math.hypot(nx,nz);
+    // A KCC step already proved it is not grounded. A surface within 0.06
+    // of the nominal climb cosine can therefore be used as an outward
+    // obstacle normal without being mistaken for floor support.
+    if(![nx,ny,nz].every(Number.isFinite)||ny>=walkableY+.06||horizontal<.55)
+      continue;
+    x+=nx/horizontal;z+=nz/horizontal;
+  }
+  const length=Math.hypot(x,z);
+  return length<.35?null:[x/length,z/length];
+}
+
 export type CpuWeaponAction =
   | 'PROJECTILE'
   | 'ROLLER_FLICK'
@@ -196,8 +217,14 @@ export interface CpuSharedGroundStepAuthority {
   settleF4WholeCpuSpawn?(id:string,spawn:Readonly<{x:number;y:number;z:number}>):
     Readonly<{x:number;y:number;z:number}>|null;
   moveF4WholeDrop?(id:string,from:Vec3,delta:Readonly<{x:number;y:number;z:number}>):
-    {foot:Readonly<{x:number;y:number;z:number}>;grounded:boolean}|null;
+    {foot:Readonly<{x:number;y:number;z:number}>;grounded:boolean;
+      contacts?:readonly {ownerId:string|null;solidId:string|null;
+        normal:readonly [number,number,number]}[]}|null;
+  f4WholeRegisteredFloorBelow?(id:string,foot:Readonly<{x:number;y:number;z:number}>,
+    maxGapMeters:number):boolean;
   canRejoinF4WholeProjection?(foot:Vec3,point:Readonly<{x:number;y:number;z:number}>):boolean;
+  canRejoinF4SameFloorSeamProjection?(id:string,foot:Vec3,
+    point:Readonly<{x:number;y:number;z:number}>):boolean;
   probeF4CpuZip?(id:string,foot:Vec3,direction:readonly [number,number,number],target:Vec3):CpuZipCandidate|null;
   canF4CpuZipReturn?(id:string,from:Vec3,to:Vec3,supportId:string):boolean;
   stepF4CpuZip?(id:string,from:Vec3,delta:Vec3,wallHandle:number,normal:readonly [number,number,number],landing:boolean):CpuZipPhysicalStep|null;
@@ -619,8 +646,34 @@ export class CpuAgentSystem {
   private f4FirstCpuMoved = false;
   private f4SpawnRetry = 0;
   private readonly f4Drops = new Map<string,{
-    target:Vec3;verticalSpeed:number;elapsed:number;center:boolean
+    target:Vec3;verticalSpeed:number;elapsed:number;center:boolean;
+    stalledFrames?:number;escapeDirection?:readonly [number,number];
+    escapeMeters?:number;
+    lastStep?:{kind:'KCC_STEP'|'NO_RESULT';grounded:boolean|null;
+      foot:readonly [number,number,number]|null;
+      contacts?:readonly {ownerId:string|null;solidId:string|null;
+        normal:readonly [number,number,number]}[]};
+    rejoining?:boolean;rejoinStableFrames?:number;rejoinFoot?:Vec3;
+    rejoinJumpCooldown?:number
   }>();
+
+  /** Read-only local F4 QA evidence for an in-progress physical drop. */
+  public f4DropMotionEvidence(){
+    return [...this.f4Drops.entries()].map(([id,drop])=>({
+      id,target:drop.target.toArray(),elapsed:drop.elapsed,
+      verticalSpeed:drop.verticalSpeed,center:drop.center,
+      stalledFrames:drop.stalledFrames??0,
+      escapeDirection:drop.escapeDirection?[...drop.escapeDirection]:null,
+      escapeMeters:drop.escapeMeters??0,
+      rejoining:drop.rejoining===true,
+      rejoinStableFrames:drop.rejoinStableFrames??0,
+      lastStep:drop.lastStep?{...drop.lastStep,
+        foot:drop.lastStep.foot?[...drop.lastStep.foot] as
+          [number,number,number]:null,
+        contacts:drop.lastStep.contacts?.map(contact=>({...contact,
+          normal:[...contact.normal] as [number,number,number]}))}:null
+    }));
+  }
 
   private f4LifeFeedback?: (kind:'splat'|'respawn',team:Team.A|Team.B,position:Vec3)=>void;
   public useF4LifeFeedback(fn:NonNullable<CpuAgentSystem['f4LifeFeedback']>):void {this.f4LifeFeedback=fn;}
@@ -734,8 +787,139 @@ export class CpuAgentSystem {
     this.f4VoidCheck=check;
   }
 
+  private beginF4UnjoinedUnsupportedFall(bot:CpuBot):boolean{
+    if(!this.f4WholeNavigation||bot.lifeState!=='ACTIVE'||
+       bot.mobilityState!=='GROUND'||!bot.agent||
+       !this.phase14qGroundCollision?.moveF4WholeDrop||
+       !this.phase14qGroundCollision.sourceFootSupport||
+       this.f3dSourceGoals?.isLiveRejoinedSourceCpu?.(bot.id)===true||
+       this.phase14qGroundCollision.sourceFootSupport(bot.id,bot.position)!==null)
+      return false;
+    // A stale Crowd GROUND label is not physical support. Resume gravity at
+    // the exact registered CPU foot, with no horizontal relocation, then
+    // let updateF4Drop require real support and a nearby original NavMesh
+    // projection before it can reattach the actor.
+    const target=bot.position.clone();
+    this.navigation.removeAgent(bot.agent);
+    bot.agent=null;
+    this.f4Drops.set(bot.id,{target,verticalSpeed:0,elapsed:0,center:false});
+    bot.mobilityState='FIRST_DROP_FALL';
+    this.sourceLiveNativeMotionGoal.delete(bot.id);
+    this.sourceLastAdmittedRouteGoal.delete(bot.id);
+    this.sourceCrowdProjectionHold.delete(bot.id);
+    return true;
+  }
+
+  /** Rejoin only on the exact projection or through the existing F4 gate
+   * that proves both XZ points have the same registered physical floor. */
+  private f4ProjectionMatchesSupportedFoot(bot:CpuBot,
+    point:Readonly<{x:number;y:number;z:number}>):boolean{
+    const vertical=Math.abs(point.y-bot.position.y);
+    const horizontal=Math.hypot(point.x-bot.position.x,
+      point.z-bot.position.z);
+    if(vertical<=.28&&horizontal<=.34)return true;
+    return this.phase14qGroundCollision?.canRejoinF4WholeProjection?.(
+      bot.position,point)===true||
+      this.phase14qGroundCollision?.canRejoinF4SameFloorSeamProjection?.(
+        bot.id,bot.position,point)===true;
+  }
+
+  /** Recover a generic F4 source drop when Rapier has settled on a real
+   * source floor but its KCC grounded bit stays false at a mesh seam. Three
+   * unchanged supported feet and the existing same-floor projection gate
+   * are required; the actor is never moved to the projected point. */
+  private tryRejoinF4SupportedFirstDrop(bot:CpuBot,
+    frame:{landed:boolean}):boolean{
+    if(!this.f4WholeNavigation||
+       !this.phase14qGroundCollision?.sourceFootSupport||
+       !this.navigation.auditNavMeshProjection)return false;
+    const support=this.phase14qGroundCollision.sourceFootSupport(bot.id,bot.position);
+    const projection=this.navigation.auditNavMeshProjection(bot.position);
+    const point=projection.nearestPoint;
+    if(!support||!projection.success||!point||
+       projection.distanceMeters===null||
+       !this.f4ProjectionMatchesSupportedFoot(bot,point)){
+      bot.rejoinStableFrames=0;
+      return false;
+    }
+    if(bot.rejoinStableFrames>0&&
+       bot.position.distance(bot.rejoinPhysicalLandingFoot)<=.04)
+      bot.rejoinStableFrames++;
+    else{
+      bot.rejoinPhysicalLandingFoot.copy(bot.position);
+      bot.rejoinStableFrames=1;
+    }
+    if(!frame.landed&&bot.rejoinStableFrames<3)return false;
+    const agent=this.navigation.addAgent(bot.position);
+    agent.resetMoveTarget();
+    bot.agent=agent;
+    bot.mobilityState='FIRST_DROP_REJOIN';
+    bot.rejoinElapsedFrames=0;
+    bot.rejoinStableFrames=0;
+    bot.rejoinRetryCount=0;
+    bot.rejoinPhysicalLandingFoot.copy(bot.position);
+    this.phase14eFirstDrop!.cancel(bot.id);
+    return true;
+  }
+
+  /** A per-link fall can stall against an original triangle seam while a
+   * registered floor is directly below. After 12 unchanged physical frames,
+   * transfer the same foot to the full-stage Rapier KCC drop path so gravity
+   * can settle it against the complete source mesh. */
+  private retryStalledF4FirstDropOnWholeStage(bot:CpuBot,
+    frame:{stepMeters:number}):boolean{
+    if(!this.f4WholeNavigation||
+       !this.phase14qGroundCollision?.moveF4WholeDrop||
+       !this.phase14qGroundCollision.f4WholeRegisteredFloorBelow||
+       frame.stepMeters>.002||
+       !this.phase14qGroundCollision.f4WholeRegisteredFloorBelow(
+         bot.id,bot.position,.32)){
+      bot.rejoinStableFrames=0;
+      return false;
+    }
+    if(bot.rejoinStableFrames>0&&
+       bot.position.distance(bot.rejoinPhysicalLandingFoot)<=.01)
+      bot.rejoinStableFrames++;
+    else{
+      bot.rejoinPhysicalLandingFoot.copy(bot.position);
+      bot.rejoinStableFrames=1;
+    }
+    if(bot.rejoinStableFrames<12)return false;
+    this.phase14eFirstDrop?.cancel(bot.id);
+    this.f4Drops.set(bot.id,{
+      target:bot.position.clone(),verticalSpeed:0,elapsed:0,center:false
+    });
+    bot.rejoinStableFrames=0;
+    return true;
+  }
+
   private updateF4Drop(bot:CpuBot,dt:number):boolean{
     let drop=this.f4Drops.get(bot.id);
+    if(drop?.rejoining){
+      const support=this.phase14qGroundCollision!.sourceFootSupport?.(bot.id,bot.position);
+      const projection=this.navigation.auditNavMeshProjection(bot.position);
+      const point=projection.nearestPoint;
+      if(!bot.agent||!support||!projection.success||!point||
+         projection.distanceMeters===null||
+         !this.f4ProjectionMatchesSupportedFoot(bot,point)){
+        if(bot.agent)this.navigation.removeAgent(bot.agent);
+        bot.agent=null;
+        bot.mobilityState='FIRST_DROP_FALL';
+        drop.rejoining=false;drop.rejoinStableFrames=0;drop.rejoinFoot=undefined;
+        return true;
+      }
+      bot.agent.resetMoveTarget();
+      if(!drop.rejoinFoot||bot.position.distance(drop.rejoinFoot)>.04){
+        drop.rejoinFoot=bot.position.clone();drop.rejoinStableFrames=1;
+      }else drop.rejoinStableFrames=(drop.rejoinStableFrames??0)+1;
+      if(drop.rejoinStableFrames<3)return true;
+      bot.mobilityState='GROUND';
+      bot.thinkRemaining=0;
+      bot.jumpCooldownSeconds=drop.rejoinJumpCooldown??1.5;
+      this.f4Drops.delete(bot.id);
+      this.f4ZipRecovery.delete(bot.id);
+      return true;
+    }
     if(!drop){
       if(!bot.agent||bot.jumpCooldownSeconds>0)return false;
       const plan=this.f3dSourceGoals?.chooseF4WholeDrop?.(bot.id,bot.position);
@@ -756,17 +940,49 @@ export class CpuAgentSystem {
     drop.elapsed+=dt;
     drop.verticalSpeed=Math.max(-GAME_CONFIG.player.maxFallSpeedMetersPerSecond,
       drop.verticalSpeed-GAME_CONFIG.player.gravityMetersPerSecond2*dt);
-    const dx=drop.target.x-bot.position.x,dz=drop.target.z-bot.position.z;
+    if(!drop.escapeDirection&&(drop.stalledFrames??0)>=12&&
+       drop.lastStep?.contacts?.length&&
+       this.phase14qGroundCollision?.f4WholeRegisteredFloorBelow?.(
+         bot.id,bot.position,.32)){
+      drop.escapeDirection=f4CpuDropEscapeDirection(drop.lastStep.contacts)??undefined;
+      drop.escapeMeters=0;
+    }
+    const escape=drop.escapeDirection&&(drop.escapeMeters??0)<.55?
+      drop.escapeDirection:null;
+    const dx=escape?escape[0]:drop.target.x-bot.position.x;
+    const dz=escape?escape[1]:drop.target.z-bot.position.z;
     const span=Math.hypot(dx,dz);
-    const factor=span>0?Math.min(1,GAME_CONFIG.cpu.maxSpeedMetersPerSecond*dt/span):0;
+    const factor=escape?Math.min(GAME_CONFIG.cpu.maxSpeedMetersPerSecond*dt,
+      Math.max(0,.55-(drop.escapeMeters??0))):
+      span>0?Math.min(1,GAME_CONFIG.cpu.maxSpeedMetersPerSecond*dt/span):0;
+    const from=bot.position.clone();
     const result=this.phase14qGroundCollision!.moveF4WholeDrop!(bot.id,
       bot.position,{x:dx*factor,y:drop.verticalSpeed*dt,z:dz*factor});
+    drop.lastStep=result?{
+      kind:'KCC_STEP',grounded:result.grounded,
+      foot:[result.foot.x,result.foot.y,result.foot.z],
+      contacts:result.contacts
+    }:{kind:'NO_RESULT',grounded:null,foot:null};
+    if(result){
+      const actualStep=Math.hypot(result.foot.x-from.x,result.foot.z-from.z);
+      drop.stalledFrames=actualStep<=.002?(drop.stalledFrames??0)+1:0;
+      if(escape)drop.escapeMeters=(drop.escapeMeters??0)+actualStep;
+      if((drop.escapeMeters??0)>=.55){
+        drop.escapeDirection=undefined;drop.escapeMeters=0;
+        drop.stalledFrames=0;
+      }
+    }
+    let abortedOnUsableFloor=false;
     if(result){
       const climbed=result.foot.y-bot.position.y;
       if(drop.verticalSpeed>0&&climbed<drop.verticalSpeed*dt*.25)
         drop.verticalSpeed=0;
       bot.position.set(result.foot.x,result.foot.y,result.foot.z);
       this.phase14qGroundCollision!.syncRealCpuFoot(bot.id,bot.position);
+      if(drop.escapeDirection&&(result.grounded||
+         this.phase14qGroundCollision!.sourceFootSupport?.(bot.id,bot.position))){
+        drop.escapeDirection=undefined;drop.escapeMeters=0;
+      }
       if(!result.grounded){
         if(this.f4VoidCheck?.(bot.position.y,false)){
           // Genuine environmental death, never a human/direct-hit credit.
@@ -774,27 +990,45 @@ export class CpuAgentSystem {
           bot.lethalHumanDirect=false;
           this.noteF4CpuDeath(bot,undefined,undefined,'VOID');
           this.splatBot(bot);
+          return true;
         }
-        return true;
+        // Rapier can block this drop on a real walkable mesh contact without
+        // reporting KCC-grounded (e.g. a seam/edge). Permit the existing
+        // no-teleport nav projection/rejoin gate to decide only after the
+        // CPU foot has stayed on registered support for the normal timeout.
+        abortedOnUsableFloor=drop.elapsed>1.75&&
+          !!this.phase14qGroundCollision!.sourceFootSupport?.(bot.id,bot.position);
+        if(abortedOnUsableFloor){
+          drop.verticalSpeed=0;drop.escapeDirection=undefined;drop.escapeMeters=0;
+        }
+        if(!abortedOnUsableFloor)return true;
+      }else{
+        drop.verticalSpeed=0;
       }
-      drop.verticalSpeed=0;
+    }else{
+      abortedOnUsableFloor=drop.elapsed>1.75&&
+        !!this.phase14qGroundCollision!.sourceFootSupport?.(bot.id,bot.position);
+      if(abortedOnUsableFloor){
+        drop.verticalSpeed=0;drop.escapeDirection=undefined;drop.escapeMeters=0;
+      }
+      if(!abortedOnUsableFloor)return true;
     }
-    const landedAtTargetLevel=!!result&&Math.abs(bot.position.y-drop.target.y)<=.28&&
+    const landedAtTargetLevel=!!result&&result.grounded&&
+      Math.abs(bot.position.y-drop.target.y)<=.28&&
       Math.hypot(bot.position.x-drop.target.x,bot.position.z-drop.target.z)<=.40;
-    const abortedOnUsableFloor=drop.elapsed>1.75&&
+    abortedOnUsableFloor=abortedOnUsableFloor||drop.elapsed>1.75&&
       !!this.phase14qGroundCollision!.sourceFootSupport?.(bot.id,bot.position);
     if(!landedAtTargetLevel&&!abortedOnUsableFloor)return true;
     const projection=this.navigation.auditNavMeshProjection(bot.position);
     if(!projection.nearestPoint||!projection.success||
-       Math.abs(projection.nearestPoint.y-bot.position.y)>.28||
-       Math.hypot(projection.nearestPoint.x-bot.position.x,
-         projection.nearestPoint.z-bot.position.z)>.34)return true;
+       !this.f4ProjectionMatchesSupportedFoot(bot,projection.nearestPoint))return true;
     bot.agent=this.navigation.addAgent(bot.position);
-    bot.mobilityState='GROUND';
-    bot.thinkRemaining=0;
-    bot.jumpCooldownSeconds=drop.center&&landedAtTargetLevel?0:1.5;
-    this.f4Drops.delete(bot.id);
-    this.f4ZipRecovery.delete(bot.id);
+    bot.agent.resetMoveTarget();
+    bot.mobilityState='FIRST_DROP_REJOIN';
+    drop.rejoining=true;
+    drop.rejoinStableFrames=0;
+    drop.rejoinFoot=bot.position.clone();
+    drop.rejoinJumpCooldown=drop.center&&landedAtTargetLevel?0:1.5;
     return true;
   }
 
@@ -1537,6 +1771,7 @@ export class CpuAgentSystem {
         this.f4NaturalSpecial?.cancel(bot.id);
         continue;
       }
+      if(this.beginF4UnjoinedUnsupportedFall(bot))continue;
       if (bot.mobilityState === 'FIRST_DROP_FALL') {
         const frame=this.phase14eFirstDrop?.advance(bot.id,dt);
         if (!frame||!frame.continuous)
@@ -1557,6 +1792,8 @@ export class CpuAgentSystem {
             }));
         }
         bot.position.set(frame.foot.x,frame.foot.y,frame.foot.z);
+        if(this.tryRejoinF4SupportedFirstDrop(bot,frame))continue;
+        if(this.retryStalledF4FirstDropOnWholeStage(bot,frame))continue;
         if(frame.landed){
           const closest=this.navigation.closestPoint(bot.position);
           if(Math.hypot(
@@ -1855,6 +2092,11 @@ export class CpuAgentSystem {
       this.phase14qHumanCrowd.sealAfterCrowdUpdate(liveHumanFoot);
 
     for (const bot of this.bots) {
+      // The F4 staged drop recovery owns this physical foot until three
+      // consecutive source-support/NavMesh checks pass. The generic Crowd
+      // rejoin drift can raise a seam foot to the higher polygon projection
+      // and invalidate the exact support that admitted it.
+      if(this.f4WholeNavigation&&this.f4Drops.get(bot.id)?.rejoining)continue;
       if(bot.lifeState==='ACTIVE'&&bot.mobilityState==='FIRST_DROP_REJOIN'){
         if(!bot.agent)throw new Error('T21_PHASE14H_REJOIN_AGENT_MISSING');
         const p=bot.agent.position();

@@ -1,7 +1,7 @@
 import {describe,expect,it,vi} from 'vitest';
 import {Vec3} from 'playcanvas';
 import {Team} from '../ink/types';
-import {CpuAgentSystem} from './CpuAgentSystem';
+import {CpuAgentSystem,f4CpuDropEscapeDirection} from './CpuAgentSystem';
 
 /**
  * The exact real CpuAgentSystem.fixedUpdate tactical goal-selection method
@@ -179,6 +179,315 @@ describe('F4 center transfer physical-abort integration',()=>{
   expect(cpu.f4CenterFlights.size).toBe(0);
   expect(cpu.f3dSourceGoals.noteF4CenterTakeoffAbort).not.toHaveBeenCalled();
   expect(cpu.f3dSourceGoals.noteF4CenterLanding).not.toHaveBeenCalled();
+ });
+});
+
+describe('F4 supported fall recovery',()=>{
+ it('proposes only the outward direction of steep physical drop contacts',()=>{
+  const direction=f4CpuDropEscapeDirection([
+   {normal:[.839,.355,-.412]},
+   {normal:[-.445,0,-.896]},
+   {normal:[0,1,0]}
+  ]);
+  expect(direction).not.toBeNull();
+  expect(direction![0]).toBeGreaterThan(0);
+  expect(direction![1]).toBeLessThan(-.4);
+  expect(Math.hypot(...direction!)).toBeCloseTo(1,8);
+  // B3's live KCC remained airborne against a source normal just above the
+  // nominal slope cosine. It may steer away from that contact, never count it
+  // as grounded support.
+  expect(f4CpuDropEscapeDirection([{normal:[-.701,.65,.343]}]))
+   .not.toBeNull();
+ });
+
+ it('does not invent an escape from walkable, vertical-only or balanced contacts',()=>{
+  expect(f4CpuDropEscapeDirection([
+   {normal:[0,1,0]},
+   {normal:[.2,0,.2]}
+  ])).toBeNull();
+  expect(f4CpuDropEscapeDirection([
+   {normal:[1,0,0]},
+   {normal:[-1,0,0]}
+  ])).toBeNull();
+ });
+
+ it('resumes KCC gravity for an unjoined CPU mislabeled GROUND without static support',()=>{
+  const foot=new Vec3(-2.5,.27194945,3.7925885);
+  const agent={id:'STALE_UNJOINED_F4_CROWD',resetMoveTarget:vi.fn()};
+  const bot:any={id:'B1',team:Team.B,lifeState:'ACTIVE',hp:100,
+   mobilityState:'GROUND',position:foot.clone(),agent};
+  const cpu:any=Object.create(CpuAgentSystem.prototype);
+  cpu.f4WholeNavigation=true;cpu.f4Drops=new Map();
+  cpu.f4ZipRecovery=new Map();
+  cpu.f3dSourceGoals={isLiveRejoinedSourceCpu:vi.fn(()=>false)};
+  cpu.sourceLiveNativeMotionGoal=new Map([['B1',{}]]);
+  cpu.sourceLastAdmittedRouteGoal=new Map([['B1',new Vec3(1,2,3)]]);
+  cpu.sourceCrowdProjectionHold=new Map([['B1',true]]);
+  cpu.navigation={removeAgent:vi.fn()};
+  cpu.phase14qGroundCollision={
+   moveF4WholeDrop:vi.fn(),sourceFootSupport:vi.fn(()=>null)
+  };
+
+  expect(cpu.beginF4UnjoinedUnsupportedFall(bot)).toBe(true);
+  expect(bot.position).toEqual(foot);
+  expect(bot.agent).toBeNull();
+  expect(bot.mobilityState).toBe('FIRST_DROP_FALL');
+  expect(cpu.navigation.removeAgent).toHaveBeenCalledWith(agent);
+  expect(cpu.f4Drops.get('B1')).toMatchObject({
+   target:foot,verticalSpeed:0,elapsed:0,center:false
+  });
+  expect(cpu.sourceLiveNativeMotionGoal.has('B1')).toBe(false);
+  expect(cpu.sourceLastAdmittedRouteGoal.has('B1')).toBe(false);
+  expect(cpu.sourceCrowdProjectionHold.has('B1')).toBe(false);
+ });
+
+ it('rejoins a CPU at its unchanged registered supported foot after an ungrounded KCC step',()=>{
+  const foot=new Vec3(-2.1738558,.3550681,3.6062073);
+  const target=new Vec3(-3.3,0,4.15);
+  const crowdAgent={id:'REJOINED_F4_NATIVE_CROWD',resetMoveTarget:vi.fn()};
+  const bot:any={id:'B2',team:Team.B,lifeState:'ACTIVE',hp:100,
+   mobilityState:'FIRST_DROP_FALL',position:foot.clone(),agent:null,
+   jumpCooldownSeconds:0,thinkRemaining:8};
+  const cpu:any=Object.create(CpuAgentSystem.prototype);
+  cpu.bots=[bot];cpu.f4WholeNavigation=true;
+  cpu.f4Drops=new Map([['B2',{target,verticalSpeed:-24,elapsed:42.8,center:true}]]);
+  cpu.f4ZipRecovery=new Map();
+  cpu.f4VoidCheck=vi.fn(()=>false);
+  cpu.sourceLiveNativeMotionGoal=new Map([['B2',{}]]);
+  cpu.sourceLastAdmittedRouteGoal=new Map([['B2',new Vec3(0,0,0)]]);
+  cpu.sourceCrowdProjectionHold=new Map([['B2',true]]);
+  cpu.navigation={
+   removeAgent:vi.fn(),addAgent:vi.fn(()=>crowdAgent),
+   auditNavMeshProjection:vi.fn(()=>({success:true,
+    nearestPoint:{x:foot.x,y:foot.y+.1358334,z:foot.z},
+    distanceMeters:.1358334}))
+  };
+  cpu.phase14qGroundCollision={
+   moveF4WholeDrop:vi.fn(()=>({foot:{x:foot.x,y:foot.y,z:foot.z},grounded:false})),
+   syncRealCpuFoot:vi.fn(),
+   sourceFootSupport:vi.fn(()=>({solidId:'T21_F4_LOCAL_F3L_RESEARCH',point:foot.clone()}))
+  };
+
+  expect(cpu.updateF4Drop(bot,1/60)).toBe(true);
+  expect(bot.position).toEqual(foot);
+  expect(bot.agent).toBe(crowdAgent);
+  expect(bot.mobilityState).toBe('FIRST_DROP_REJOIN');
+  expect(cpu.f4Drops.size).toBe(1);
+  expect(cpu.f4Drops.get('B2').rejoinStableFrames).toBe(0);
+  cpu.updateF4Drop(bot,1/60);
+  cpu.updateF4Drop(bot,1/60);
+  expect(bot.mobilityState).toBe('FIRST_DROP_REJOIN');
+  cpu.updateF4Drop(bot,1/60);
+  expect(bot.mobilityState).toBe('GROUND');
+  expect(cpu.f4Drops.size).toBe(0);
+  expect(bot.jumpCooldownSeconds).toBe(1.5);
+  expect(cpu.navigation.auditNavMeshProjection).toHaveBeenCalledWith(foot);
+  expect(cpu.phase14qGroundCollision.sourceFootSupport).toHaveBeenCalled();
+ });
+
+ it('rejoins an unchanged KCC foot through the same-floor F4 projection gate',()=>{
+  const foot=new Vec3(2.0787044,.0753777,-3.6372455);
+  const target=new Vec3(3.8,0,-4.6);
+  const projected={x:foot.x+.18,y:foot.y+.42,z:foot.z-.12};
+  const crowdAgent={id:'SAME_FLOOR_F4_PROJECTION',resetMoveTarget:vi.fn()};
+  const bot:any={id:'A2',team:Team.A,lifeState:'ACTIVE',hp:100,
+   mobilityState:'FIRST_DROP_FALL',position:foot.clone(),agent:null,
+   jumpCooldownSeconds:0,thinkRemaining:8};
+  const cpu:any=Object.create(CpuAgentSystem.prototype);
+  cpu.bots=[bot];cpu.f4WholeNavigation=true;
+  cpu.f4Drops=new Map([['A2',{target,verticalSpeed:0,elapsed:15.2,center:false}]]);
+  cpu.f4ZipRecovery=new Map();
+  cpu.f4VoidCheck=vi.fn(()=>false);
+  cpu.navigation={
+   addAgent:vi.fn(()=>crowdAgent),
+   auditNavMeshProjection:vi.fn(()=>({success:true,nearestPoint:projected,
+    distanceMeters:.47}))
+  };
+  cpu.phase14qGroundCollision={
+   moveF4WholeDrop:vi.fn(()=>({foot:{x:foot.x,y:foot.y,z:foot.z},grounded:false})),
+   syncRealCpuFoot:vi.fn(),
+   sourceFootSupport:vi.fn(()=>({solidId:'T21_F4_LOCAL_F3L_RESEARCH',point:foot.clone()})),
+   canRejoinF4WholeProjection:vi.fn(()=>true)
+  };
+
+  expect(cpu.updateF4Drop(bot,1/60)).toBe(true);
+  expect(bot.position).toEqual(foot);
+  expect(bot.agent).toBe(crowdAgent);
+  expect(bot.mobilityState).toBe('FIRST_DROP_REJOIN');
+  expect(cpu.phase14qGroundCollision.canRejoinF4WholeProjection)
+   .toHaveBeenCalledWith(foot,projected);
+  cpu.updateF4Drop(bot,1/60);
+  cpu.updateF4Drop(bot,1/60);
+  cpu.updateF4Drop(bot,1/60);
+  expect(bot.mobilityState).toBe('GROUND');
+  expect(bot.position).toEqual(foot);
+  expect(cpu.f4Drops.size).toBe(0);
+ });
+
+ it('rejects NavMesh target proximity without KCC landing or registered support',()=>{
+  const foot=new Vec3(2.6258759,3.076669,-53.691444);
+  const target=new Vec3(2.6258759,3.1000023,-53.691444);
+  const bot:any={id:'B2',team:Team.B,lifeState:'ACTIVE',hp:100,
+   mobilityState:'FIRST_DROP_FALL',position:foot.clone(),agent:null,
+   jumpCooldownSeconds:0,thinkRemaining:8};
+  const cpu:any=Object.create(CpuAgentSystem.prototype);
+  cpu.bots=[bot];cpu.f4WholeNavigation=true;
+  cpu.f4Drops=new Map([['B2',{target,verticalSpeed:-24,elapsed:114.1,center:false}]]);
+  cpu.f4VoidCheck=vi.fn(()=>false);
+  cpu.navigation={
+   addAgent:vi.fn(()=>({resetMoveTarget:vi.fn()})),
+   auditNavMeshProjection:vi.fn(()=>({success:true,
+    nearestPoint:{x:foot.x,y:target.y,z:foot.z},distanceMeters:0}))
+  };
+  cpu.phase14qGroundCollision={
+   moveF4WholeDrop:vi.fn(()=>({foot:{x:foot.x,y:foot.y,z:foot.z},grounded:false})),
+   syncRealCpuFoot:vi.fn(),sourceFootSupport:vi.fn(()=>null)
+  };
+  expect(cpu.updateF4Drop(bot,1/60)).toBe(true);
+  expect(bot.mobilityState).toBe('FIRST_DROP_FALL');
+  expect(bot.agent).toBeNull();
+  expect(cpu.f4Drops.size).toBe(1);
+  expect(cpu.navigation.addAgent).not.toHaveBeenCalled();
+  expect(cpu.navigation.auditNavMeshProjection).not.toHaveBeenCalled();
+ });
+
+ it('allows a wider F4 seam only through its same-original-floor ray gate',()=>{
+  const foot=new Vec3(-2.0187425,.1346616,3.1197644);
+  const projected={x:-2.3301952,y:.5,z:3.2874689};
+  const bot:any={id:'A1',position:foot};
+  const cpu:any=Object.create(CpuAgentSystem.prototype);
+  cpu.phase14qGroundCollision={
+   canRejoinF4WholeProjection:vi.fn(()=>false),
+   canRejoinF4SameFloorSeamProjection:vi.fn(()=>true)
+  };
+
+  expect(cpu.f4ProjectionMatchesSupportedFoot(bot,projected)).toBe(true);
+  expect(cpu.phase14qGroundCollision.canRejoinF4SameFloorSeamProjection)
+   .toHaveBeenCalledWith('A1',foot,projected);
+ });
+
+ it('rejects a wider seam when its same-original-floor ray gate fails',()=>{
+  const foot=new Vec3(-2.0187425,.1346616,3.1197644);
+  const projected={x:-2.3301952,y:.5,z:3.2874689};
+  const bot:any={id:'A1',position:foot};
+  const cpu:any=Object.create(CpuAgentSystem.prototype);
+  cpu.phase14qGroundCollision={
+   canRejoinF4WholeProjection:vi.fn(()=>false),
+   canRejoinF4SameFloorSeamProjection:vi.fn(()=>false)
+  };
+
+  expect(cpu.f4ProjectionMatchesSupportedFoot(bot,projected)).toBe(false);
+  expect(cpu.phase14qGroundCollision.canRejoinF4SameFloorSeamProjection)
+   .toHaveBeenCalledWith('A1',foot,projected);
+ });
+
+ it('stages generic F4 fall rejoin at the unchanged foot after three supported frames',()=>{
+  const foot=new Vec3(-2.6140556,.2704139,3.5652459);
+  const projected={x:foot.x+.12,y:foot.y+.38,z:foot.z-.14};
+  const agent={id:'GENERIC_F4_SUPPORTED_REJOIN',resetMoveTarget:vi.fn()};
+  const bot:any={id:'B3',team:Team.B,lifeState:'ACTIVE',hp:100,
+   mobilityState:'FIRST_DROP_FALL',position:foot.clone(),agent:null,
+   rejoinPhysicalLandingFoot:foot.clone(),rejoinStableFrames:0,
+   rejoinElapsedFrames:0,rejoinRetryCount:0};
+  const cpu:any=Object.create(CpuAgentSystem.prototype);
+  cpu.f4WholeNavigation=true;
+  cpu.navigation={addAgent:vi.fn(()=>agent),auditNavMeshProjection:vi.fn(()=>({
+   success:true,nearestPoint:projected,distanceMeters:.43
+  }))};
+  cpu.phase14eFirstDrop={cancel:vi.fn()};
+  cpu.phase14qGroundCollision={
+   sourceFootSupport:vi.fn(()=>({solidId:'T21_F4_LOCAL_F3L_RESEARCH',point:foot.clone()})),
+   canRejoinF4WholeProjection:vi.fn(()=>true)
+  };
+
+  expect(cpu.tryRejoinF4SupportedFirstDrop(bot,{landed:false})).toBe(false);
+  expect(cpu.tryRejoinF4SupportedFirstDrop(bot,{landed:false})).toBe(false);
+  expect(bot.mobilityState).toBe('FIRST_DROP_FALL');
+  expect(cpu.tryRejoinF4SupportedFirstDrop(bot,{landed:false})).toBe(true);
+  expect(bot.position).toEqual(foot);
+  expect(bot.agent).toBe(agent);
+  expect(bot.mobilityState).toBe('FIRST_DROP_REJOIN');
+  expect(cpu.navigation.addAgent).toHaveBeenCalledWith(foot);
+  expect(agent.resetMoveTarget).toHaveBeenCalledOnce();
+  expect(cpu.phase14eFirstDrop.cancel).toHaveBeenCalledWith('B3');
+  expect(cpu.phase14qGroundCollision.canRejoinF4WholeProjection)
+   .toHaveBeenCalledWith(foot,projected);
+ });
+
+ it('keeps a supported generic fall unjoined when the projection is another floor',()=>{
+  const foot=new Vec3(-2.6140556,.2704139,3.5652459);
+  const agent={resetMoveTarget:vi.fn()};
+  const bot:any={id:'B3',team:Team.B,lifeState:'ACTIVE',hp:100,
+   mobilityState:'FIRST_DROP_FALL',position:foot.clone(),agent:null,
+   rejoinPhysicalLandingFoot:foot.clone(),rejoinStableFrames:0};
+  const cpu:any=Object.create(CpuAgentSystem.prototype);
+  cpu.f4WholeNavigation=true;
+  cpu.navigation={addAgent:vi.fn(()=>agent),auditNavMeshProjection:vi.fn(()=>({
+   success:true,nearestPoint:{x:foot.x,y:foot.y+1.2,z:foot.z},distanceMeters:1.2
+  }))};
+  cpu.phase14eFirstDrop={cancel:vi.fn()};
+  cpu.phase14qGroundCollision={
+   sourceFootSupport:vi.fn(()=>({solidId:'T21_F4_LOCAL_F3L_RESEARCH',point:foot.clone()})),
+   canRejoinF4WholeProjection:vi.fn(()=>false)
+  };
+
+  for(let i=0;i<5;i++)
+   expect(cpu.tryRejoinF4SupportedFirstDrop(bot,{landed:false})).toBe(false);
+  expect(bot.position).toEqual(foot);
+  expect(bot.mobilityState).toBe('FIRST_DROP_FALL');
+  expect(bot.agent).toBeNull();
+  expect(cpu.navigation.addAgent).not.toHaveBeenCalled();
+  expect(cpu.phase14eFirstDrop.cancel).not.toHaveBeenCalled();
+ });
+
+ it('retries a 12-frame stalled seam drop through full-stage KCC without moving its foot',()=>{
+  const foot=new Vec3(-2.5240212,.2712685,3.7476391);
+  const bot:any={id:'B1',team:Team.B,lifeState:'ACTIVE',hp:100,
+   mobilityState:'FIRST_DROP_FALL',position:foot.clone(),agent:null,
+   rejoinPhysicalLandingFoot:foot.clone(),rejoinStableFrames:0};
+  const cpu:any=Object.create(CpuAgentSystem.prototype);
+  cpu.f4WholeNavigation=true;cpu.f4Drops=new Map();
+  cpu.phase14eFirstDrop={cancel:vi.fn()};
+  cpu.phase14qGroundCollision={
+   moveF4WholeDrop:vi.fn(),
+   f4WholeRegisteredFloorBelow:vi.fn(()=>true)
+  };
+
+  for(let i=0;i<11;i++)
+   expect(cpu.retryStalledF4FirstDropOnWholeStage(bot,{stepMeters:0})).toBe(false);
+  expect(bot.position).toEqual(foot);
+  expect(cpu.f4Drops.size).toBe(0);
+  expect(cpu.retryStalledF4FirstDropOnWholeStage(bot,{stepMeters:0})).toBe(true);
+  expect(bot.position).toEqual(foot);
+  expect(bot.mobilityState).toBe('FIRST_DROP_FALL');
+  expect(bot.agent).toBeNull();
+  expect(cpu.f4Drops.get('B1')).toMatchObject({
+   target:foot,verticalSpeed:0,elapsed:0,center:false
+  });
+  expect(cpu.phase14eFirstDrop.cancel).toHaveBeenCalledWith('B1');
+  expect(cpu.phase14qGroundCollision.f4WholeRegisteredFloorBelow)
+   .toHaveBeenCalledTimes(12);
+ });
+
+ it('does not retry a stalled drop without an original floor directly below',()=>{
+  const foot=new Vec3(-2.5240212,.2712685,3.7476391);
+  const bot:any={id:'B1',team:Team.B,lifeState:'ACTIVE',hp:100,
+   mobilityState:'FIRST_DROP_FALL',position:foot.clone(),agent:null,
+   rejoinPhysicalLandingFoot:foot.clone(),rejoinStableFrames:7};
+  const cpu:any=Object.create(CpuAgentSystem.prototype);
+  cpu.f4WholeNavigation=true;cpu.f4Drops=new Map();
+  cpu.phase14eFirstDrop={cancel:vi.fn()};
+  cpu.phase14qGroundCollision={
+   moveF4WholeDrop:vi.fn(),
+   f4WholeRegisteredFloorBelow:vi.fn(()=>false)
+  };
+
+  for(let i=0;i<15;i++)
+   expect(cpu.retryStalledF4FirstDropOnWholeStage(bot,{stepMeters:0})).toBe(false);
+  expect(bot.position).toEqual(foot);
+  expect(bot.mobilityState).toBe('FIRST_DROP_FALL');
+  expect(cpu.f4Drops.size).toBe(0);
+  expect(cpu.phase14eFirstDrop.cancel).not.toHaveBeenCalled();
  });
 });
 

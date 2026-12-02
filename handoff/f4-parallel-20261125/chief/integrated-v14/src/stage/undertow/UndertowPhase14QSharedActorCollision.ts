@@ -181,6 +181,31 @@ export class UndertowPhase14QSharedActorCollision{
       (this.f4Research?this.f4CapsuleSupport(actor,foot):null);
   }
 
+  private isRegisteredF4SourceFloor(solidId:string):boolean{
+    return this.stage.solids.some(solid=>solid.id===solidId)||
+      (this.f4Research&&this.physics.hasF4WholeResearchTrimesh&&
+       solidId==='T21_F4_LOCAL_F3L_RESEARCH');
+  }
+
+  /** Read-only witness for a stalled F4 drop just above a registered walkable
+   * collision surface. This permits a retry/escape movement only; callers
+   * still need capsule support and a guarded NavMesh rejoin to resume actions. */
+  public f4WholeRegisteredFloorBelow(id:string,foot:T21QFoot,
+    maxGapMeters:number):boolean{
+    const actor=this.actors.get(id);
+    if(!this.f4Research||!this.physics.hasF4WholeResearchTrimesh||!actor||
+       !Number.isFinite(maxGapMeters)||maxGapMeters<=.085||maxGapMeters>.35||
+       ![foot.x,foot.y,foot.z].every(Number.isFinite)||
+       Math.hypot(actor.sourceFoot.x-foot.x,actor.sourceFoot.y-foot.y,
+         actor.sourceFoot.z-foot.z)>1e-5)return false;
+    const hit=this.physics.castCharacterFootSupport(
+      new Vec3(foot.x,foot.y,foot.z),0,'HUMAN');
+    const gap=hit?foot.y-hit.point.y:NaN;
+    return !!hit?.normal&&Number.isFinite(gap)&&gap>.085&&gap<=maxGapMeters&&
+      hit.normal.y>=Math.cos(PLAYER_CHARACTER_PHYSICS.maxSlopeClimbAngleRadians)&&
+      this.isRegisteredF4SourceFloor(hit.solidId);
+  }
+
   private f4WholeFloorRay(foot:T21QFoot){
     const hit=this.physics.castCharacterFootSupport(new Vec3(foot.x,foot.y,foot.z),0,'HUMAN');
     return hit?.normal&&Math.abs(hit.point.y-foot.y)<=.085&&
@@ -195,6 +220,42 @@ export class UndertowPhase14QSharedActorCollision{
     // Test at physical foot height, on both sides of the XZ projection.
     return !!this.f4WholeFloorRay(foot)&&
       !!this.f4WholeFloorRay({x:point.x,y:foot.y,z:point.z});
+  }
+
+  /** A wider XZ NavMesh seam is safe only when independent Rapier floor rays
+   * from both positions hit the same registered solid at the same height. */
+  public canRejoinF4SameFloorSeamProjection(id:string,foot:T21QFoot,
+    point:T21QFoot):boolean{
+    const actor=this.actors.get(id);
+    if(!this.f4Research||!this.physics.hasF4WholeResearchTrimesh||!actor||
+       ![foot.x,foot.y,foot.z,point.x,point.y,point.z].every(Number.isFinite)||
+       Math.hypot(actor.sourceFoot.x-foot.x,actor.sourceFoot.y-foot.y,
+         actor.sourceFoot.z-foot.z)>1e-5||
+       Math.hypot(point.x-foot.x,point.z-foot.z)>.55||
+       Math.abs(point.y-foot.y)>.45)return false;
+    const floorAt=(x:number,z:number)=>{
+      const hit=this.physics.castCharacterFootSupport(
+        new Vec3(x,foot.y,z),0,'HUMAN');
+      const gap=hit?foot.y-hit.point.y:NaN;
+      return hit?.normal&&Number.isFinite(gap)&&gap>=-.01&&gap<=.15&&
+        hit.normal.y>=Math.cos(PLAYER_CHARACTER_PHYSICS.maxSlopeClimbAngleRadians)&&
+        this.isRegisteredF4SourceFloor(hit.solidId)?hit:null;
+    };
+    const origin=floorAt(foot.x,foot.z);
+    if(!origin?.normal)return false;
+    // A recovered Crowd agent remains at the actor's actual foot, but a
+    // larger NavMesh seam must have a continuous same-height physical floor
+    // under the entire short span. Endpoint rays alone could bridge a wall,
+    // trench or separate island that happens to reuse the same source mesh.
+    for(let i=1;i<=4;i++){
+      const t=i/4;
+      const hit=floorAt(foot.x+(point.x-foot.x)*t,
+        foot.z+(point.z-foot.z)*t);
+      if(!hit?.normal||hit.solidId!==origin.solidId||
+         Math.abs(origin.point.y-hit.point.y)>.04||
+         origin.normal.dot(hit.normal)<.95)return false;
+    }
+    return true;
   }
 
   /** Settle a CPU at its existing in-world spawn XZ using the real capsule. */
@@ -718,7 +779,24 @@ export class UndertowPhase14QSharedActorCollision{
     const grounded=delta.y<=0&&this.kcc.computedGrounded()&&
       !!(this.f4WholeFloorRay(foot)||this.f4CapsuleSupport(actor,foot));
     if(grounded)actor.f4DescentSpeed=0;
-    return {foot,grounded};
+    const contacts=[] as Array<{ownerId:string|null;solidId:string|null;
+      normal:[number,number,number]}>;
+    const seenContacts=new Set<string>();
+    for(let i=0;i<this.kcc.numComputedCollisions();i++){
+      const contact=this.kcc.computedCollision(i);
+      if(!contact?.collider)continue;
+      const ownerId=this.ownerByHandle.get(contact.collider.handle)??null;
+      const solidId=this.physics.sourceSolidIdForCollider(contact.collider);
+      const normal:[number,number,number]=[
+        contact.normal1.x,contact.normal1.y,contact.normal1.z
+      ];
+      const key=`${ownerId??''}|${solidId??''}|${normal.map(x=>x.toFixed(2)).join(',')}`;
+      if(seenContacts.has(key))continue;
+      seenContacts.add(key);
+      contacts.push({ownerId,solidId,normal});
+      if(contacts.length>=8)break;
+    }
+    return {foot,grounded,contacts};
   }
 
   /**

@@ -685,6 +685,46 @@ describe('Phase14Q actual shared Rapier HUMAN/cpu capsule KCC authority: opt-in 
   w.actors.dispose();
   expect(w.actors.cpuColliderCount).toBe(0);
  });
+ it('accepts B4 coordinates only when short-seam physical rays share one floor',()=>{
+  const w=world();
+  // Captured from a full 180s Needle match. This frozen QA-stage fixture
+  // exercises the ray gate at those coordinates; it does not recreate the
+  // composite F4 research mesh or certify a runtime CPU rejoin.
+  const foot={x:2.1368778548167,y:.134965688357717,z:-3.15175032755906};
+  const point={x:2.4740114212036133,y:.45389223098754883,z:-3.337174654006958};
+  vi.spyOn(w.physics,'hasF4WholeResearchTrimesh','get').mockReturnValue(true);
+  (w.physics as any).f4WholeResearchTrimeshActive=true;
+  (w.actors as any).f4Research=true;
+  w.actors.syncRealCpuFoot('B4',foot);
+  expect(w.actors.canRejoinF4SameFloorSeamProjection('B4',foot,point))
+   .toBe(true);
+  // The actor has not been repositioned by the read-only authorization gate.
+  expect(w.actors.canRejoinF4SameFloorSeamProjection('B4',foot,point))
+   .toBe(true);
+  w.actors.dispose();
+ });
+ it('recognizes only the exact registered research collider for local drop evidence',()=>{
+  const w=world();
+  vi.spyOn(w.physics,'hasF4WholeResearchTrimesh','get').mockReturnValue(true);
+  (w.actors as any).f4Research=true;
+  expect((w.actors as any).isRegisteredF4SourceFloor(
+   'T21_F4_LOCAL_F3L_RESEARCH')).toBe(true);
+  expect((w.actors as any).isRegisteredF4SourceFloor(
+   'unregistered-floor-candidate')).toBe(false);
+  w.actors.dispose();
+ });
+ it('still rejects a same-floor NavMesh seam longer than the bounded recovery span',()=>{
+  const w=world();
+  const foot={x:2.1368778548167,y:.134965688357717,z:-3.15175032755906};
+  const point={x:2.75,y:.45389223098754883,z:-3.45};
+  vi.spyOn(w.physics,'hasF4WholeResearchTrimesh','get').mockReturnValue(true);
+  (w.physics as any).f4WholeResearchTrimeshActive=true;
+  (w.actors as any).f4Research=true;
+  w.actors.syncRealCpuFoot('B4',foot);
+  expect(w.actors.canRejoinF4SameFloorSeamProjection('B4',foot,point))
+   .toBe(false);
+  w.actors.dispose();
+ });
  it('a genuinely rejoined CPU cannot walk off registered original Rapier floor just because Recast proposed a step',()=>{
   const w=world();
   // Use the registered original upper source as a precise static floor
