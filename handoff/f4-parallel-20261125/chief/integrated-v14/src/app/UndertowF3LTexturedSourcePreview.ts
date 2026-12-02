@@ -535,10 +535,10 @@ export async function loadF3lTexturedSource(
      const key=[...n.map(value=>Math.round(value*50)),Math.round(plane*4)].join(':');
      if(seen.has(key))continue;seen.add(key);
      const source=traceF4WallWitness(originalStatic,manifest.materials,
-      {point:contact.point,normal:contact.normal},.6);
+      {point:contact.point,normal:contact.normal});
      if(source){
       const witness={point:contact.point,normal:contact.normal};
-      const rows=extractF4ConcreteWallTiles(wallConcreteWorld,128,true,.35,witness),
+      const rows=extractF4ConcreteWallTiles(wallConcreteWorld,64,true,.35,witness),
        candidateRows=rows.filter(row=>f4WallRowContainsWitness(row,witness)).map(row=>{
         const u=contact.point.reduce((sum,value,i)=>sum+value*row.uAxis[i]!,0)-row.minU,
          v=contact.point.reduce((sum,value,i)=>sum+value*row.vAxis[i]!,0)-row.minV,

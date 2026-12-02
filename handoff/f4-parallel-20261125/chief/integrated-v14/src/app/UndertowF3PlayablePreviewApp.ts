@@ -13,7 +13,7 @@ import {
  TextureHandler,Vec3
 } from 'playcanvas';
 import {CpuAgentSystem} from '../ai/CpuAgentSystem';
-import {f4BelowInstalledGeometry} from '../stage/F4PhysicalStageSafety.mjs';
+import {f4BelowInstalledGeometry,f4WalkableSupportNormal} from '../stage/F4PhysicalStageSafety.mjs';
 import {prepareF4ProvisionalWalls} from '../stage/F4ProvisionalWalls';
 import {prepareF4ProvisionalFloors} from '../stage/F4ProvisionalFloors';
 import {CpuKitSystem,nativeSourceSubBallisticAim} from '../ai/CpuKitSystem';
