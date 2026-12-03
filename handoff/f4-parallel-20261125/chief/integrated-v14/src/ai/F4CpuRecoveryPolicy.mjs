@@ -4,6 +4,16 @@ export function recoveringInk(previous,ink,capacity){
  return previous===true?ink<capacity*.45:ink<=capacity*.18;
 }
 
+// Recovery is attainable on owned ink, not granted by steering. A bot
+// already cut off on enemy ink may still take real cover as an escape leg.
+export function recoveryRetreatTier(ink,covered,currentInk){
+ if(typeof covered!=='boolean')return -1;
+ if(ink==='OWN')return covered?4:2;
+ if(ink==='NEUTRAL')return covered?3:1;
+ if(ink==='UNKNOWN')return covered?2:0;
+ return ink==='ENEMY'&&covered&&currentInk==='ENEMY'?0:-1;
+}
+
 export function recoveryAction(s){
  if(!s||s.recovering!==true)return "NORMAL";
  if(s.committed===true)return "FINISH";

@@ -10,7 +10,7 @@ import {isT21F4ResearchStage,isT21F4OriginalTerrainStage,buildT21F4PhotoRouteExp
  */
 import {Vec3} from 'playcanvas';
 import {F4PatrolNavigation,localPatrolProgress,localPatrolCanContinue,type PatrolCandidate,type PatrolInk,type PatrolPoint} from '../ai/F4PatrolNavigation.mjs';
-import {recoveringInk} from '../ai/F4CpuRecoveryPolicy.mjs';
+import {recoveringInk,recoveryRetreatTier} from '../ai/F4CpuRecoveryPolicy.mjs';
 import {chooseF4PhysicalSight} from '../ai/F4CpuAttackPolicy.mjs';
 import {F4PatrolSurvey} from '../ai/F4PatrolSurvey.mjs';
 import type {CrowdAgent} from 'recast-navigation';
@@ -623,7 +623,7 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
  private readonly f4WholeIngress=new Map<number,readonly StageVector3[]>();
  private readonly f4WholeGoals=new Map<string,{
   point:Vec3;issued:number;local:boolean;bestDistance:number;advanced:number;
-  opponent?:string;recovering?:boolean;returnAlly?:string;centerHold?:true;patrolTrail?:PatrolPoint[];patrolVeto?:boolean
+  opponent?:string;recovering?:boolean;retreatTier?:number;returnAlly?:string;centerHold?:true;patrolTrail?:PatrolPoint[];patrolVeto?:boolean
  }>();
  private readonly f4LastSeenOpponent=new Map<string,{id:string;point:Vec3;tick:number}>();
  private readonly f4WholeDirections=new Map<string,number>();
@@ -1698,7 +1698,7 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
  }
  private f4WholeCombatGoal(bot:F3TrafficCpu,foot:Vec3,
   previous:ReturnType<typeof this.f4WholeGoals.get>,localActionsOpen:boolean):
-  {point:Vec3|null;opponent:string;recovering:boolean}|null{
+  {point:Vec3|null;opponent:string;recovering:boolean;retreatTier?:number}|null{
   if(!bot.weaponId||!this.physics)return null;
   const range=cpuWeaponRangeMeters(weaponProfile(bot.weaponId, Boolean(this.f4WholeSupport)));
   const sight=this.f4LiveCpuSight(bot,foot,true);
@@ -1730,7 +1730,8 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
    (bot.hp??100)<=GAME_CONFIG.combat.playerMaxHp*.35||
    (previous?.recovering===true&&(bot.hp??100)<GAME_CONFIG.combat.playerMaxHp*.65))||
    (bot.ink??Infinity)<GAME_CONFIG.inkEconomy.capacity*.18||bot.f4RecoveringInk===true;
-  const result=(point:Vec3|null)=>({point,opponent:seen.id,recovering});
+  const result=(point:Vec3|null,retreatTier?:number)=>({point,opponent:seen.id,recovering,
+   ...(retreatTier===undefined?{}:{retreatTier})});
   const posture=this.f4Posture(bot.team);
   const spacingPlan=combatSpacing(weaponProfile(bot.weaponId,true).weaponClass,range,distance,visible,recovering,posture);
   if(!spacingPlan)return null;
@@ -1757,6 +1758,20 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
   const ownsInk=(point:Vec3)=>this.f4PlayableRecovery?
    this.f4RecoveryOwnFloor(point,bot.team):inkRelation(point)==='OWN';
   if(!visible&&recovering&&ownsInk(foot))return result(null);
+  const liveRetreat=this.f4PlayableRecovery&&!!this.f4WholeSupport&&recovering;
+  const currentInk=liveRetreat?inkRelation(foot):'UNKNOWN';
+  // Reuse the physical foot witness for owner validation. A projected
+  // position is only a hint: route endpoints can snap across a tile or
+  // to the exposed side of cover.
+  const retreatTier=(point:Vec3)=>{
+   const floor=this.sourceNativeCharacterFootHit(point);
+   if(!floor||Math.abs(floor.point.y-point.y)>.12||Math.abs(floor.point.y-foot.y)>.42)return -1;
+   const rawInk=this.sourceInk?.sampleWorld(floor.point,.10,SurfaceFlags.Swimmable,SurfaceFlags.Wall)?.owner;
+   const ink=this.f4RecoveryOwnFloor(point,bot.team,floor)?'OWN':
+    rawInk===Team.Neutral?'NEUTRAL':rawInk!=null&&rawInk!==bot.team?'ENEMY':'UNKNOWN';
+   const muzzle=floor.point.clone().add(new Vec3(0,GAME_CONFIG.cpu.muzzleHeightMeters,0));
+   return recoveryRetreatTier(ink,!!this.physics!.castStageSegment(muzzle,target,'ink-projectile'),currentInk);
+  };
   const allies=this.f4PlayableRecovery?this.bots.filter(a=>a.id!==bot.id&&a.team===bot.team&&
     sourceNativeLiveRejoinedCpu(a,this.physicallyRejoined)):[];
   const allyFeet=allies.map(a=>a.position);
@@ -1777,7 +1792,11 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
      foot.distance(previous.point)>.35&&this.b137NativeTick-previous.issued<42&&
      this.b137NativeTick-previous.advanced<30&&fitsSpacing(previous.point)&&
      crowdCost(previous.point)<=Math.max(1.25,crowdCost(foot)+.5)&&
-     keepsFiringLane(previous.point))return result(previous.point);
+     keepsFiringLane(previous.point)){
+   if(!liveRetreat)return result(previous.point);
+   const tier=retreatTier(previous.point);
+   if(previous.retreatTier!==undefined&&tier>=previous.retreatTier)return result(previous.point,tier);
+  }
 
   const forwardX=dx/horizontal,forwardZ=dz/horizontal;
   const advance=spacingPlan.advance;
@@ -1809,6 +1828,23 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
    candidates.push({point:new Vec3(p.x,p.y,p.z),score,covered,
     localVerified:projection.success&&projection.distanceMeters!==null&&
      projection.distanceMeters<=.25&&Math.abs(floor.point.y-p.y)<=.12});
+  }
+  if(liveRetreat){
+   // Inspect all existing bounded approach candidates, but use final
+   // native endpoints for ordering. Never mark an unsupported endpoint
+   // or hostile painted dead end as a place to recover.
+   let best:{point:Vec3;tier:number;score:number}|null=null;
+   for(const c of candidates.sort((a,b)=>b.score-a.score)){
+    if(this.f4PatrolNavigation.avoids(bot.id,this.b137NativeTick,foot,c.point))continue;
+    const walk=this.f4WholeWalkTarget(foot,c.point,false,6);
+    if(!walk||walk.distance(c.point)>.25||!fitsSpacing(walk)||
+       this.f4PatrolNavigation.avoids(bot.id,this.b137NativeTick,foot,walk))continue;
+    const tier=retreatTier(walk);
+    if(tier<0)continue;
+    const score=c.score-combatAllySeparation(walk,allyFeet,allyReservations);
+    if(!best||tier>best.tier||tier===best.tier&&score>best.score)best={point:walk,tier,score};
+   }
+   return best?result(best.point,best.tier):visible&&distance<=range?result(null):null;
   }
   // Reuse this thought's actual F4 NavMesh projections. The frozen original
   // patrol list is concentrated at |Z|>=33, mostly outside the local lane.
@@ -2076,9 +2112,10 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
     this.f4WholeGoals.set(id,{point:combat.point,local:true,
      issued:this.b137NativeTick,advanced:this.b137NativeTick,
      bestDistance:foot.distance(combat.point),opponent:combat.opponent,
-     recovering:combat.recovering,patrolTrail:[{x:foot.x,y:foot.y,z:foot.z}]});
+     recovering:combat.recovering,...(combat.retreatTier===undefined?{}:{retreatTier:combat.retreatTier}),
+     patrolTrail:[{x:foot.x,y:foot.y,z:foot.z}]});
     this.realGoalRequests++;
-   }
+   }else if(previous&&combat.retreatTier!==undefined)previous.retreatTier=combat.retreatTier;
    out.copy(combat.point);
    return true;
   }
