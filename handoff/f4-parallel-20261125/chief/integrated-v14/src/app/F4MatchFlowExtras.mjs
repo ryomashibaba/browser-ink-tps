@@ -10,6 +10,13 @@ export function f4PickerOptions(options) {
   return {id:o.value,category:sep<0?'':text.slice(0,sep),name:sep<0?text:text.slice(sep+3)};
  });
 }
+// The native start/resume layout wraps the select in its own scroll shell.
+// Keep the icon grid next to the native label at any supported nesting depth.
+export function f4MountWeaponPicker(pauseBody,label,grid){
+ if(!label||!pauseBody.contains(label))return false;
+ label.after(grid);
+ return true;
+}
 export function f4CanPick(frame,gate){
  return frame?.playerView===true&&frame.matchState==='STAGING'&&frame.paused===true&&frame.stopped===false&&
   gate?.menuState==='READY_TO_START'&&gate.menuVisible===true&&gate.selectEnabled===true&&gate.pointerLocked===false;
@@ -317,7 +324,7 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
    if(button.getAttribute('aria-pressed')!==pressed)button.setAttribute('aria-pressed',pressed);
   }
  };
- if(rows&&label?.parentElement===pauseBody){
+ if(rows&&f4MountWeaponPicker(pauseBody,label,grid)){
   for(const row of rows){
    const button=make('button','f4-flow-weapon');button.type='button';button.disabled=true;
    button.setAttribute('aria-pressed','false');
@@ -337,7 +344,6 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
    });
    entries.push({id:row.id,button});buttons.append(button);
   }
-  pauseBody.insertBefore(grid,label.nextSibling);
   select.addEventListener('change',sync);
  }
  const timeline=make('details','f4-flow-timeline');

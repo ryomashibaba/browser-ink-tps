@@ -7,6 +7,7 @@ export function f4ProjectedPaintColumn(rows:readonly Pick<F4CombatRow,'id'>[],by
 import type {F4TurfSample} from './F4TurfTimeline.mjs';
 type Summary={directHits?:number;directSplats?:number;deaths?:number;respawns?:number;changedCells?:number;attributedSplats?:{total:number;main:number;sub:number;special:number};combatRoster?:F4CombatRow[];projectedPaintM2ByActor?:Record<string,number>;closingLeadGainM2ByActor?:Record<string,number>;turfTimeline?:F4TurfSample[]};
 export function f4PickerOptions(options:ArrayLike<{value:string;textContent:string|null;disabled:boolean}>|null|undefined):{id:string;category:string;name:string}[]|null;
+export function f4MountWeaponPicker(pauseBody:HTMLElement,label:HTMLElement|null|undefined,grid:HTMLElement):boolean;
 export function f4CanPick(frame:Pick<Frame,'playerView'|'matchState'|'paused'|'stopped'>|null,gate:{menuState?:string;menuVisible:boolean;selectEnabled:boolean;pointerLocked:boolean}):boolean;
 export function f4CanChooseReplayWeapon(frame:Pick<Frame,'playerView'|'matchState'|'paused'|'stopped'>|null,gate:{finishedVisible:boolean;nativeReplayAvailable:boolean;pointerLocked:boolean}):boolean;
 export function f4MatchStats(summary:Summary|null|undefined):{label:string;value:number}[];
