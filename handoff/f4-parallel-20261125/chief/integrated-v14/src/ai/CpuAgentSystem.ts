@@ -5552,7 +5552,12 @@ export class CpuAgentSystem {
     const phase=(Math.floor(tick/30)+bot.id.charCodeAt(bot.id.length-1))%8;
     // Short, bounded two-ring search. The same world sample must be
     // backed, paintable and not already owned; no hidden enemy tracking.
-    const points:{target:Vec3;score:number}[]=[];
+    const points:{target:Vec3;score:number;allyQueued:boolean}[]=[];
+    // Consider only an already paid floor request from a live teammate in
+    // this still-undrained tick. No persistent claim and no dry-fire claim.
+    const allyAims=this.f4PlayableTactics?this.pendingShots.flatMap(shot=>
+      shot.sourceId!==bot.id&&shot.team===bot.team&&shot.sourceFloorPaint===true&&
+      shot.sourceInkTransaction&&this.getCommittedMainFoot(shot)?[shot.target]:[]):[];
     const seen=new Set<string>();
     const owned:GameplayInkSample[]=[];
     const ownedKeys=new Set<string>();
@@ -5573,13 +5578,24 @@ export class CpuAgentSystem {
         const value=this.f4TurfValue(sample,bot.team,Math.max(.35,profile.paintRadiusMeters));
         if(value<=0)return;
         const closing=f4ClosingTurfWindow(this.f4RoundRemaining);
-        points.push({target,score:value*3+(sample.owner===Team.Neutral?1:closing?3:2)-
+        const surface=sample.surface;
+        const x=Math.min(surface.widthCells-1,Math.floor(sample.u/surface.cellSize));
+        const y=Math.min(surface.heightCells-1,Math.floor(sample.v/surface.cellSize));
+        const allyQueued=allyAims.some(aim=>{
+          const p=surface.projectWorldPoint(aim);
+          return p.inside&&p.planeDistance<=1e-4&&
+            x===Math.min(surface.widthCells-1,Math.floor(p.u/surface.cellSize))&&
+            y===Math.min(surface.heightCells-1,Math.floor(p.v/surface.cellSize));
+        });
+        points.push({target,allyQueued,score:value*3+(sample.owner===Team.Neutral?1:closing?3:2)-
           radius*(closing?.22:.08)});
-      }else points.push({target,score:(sample.owner===Team.Neutral?2:1)+radius*.12});
+      }else points.push({target,allyQueued:false,score:(sample.owner===Team.Neutral?2:1)+radius*.12});
     };
     const firstClear=()=>{
       points.sort((x,y)=>y.score-x.score);
-      for(const {target} of points.slice(0,6)){
+      // Keep the original shortlist and ray budget. Look for a distinct
+      // legal cell first, but retain a queued cell if it's the only clear aim.
+      for(const {target} of points.slice(0,6).sort((x,y)=>Number(x.allyQueued)-Number(y.allyQueued))){
         if(this.b216OriginalSourceTurfSightClear(bot,target)){
           this.f4FloorAimMissTick.delete(bot.id);return target;
         }

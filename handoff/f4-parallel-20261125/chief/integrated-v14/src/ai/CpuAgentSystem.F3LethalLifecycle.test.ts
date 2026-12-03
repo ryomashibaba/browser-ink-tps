@@ -3068,6 +3068,52 @@ describe('F4 nearby turf fallback uses actual adjacent backed cells',()=>{
   const {direct,choose}=setup(true,false,true);
   expect(choose()?.distance(direct!)).toBeLessThan(1e-6);
  });
+ it('separates same-tick paid teammate paint only when another legal cell is available',()=>{
+  const {system,bot,direct,choose}=setup(true,false,true);
+  const ink=system.gameplayInk as GameplayInkSystem;
+  const angle=Math.PI/32+Math.PI*1.5;
+  const distinct=new Vec3(1.7*Math.cos(angle),0,1.7*Math.sin(angle));
+  const floor=new PaintSurface('F4ProvisionalFloor:separate',distinct,
+   new Vec3(1,0,0),new Vec3(0,0,-1),.5,.5,.125,
+   SurfaceFlags.Paintable|SurfaceFlags.Floor,4);
+  ink.registerSurface(floor);
+  const first=choose()!;
+  expect(first.distance(direct!)).toBeLessThan(1e-6);
+  const ally={...bot,id:'B2',ink:0,inkRecoveryLockSeconds:0,position:new Vec3(.5,0,0)};
+  system.bots.push(ally);
+  system.phase14qF2RecoverableSteps=true;
+  system.stats.cpuShots=0;
+  system.qaTurfShotCooldown=new Map();
+  const pay=(aim=first)=>system.queueCpuWeaponRequest(ally,aim,0,'PROJECTILE',undefined,true);
+  expect(pay()).toBe(false); // no paid projectile, no claim.
+  expect(choose()?.distance(first)).toBeLessThan(1e-6);
+  ally.ink=100;
+  expect(pay()).toBe(true);
+  expect(system.pendingShots).toHaveLength(1);
+  const expectedPaidInk=ally.ink;
+  expect(choose()?.distance(distinct)).toBeLessThan(1e-6);
+  expect(bot.ink).toBe(100);
+  expect(ally.ink).toBe(expectedPaidInk);
+  expect(floor.ownerGrid.every(owner=>owner===Team.Neutral)).toBe(true);
+  // Another physical floor at the same x/z must not claim this floor.
+  system.pendingShots[0].target=first.clone().add(new Vec3(0,1.75,0));
+  expect(choose()?.distance(first)).toBeLessThan(1e-6);
+  system.pendingShots[0].target=first;
+  system.pendingShots[0].sourceFloorPaint=undefined;
+  expect(choose()?.distance(first)).toBeLessThan(1e-6);
+  system.pendingShots[0].sourceFloorPaint=true;
+  system.pendingShots[0].team=Team.A;
+  expect(choose()?.distance(first)).toBeLessThan(1e-6);
+  system.pendingShots[0].team=Team.B;
+  ally.f4LifeSerial++;
+  expect(choose()?.distance(first)).toBeLessThan(1e-6);
+  ally.f4LifeSerial--;
+  ally.lifeState='SPLATTED';
+  expect(choose()?.distance(first)).toBeLessThan(1e-6);
+  ally.lifeState='ACTIVE';
+  system.f4ResearchCombatStageRay=vi.fn((_:unknown,to:Vec3)=>to.distance(distinct)<.10);
+  expect(choose()?.distance(first)).toBeLessThan(1e-6); // overlap is better than losing the only clear lane.
+ });
  it('does not enable the new fallback in the non-playable research mode',()=>{
   const {choose}=setup(true,false,false,false);
   expect(choose()).toBeNull();
