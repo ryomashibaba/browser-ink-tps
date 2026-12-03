@@ -52,6 +52,21 @@ describe('F4 playable CPU responds to a close threat during its sight cache',()=
       .toBe(far.id);
   });
 
+  it('does not use a covered nearby alternate to keep a farther cached aim',()=>{
+    const center={x:1.8,y:1.79,z:0};
+    const covered={...center,y:1.4};
+    const opponent={id:'upper',body:center,alternateHitPoints:[covered]};
+    const centerCache={...cache,target:center,actorId:opponent.id};
+    const enemies=[opponent,close];
+    const ray=vi.fn((_from:typeof origin,to:typeof origin)=>to===covered);
+    expect(reuseF4PhysicalSight(centerCache,102,origin,[opponent],range,tactics)).toEqual(center);
+    expect(reuseF4PhysicalSight(centerCache,102,origin,enemies,range,tactics)).toBeNull();
+    expect(chooseF4PhysicalSight(origin,enemies,ray,opponent.id,range,range,tactics))
+      .toEqual({actorId:close.id,target:close.body,rays:1,coverRejects:0});
+    const savedNear={...cache,target:close.body,actorId:close.id};
+    expect(reuseF4PhysicalSight(savedNear,102,origin,enemies,range,tactics)).toEqual(close.body);
+  });
+
   it('does not break stable caches for distance, unreachable samples, or other sight modes',()=>{
     const vertical={id:'vertical',body:{x:0,y:5,z:0}};
     const impossible={id:'too-close',body:{x:0,y:0,z:.1},

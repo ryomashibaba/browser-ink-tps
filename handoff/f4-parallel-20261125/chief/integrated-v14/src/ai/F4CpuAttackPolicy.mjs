@@ -98,11 +98,13 @@ function f4TargetOrder(id,d,closest,reach,tactics,retaliating){
 
 // A still-valid distant sight cache must not mask a new point-blank enemy.
 // This is only a refresh hint: the fresh selector still admits via real rays.
-function f4CloseThreatNeedsRefresh(origin,candidates,cached,reach,tactics){
+function f4CloseThreatNeedsRefresh(origin,candidates,cachedId,reusedPoint,reach,tactics){
  if(!Object.hasOwn(tacticalProfiles,tactics?.weaponClass??''))return false;
  const radius=f4UrgentRadius(reach);
- if(f4ClosestSample(origin,cached,reach)<=radius)return false;
- return candidates.some(c=>c?.id&&c.id!==cached.id&&
+ // The caller rechecks only the selected point. A closer alternate
+ // on the same actor may be covered and cannot keep a farther aim cached.
+ if(f4Distance(origin,reusedPoint)<=radius)return false;
+ return candidates.some(c=>c?.id&&c.id!==cachedId&&
   f4ClosestSample(origin,c,reach)<=radius);
 }
 
@@ -167,7 +169,6 @@ export function reuseF4PhysicalSight(cached,frame,origin,candidates,range,tactic
  const actor=candidates.find(c=>c?.id===cached.actorId);
  if(!valid(actor?.body))return null;
  const reach=Math.min(32,range);
- if(f4CloseThreatNeedsRefresh(origin,candidates,actor,reach,tactics))return null;
  let best=null,bestDelta=Infinity;
  for(const [i,p] of [actor.body,...(actor.alternateHitPoints??[])].entries()){
   if(!valid(p)||(i>0&&(p.x!==actor.body.x||p.z!==actor.body.z||Math.abs(p.y-actor.body.y)>.4)))continue;
@@ -175,5 +176,6 @@ export function reuseF4PhysicalSight(cached,frame,origin,candidates,range,tactic
   if(d<.2||d>reach||delta>.20||delta>=bestDelta)continue;
   best=p;bestDelta=delta;
  }
+ if(best&&f4CloseThreatNeedsRefresh(origin,candidates,actor.id,best,reach,tactics))return null;
  return best;
 }
