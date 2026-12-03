@@ -45,6 +45,14 @@ export function f4CombatRosterRows(rows){
  const kills=rows.reduce((s,r)=>s+r.kills,0),deaths=rows.reduce((s,r)=>s+r.deaths,0),other=rows.reduce((s,r)=>s+r.voidDeaths+r.unknownDeaths,0);
  return kills+other===deaths?rows.map(r=>({...r})):[];
 }
+export function f4ProjectedPaintColumn(rows,byActor){
+ if(!byActor||!rows.length||!rows.every(({id})=>Object.hasOwn(byActor,id)&&
+    Number.isFinite(byActor[id])&&byActor[id]>=0))return null;
+ return rows.map(({id})=>{
+  const area=byActor[id];
+  return area===0?'0':area<.1?'<0.1':area.toFixed(1);
+ });
+}
 const F4_MATCH_FLOW_CSS="\n.f4-flow-picker[hidden],.f4-flow-stats[hidden],.f4-flow-tile[hidden]{display:none!important}\n.f4-flow-picker{pointer-events:auto;margin:8px 0 14px;text-align:left}\n.f4-flow-heading{font:750 11px/1.4 system-ui;color:#d8e6ed;margin:0 0 6px}\n.f4-flow-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}\n.f4-flow-weapon{pointer-events:auto;min-width:0;min-height:48px;box-sizing:border-box;padding:5px 6px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;border:1px solid #7298aa66;border-radius:7px;background:#102c3b;color:#f3f9fc;text-align:left;cursor:pointer;font:650 11px/1.2 system-ui;overflow-wrap:anywhere}\n.f4-flow-class{color:#b6ceda;font-size:9px}\n.f4-flow-weapon[aria-pressed=\"true\"]{border-color:#9df3ff;background:#215468;box-shadow:inset 0 0 0 1px #9df3ff}\n.f4-flow-weapon[aria-pressed=\"true\"] .f4-flow-class{color:#d7ffff}\n.f4-flow-weapon:focus-visible{outline:3px solid #ffd269;outline-offset:1px}\n.f4-flow-weapon:disabled{cursor:default;opacity:.6}\n.f4-flow-stats{margin:14px 0 8px;padding:14px;border:1px solid #79a5b755;border-radius:10px;background:#102635;color:#eaf4f9;font:650 12px/1.4 system-ui}\n.f4-flow-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:9px}\n.f4-flow-tile{display:flex;flex-direction:column;gap:5px;padding:9px;border-radius:6px;background:#071c29}\n.f4-flow-tile strong{font-size:24px;font-weight:850;font-variant-numeric:tabular-nums}\n.f4-flow-tile span,.f4-flow-note{color:#bed0da;font-size:11px}\n.f4-flow-note{margin-top:9px}\n@media(max-width:380px){.f4-flow-choices{grid-template-columns:repeat(2,minmax(0,1fr))}}\n\n.f4-flow-weapon[hidden],.f4-flow-note[hidden],.f4-flow-controls[hidden]{display:none!important}\n.f4-flow-icon{display:block;width:100%;height:28px;color:#a8dbe6;flex:none}\n.f4-flow-weapon[aria-pressed=\"true\"] .f4-flow-icon{color:#e3fbff}\n.f4-flow-controls{margin:8px 0;padding:9px 10px;border:1px solid #779cac55;border-radius:8px;color:#e4f1f6;background:#0b2330;font:600 11px/1.55 system-ui}\n.f4-flow-controls strong{display:block;font-size:12px;margin-bottom:3px}\n.f4-flow-controls span{display:block}\n.f4-flow-export{width:100%;margin:8px 0;align-items:center;text-align:center;min-height:40px}\n";
 // Player-controlled export; never advances or certifies a match.
 // Compact authored silhouettes: weapon identity only, never range or damage.
@@ -278,23 +286,29 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
   select.addEventListener('change',sync);
  }
  let lastRoster='';
- const renderRoster=rows=>{
-  const data=f4CombatRosterRows(rows),key=JSON.stringify(data);
+ const renderRoster=(rows,byActor)=>{
+  const data=f4CombatRosterRows(rows).sort((a,b)=>a.team.localeCompare(b.team));
+  const paint=f4ProjectedPaintColumn(data,byActor),key=JSON.stringify([data,paint]);
   hide(roster,!data.length);if(key===lastRoster)return;lastRoster=key;
   roster.replaceChildren();if(!data.length)return;
   const title=make('h3','f4-flow-heading');title.textContent='全8人の実戦績 · 撃破 / デス';roster.append(title);
   const table=doc.createElement('table');table.style.cssText='width:100%;border-collapse:collapse;text-align:left;font:600 11px/1.6 system-ui';
-  const header=table.createTHead().insertRow();for(const label of ['選手','ブキ','撃破','デス','落下','不明']){const th=doc.createElement('th');th.scope='col';th.textContent=label;header.append(th);}
-  const body=table.createTBody();for(const team of ['A','B'])for(const r of data.filter(r=>r.team===team)){
+  const header=table.createTHead().insertRow();for(const label of ['選手','ブキ','撃破','デス','落下','不明',...(paint?['塗り m²']:[])]){const th=doc.createElement('th');th.scope='col';th.textContent=label;header.append(th);}
+  const body=table.createTBody();for(const [i,r] of data.entries()){
    const row=body.insertRow();row.style.borderTop='1px solid #79a5b744';
-   for(const value of [team+' · '+(r.id==='human'?'自分':r.id),r.weapon,r.kills,r.deaths,r.voidDeaths,r.unknownDeaths])row.insertCell().textContent=String(value);
+   for(const value of [r.team+' · '+(r.id==='human'?'自分':r.id),r.weapon,r.kills,r.deaths,r.voidDeaths,r.unknownDeaths,...(paint?[paint[i]]:[])])row.insertCell().textContent=String(value);
   }roster.append(table);
+  if(paint){
+   const note=make('p','f4-flow-note');
+   note.textContent='塗りは床・坂で取得した面積の累計（塗り返し含む）。終了時のナワバリ得点とは異なります。';
+   roster.append(note);
+  }
  };
  const renderStats=frame=>{
   const visible=frame.playerView===true&&frame.matchState==='TIME_UP'&&!frame.stopped&&!finish.hidden&&
    finish.dataset.t21B59State==='FINISHED'&&!!scroll;
   const data=visible?f4MatchStats(frame.matchSummary):[];
-  renderRoster(visible?frame.matchSummary?.combatRoster:null);
+  renderRoster(visible?frame.matchSummary?.combatRoster:null,frame.matchSummary?.projectedPaintM2ByActor);
   hide(stats,!data.length);
   if(!data.length)return;
   for(const {label,value} of data){

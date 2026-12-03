@@ -23,6 +23,7 @@ import {PlayerResources} from '../combat/PlayerResources';
 import {ThirdPersonCamera,sourceRegisteredPaintHitActive} from '../camera/ThirdPersonCamera';
 import {GAME_CONFIG} from '../config/game/gameConfig';
 import {FixedStepClock} from '../core/FixedStepClock';
+import {F4MatchPaintLedger} from '../ink/F4MatchPaintLedger';
 import {NativeSourceRoundClock,NATIVE_SOURCE_TICK_RATE} from './NativeSourceRoundClock';
 import {PerformanceStats} from '../core/PerformanceStats';
 import {GameFeedback} from '../feedback/GameFeedback';
@@ -763,6 +764,7 @@ export class UndertowF3PlayablePreviewApp{
  private radarVisible=true;
  private matchState:'STAGING'|'PLAYING'|'TIME_UP'='STAGING';
  private readonly roundClock=new NativeSourceRoundClock();
+ private readonly f4MatchPaint=new F4MatchPaintLedger();
  private get remainingSeconds():number{return this.roundClock.remainingSeconds;}
  private humanSplats=0;
  private humanRespawns=0;
@@ -954,6 +956,11 @@ export class UndertowF3PlayablePreviewApp{
   this.coordinator=new PaintCoordinator(this.ink,this.atlas,this.stats,
    (event,changedCells,raster)=>{
     this.b23InkFeedback.accept(event,changedCells,raster);
+    // The terminal fixed step applies paint before the score is frozen.
+    // The raster supplies no new projected area after that freeze.
+    if(this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe&&!this.stopReason&&
+       this.roundClock.tick>0&&(this.matchState==='PLAYING'||this.matchState==='TIME_UP'))
+     this.f4MatchPaint.observe(event,raster);
     if(this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe&&event.source===PaintSource.Human&&
        event.type!==PaintEventType.Debug){
      const surface=this.ink.getSurface(event.surfaceId);
@@ -6600,7 +6607,8 @@ export class UndertowF3PlayablePreviewApp{
   this.f4SpecialLife=1;
   this.f4HumanDeathTick=null;
   this.f4HumanLifePairs.length=0;
-   this.f4HumanPlay=this.newF4HumanPlay();
+  this.f4HumanPlay=this.newF4HumanPlay();
+  this.f4MatchPaint.reset();
   this.f4FloorRasterEvidence.length=0;this.f4DeniedFloorRasterEvidence.length=0;
   this.f4WallRasterEvidence.length=0;
   this.f4SpecialSecondaryHeld=false;
@@ -10796,6 +10804,7 @@ export class UndertowF3PlayablePreviewApp{
        splats:this.stats.cpuSplats,respawns:this.stats.cpuRespawns,
        transitions:this.b367Timeline.nativeF4LifeTransitions()},
       combatRoster:this.cpu.f4CombatSummary(this.projectiles.currentPlayerWeapon.id),
+      projectedPaintM2ByActor:this.f4MatchPaint.read(),
       combatTotals:{cpuShots:this.stats.cpuShots,cpuCombatHits:this.stats.cpuCombatHits,
        humanShots:this.stats.shotsFired},
       projectile:this.projectiles.f4ActualEnemyProjectileEvidence(),aim:this.cpu.f4AimEvidenceSnapshot(),
@@ -10820,6 +10829,7 @@ export class UndertowF3PlayablePreviewApp{
      directHits:state.humanCpuDirectHits,directSplats:state.humanCpuDirectSplats,
      attributedSplats:this.cpu.f4HumanSplatSummary(),
      combatRoster:this.cpu.f4CombatSummary(f4Weapon.id),
+     projectedPaintM2ByActor:this.f4MatchPaint.read(),
      deaths:state.humanSplats,respawns:state.humanRespawns,
      changedCells:state.b23HumanInkFeedback.humanChangedCells
     }:null,
