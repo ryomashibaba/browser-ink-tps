@@ -1,7 +1,7 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {f4CanChooseReplayWeapon} from './F4MatchFlowExtras.mjs';
 import {UndertowF3PlayablePreviewApp} from './UndertowF3PlayablePreviewApp';
-import {sourceF4WholeBootWeapon} from './SourcePlayPortal';
+import {sourceF4WholeBootWeapon,sourcePlayPortalReturnUrl} from './SourcePlayPortal';
 import {DEFAULT_WEAPON_ID,WEAPON_ORDER} from '../weapons/WeaponCatalog';
 
 const f4='http://127.0.0.1:4176/?t21Play=preview&t21QaDrive=source&t21W10B183=firstDropPlay&'+
@@ -20,6 +20,7 @@ const make=()=>{
  const app=Object.assign(Object.create(UndertowF3PlayablePreviewApp.prototype) as {
   replayF4WithAnotherWeapon(weapon:string):boolean;
   restart():void;
+  leaveFinishedSourceForMenu():boolean;
  }, {
   b203FullRound:true,f4ProvisionalTurfRequested:true,f4SpecialProbe:false,f4WholeCpuConnected:true,
   paused:true,matchState:'TIME_UP',stopReason:null as string|null,
@@ -76,6 +77,34 @@ describe('F4 end-of-match choose a new weapon',()=>{
    page.dispatchEvent(new Event('pageshow'));
    expect(app.replayF4WithAnotherWeapon('needle-smg')).toBe(true);
   }
+ });
+
+ it('leaving for the canonical mode menu cannot race a rematch or strand the restored result',()=>{
+  const {app,location,page,finish}=make();
+  const menu=sourcePlayPortalReturnUrl(location.href);
+  expect(menu).not.toBeNull();
+  finish.hidden=true;
+  expect(app.leaveFinishedSourceForMenu()).toBe(false);
+  finish.hidden=false;
+  expect(app.leaveFinishedSourceForMenu()).toBe(true);
+  expect(app.replayF4WithAnotherWeapon(DEFAULT_WEAPON_ID)).toBe(false);
+  app.restart();
+  expect(location.assign.mock.calls).toEqual([[menu]]);
+  expect(location.reload).not.toHaveBeenCalled();
+  page.dispatchEvent(new Event('pageshow'));
+  expect(app.replayF4WithAnotherWeapon(DEFAULT_WEAPON_ID)).toBe(true);
+  expect(app.leaveFinishedSourceForMenu()).toBe(false);
+  expect(app.matchState).toBe('TIME_UP');
+ });
+
+ it('leaving and both replay actions reject foreign pointer lock',()=>{
+  const {app,doc,location}=make();
+  doc.pointerLockElement={};
+  app.restart();
+  expect(app.leaveFinishedSourceForMenu()).toBe(false);
+  expect(app.replayF4WithAnotherWeapon(DEFAULT_WEAPON_ID)).toBe(false);
+  expect(location.assign).not.toHaveBeenCalled();
+  expect(location.reload).not.toHaveBeenCalled();
  });
 
  it('allows a new choice after browser navigation is refused and never clears old results',()=>{

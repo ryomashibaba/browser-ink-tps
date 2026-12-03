@@ -376,7 +376,7 @@ export class UndertowF3PlayablePreviewApp{
  private get f4ProvisionalTurfEnabled():boolean{return this.f4ProvisionalTurfRequested&&this.b203FullRound;}
  private f4WholeStudyNav:RecastStageNavigation|null=null;
  private f4WholeCpuConnected=false;
- private finishedReplayNavigationPending=false;
+ private finishedResultNavigationPending=false;
  /** F4-only read-only triangle centroids for genuine human WASD review.
   * These steering points are not certified human collision or navigation. */
  private readonly f4HumanResearchGuide:ReturnType<typeof t21F4PlayableCorridorGuide>|null;
@@ -2744,12 +2744,7 @@ export class UndertowF3PlayablePreviewApp{
     'padding:12px;border-radius:9px;background:#17394d;'+
     'color:#e5faff;border:1px solid #75cbd9;cursor:pointer;'+
     'font:800 12px system-ui';
-   endMenu.addEventListener('click',()=>{
-    if(this.matchState!=='TIME_UP'||this.stopReason||
-       document.pointerLockElement===this.canvas||
-       this.survey.snapshot().active||this.galleryIndex>=0)return;
-    endMenu.disabled=true;window.location.assign(sourceModeMenu);
-   });
+   endMenu.addEventListener('click',()=>this.leaveFinishedSourceForMenu());
    this.b58SessionBoard.finish.querySelector('#t21-f3-b59-restart')
     ?.parentElement?.appendChild(endMenu);
   }
@@ -6507,7 +6502,7 @@ export class UndertowF3PlayablePreviewApp{
   return {
    href:window.location.href,matchState:this.matchState,
    stopped:!!this.stopReason,
-   pointerLocked:document.pointerLockElement===this.canvas,
+   pointerLocked:document.pointerLockElement!==null,
    nativeTick:this.clock.tick,timeRemainingSeconds:this.remainingSeconds,
    localOriginalF4Round:this.f4ResearchMode&&this.f4OriginalCorridorsPresent&&
     this.f4HumanOriginalReturnGuide!==null&&!this.f4WholeTrimeshRequested,
@@ -6519,7 +6514,7 @@ export class UndertowF3PlayablePreviewApp{
    finishedVisible:!finish.hidden&&finish.style.display!=='none'&&
     finish.dataset.t21B59State==='FINISHED',
    canClick:!!replay&&!replay.disabled&&!replay.hidden&&replay.style.display!=='none'&&
-    !this.finishedReplayNavigationPending&&!this.survey.snapshot().active&&this.galleryIndex<0
+    !this.finishedResultNavigationPending&&!this.survey.snapshot().active&&this.galleryIndex<0
   };
  }
  private f4FinishedWeaponReplayHref(weaponId:string):string|null{
@@ -6531,14 +6526,22 @@ export class UndertowF3PlayablePreviewApp{
   if(weaponId===this.projectiles.currentPlayerWeapon.id)return false;
   const next=this.f4FinishedWeaponReplayHref(weaponId);
   if(!next)return false;
-  return this.navigateFinishedSourceReplay(next);
+  return this.navigateFinishedSourceResult(next);
  }
- /** Both the R/button path and the alternate-kit selector claim navigation
-  * once. More input may arrive before the browser leaves the old result. */
- private navigateFinishedSourceReplay(next:string):boolean{
-  if(this.finishedReplayNavigationPending)return false;
-  this.finishedReplayNavigationPending=true;
-  const restore=()=>{this.finishedReplayNavigationPending=false;};
+ private leaveFinishedSourceForMenu():boolean{
+  const finish=this.b58SessionBoard.finish;
+  if(!this.b203FullRound||this.matchState!=='TIME_UP'||this.stopReason||
+     document.pointerLockElement!==null||this.survey.snapshot().active||this.galleryIndex>=0||
+     finish.hidden||finish.style.display==='none'||finish.dataset.t21B59State!=='FINISHED')return false;
+  const menu=sourcePlayPortalReturnUrl(window.location.href);
+  return menu!==null&&this.navigateFinishedSourceResult(menu);
+ }
+ /** The same-kit controls, alternate-kit picker and return menu claim one
+  * navigation. Neither a browser refusal nor back navigation consumes it. */
+ private navigateFinishedSourceResult(next:string):boolean{
+  if(this.finishedResultNavigationPending)return false;
+  this.finishedResultNavigationPending=true;
+  const restore=()=>{this.finishedResultNavigationPending=false;};
   window.addEventListener('pageshow',restore,{once:true});
   try{
    // Rebuild the native world; don't reset old actors, ink, ticks or score.
@@ -6565,7 +6568,7 @@ export class UndertowF3PlayablePreviewApp{
     ...evidence,weaponId:this.projectiles.currentPlayerWeapon.id
    });
    if(fresh){
-    this.navigateFinishedSourceReplay(fresh);
+    this.navigateFinishedSourceResult(fresh);
     return;
    }
    // Keep independently gated historical non-portal SOURCE research.
