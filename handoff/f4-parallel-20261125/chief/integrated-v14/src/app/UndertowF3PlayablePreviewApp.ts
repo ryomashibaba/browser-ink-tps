@@ -2378,21 +2378,8 @@ export class UndertowF3PlayablePreviewApp{
    }
    // B389: apply only a legal existing B378 kit in a fresh STAGING
    // world. This changes no CPU, stage, native tick, paint or clock.
-   const replayKit=this.f4WholeTrimeshRequested?sourceF4WholeBootWeapon(location.href):
-    b389NativeBootWeapon(new URLSearchParams(location.search));
-   const allowed=replayKit?eligibleB378SourcePracticeWeapon({
-    requestedId:replayKit,fullSource180Seconds:this.b203FullRound,
-    firstPointerAlreadyLocked:this.b203EverLockedRealPointer,
-    realPointerLocked:document.pointerLockElement===this.canvas,
-    matchState:this.matchState,stopReason:this.stopReason,
-    sourceShooterBenchmark:false
-   }):null;
-   if(allowed){
-    this.projectiles.setPlayerWeapon(allowed);
-    this.stats.playerSubWeaponName=subWeaponProfile(
-     this.sourceWeaponKit(allowed).sub).displayName;
-    choose.dataset.b389NativeReplayKit='VERIFIED_PREGAME_SELECTION';
-   }else choose.dataset.b389NativeReplayKit='NONE';
+   choose.dataset.b389NativeReplayKit=this.applySourceBootReplayKit(location.href)?
+    'VERIFIED_PREGAME_SELECTION':'NONE';
    choose.value=this.projectiles.currentPlayerWeapon.id;
    choose.addEventListener('change',()=>{
     const approved=eligibleB378SourcePracticeWeapon({
@@ -6544,6 +6531,23 @@ export class UndertowF3PlayablePreviewApp{
     !this.finishedResultNavigationPending&&!this.survey.snapshot().active&&this.galleryIndex<0
   };
  }
+ private applySourceBootReplayKit(href:string):boolean{
+  const url=new URL(href);
+  const replayKit=this.f4WholeTrimeshRequested?sourceF4WholeBootWeapon(href):
+   b389NativeBootWeapon(url.searchParams);
+  const allowed=replayKit?eligibleB378SourcePracticeWeapon({
+   requestedId:replayKit,fullSource180Seconds:this.b203FullRound,
+   firstPointerAlreadyLocked:this.b203EverLockedRealPointer,
+   realPointerLocked:document.pointerLockElement===this.canvas,
+   matchState:this.matchState,stopReason:this.stopReason,
+   sourceShooterBenchmark:url.searchParams.has('t21W10B343')
+  }):null;
+  if(!allowed)return false;
+  this.projectiles.setPlayerWeapon(allowed);
+  this.stats.playerSubWeaponName=subWeaponProfile(this.sourceWeaponKit(allowed).sub).displayName;
+  return true;
+ }
+
  private f4FinishedWeaponReplayHref(weaponId:string):string|null{
   if(!this.f4ProvisionalTurfEnabled||this.f4SpecialProbe||!this.f4WholeCpuConnected||
      this.matchState!=='TIME_UP'||!this.paused||document.pointerLockElement!==null)return null;

@@ -1,8 +1,11 @@
+import f4EntryHtml from '../../play-f4.html?raw';
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {f4CanChooseReplayWeapon} from './F4MatchFlowExtras.mjs';
 import {UndertowF3PlayablePreviewApp} from './UndertowF3PlayablePreviewApp';
 import {sourceF4WholeBootWeapon,sourcePlayPortalReturnUrl,SOURCE_PLAY_WEAPON_STORAGE_KEY} from './SourcePlayPortal';
 import {DEFAULT_WEAPON_ID,WEAPON_ORDER} from '../weapons/WeaponCatalog';
+import {NativeSourceRoundClock} from './NativeSourceRoundClock';
+import {subWeaponProfile,weaponKit} from '../weapons/WeaponKitCatalog';
 
 const f4='http://127.0.0.1:4176/?t21Play=preview&t21QaDrive=source&t21W10B183=firstDropPlay&'+
  't21W10B192=humanCombat&t21W10B203=fullRound&t21W10B441=sourceFrontline&t21W10B448=realA3Front&'+
@@ -152,4 +155,72 @@ describe('F4 end-of-match choose a new weapon',()=>{
    expect(context.location.reload).not.toHaveBeenCalled();
   }
  });
+ it('hands an accepted F4 result kit to fresh STAGING, not the finished match',()=>{
+  const old=make();
+  const entry=f4EntryHtml
+   .match(/<script type="module">([\s\S]*?)<\/script>/)?.[1];
+  if(!entry)throw Error('missing F4 entry module');
+  const entryLocation=Object.assign(new URL('http://127.0.0.1:4176/play-f4.html'),
+   {replace:(href:string)=>{old.location.href=href;}});
+  const map=new Map([['t21F4SpecialProbe','physical']]);
+  const entryPoint=new Function('URL','window','document','dev',
+   entry.replace('import.meta.env?.DEV===true','dev'));
+  const tab={location:entryLocation,sessionStorage:{setItem:(k:string,v:string)=>map.set(k,v),
+   getItem:(k:string)=>map.get(k)??null,removeItem:(k:string)=>map.delete(k)}};
+  const entryDom={getElementById:()=>({textContent:''})};
+  entryPoint(URL,tab,entryDom,false);
+  expect(map.has('t21F4ProvisionalTurf')).toBe(false);
+  entryPoint(URL,tab,entryDom,true);
+  expect(old.location.href).toBe(f4);
+  expect(map.get('t21F4ProvisionalTurf')).toBe('on');
+  expect(map.has('t21F4SpecialProbe')).toBe(false);
+  const kit='canopy-guard';
+  const finishedClock=new NativeSourceRoundClock();
+  for(let i=0;i<10_800;i++)finishedClock.advancePlayingTick();
+  Object.assign(old.app,{roundClock:finishedClock});
+  expect(old.app.replayF4WithAnotherWeapon(kit)).toBe(true);
+  const next=old.location.assign.mock.calls[0]![0];
+  expect(old.app.clock.tick).toBe(10831);
+  expect(finishedClock.tick).toBe(10_800);
+  expect(old.app.projectiles.currentPlayerWeapon.id).toBe(priorWeapon);
+  const staging=Object.create(UndertowF3PlayablePreviewApp.prototype) as {
+   applySourceBootReplayKit(href:string):boolean; acceptNativeCanvasLock():boolean;
+   f4WholeCpuConnected:boolean; f4WholeTrimeshInstalled:boolean;
+   b203EverLockedRealPointer:boolean; paused:boolean; matchState:string; remainingSeconds:number;
+  };
+  const choose=vi.fn();
+  const canvas={dataset:{}};
+  const freshClock=new NativeSourceRoundClock();
+  const stats={playerSubWeaponName:'initial kit'};
+  Object.assign(staging,{clock:{tick:0},roundClock:freshClock,matchState:'STAGING',
+   stopReason:null,paused:true,b203FullRound:true,b203EverLockedRealPointer:false,
+   f4WholeTrimeshRequested:true,f4WholeTrimeshInstalled:false,f4WholeCpuConnected:false,
+   f4ProvisionalTurfRequested:true,f4SpecialProbe:false,f4SharedBombsEnabled:true,
+   canvas,stats,projectiles:{setPlayerWeapon:choose},survey:{snapshot:()=>({active:false})},
+   galleryIndex:-1,ink:{readF4ProvisionalTurf:()=>({status:'LIVE'})},refresh:vi.fn(),
+   refreshB25PaintRun:vi.fn()});
+  const doc={pointerLockElement:null as typeof canvas|null,hidden:false,
+   hasFocus:()=>true,exitPointerLock:vi.fn()};
+  vi.stubGlobal('document',doc);
+  expect(staging.applySourceBootReplayKit(next+'&scoreable=1')).toBe(false);
+  expect(choose).not.toHaveBeenCalled();
+  expect(staging.applySourceBootReplayKit(next)).toBe(true);
+  expect(choose).toHaveBeenCalledExactlyOnceWith(kit);
+  expect(stats.playerSubWeaponName).toBe(subWeaponProfile(weaponKit(kit,true).sub).displayName);
+  expect(staging.remainingSeconds).toBe(180);
+  expect(freshClock.tick).toBe(0);
+  doc.pointerLockElement=canvas;
+  expect(staging.acceptNativeCanvasLock()).toBe(false);
+  expect(doc.exitPointerLock).toHaveBeenCalledOnce();
+  expect(staging.b203EverLockedRealPointer).toBe(false);
+  staging.f4WholeTrimeshInstalled=true;
+  staging.f4WholeCpuConnected=true;
+  expect(staging.acceptNativeCanvasLock()).toBe(true);
+  expect(staging.paused).toBe(false);
+  expect(staging.matchState).toBe('STAGING');
+  expect(freshClock.tick).toBe(0);
+  expect(staging.applySourceBootReplayKit(next)).toBe(false);
+  expect(choose).toHaveBeenCalledTimes(1);
+ });
+
 });
