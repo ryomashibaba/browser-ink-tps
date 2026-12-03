@@ -322,9 +322,14 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
   const body=table.createTBody();
   for(const {seconds,a,b} of data.checkpoints){
    const row=body.insertRow();
-   for(const value of [seconds+'秒',a.toFixed(1)+'%',b.toFixed(1)+'%'])row.insertCell().textContent=value;
+   for(const value of [seconds+'秒',(Math.round(a*10)/10).toFixed(1)+'%',(Math.round(b*10)/10).toFixed(1)+'%'])row.insertCell().textContent=value;
   }
-  timeline.append(title,legend,svg,table);
+  const closing=make('p','f4-flow-note');
+  const delta=data.closingChange;
+  closing.textContent='最後の30秒：'+(!delta?'両チームの差は表示上変わりませんでした。':
+   (delta>0?'自チーム':'相手チーム')+'側へ '+Math.abs(delta).toFixed(1)+' ポイント動きました。')+
+   (data.closingReversal?(data.closingReversal==='A'?'自チーム':'相手チーム')+'が150秒時点の劣勢から逆転。':'');
+  timeline.append(title,closing,legend,svg,table);
  };
  let lastRoster='';
  const renderRoster=(rows,byActor)=>{

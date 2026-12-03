@@ -41,6 +41,16 @@ describe('F4 turf timeline',()=>{
   expect(timeline.read()).toEqual([{tick:900,a:15,b:25}]);
   expect(f4TurfTimelineView(timeline.read())).toBeNull();
  });
+ it('reports the final 30-second swing only from the two verified samples',()=>{
+  const rows=Array.from({length:12},(_,i)=>({tick:(i+1)*900,a:22,b:25}));
+  rows[11]={tick:10800,a:31.2,b:24.7};
+  expect(f4TurfTimelineView(rows)).toMatchObject({closingChange:9.5,closingReversal:'A'});
+  expect(f4TurfTimelineView(rows.map(r=>({...r,a:r.b,b:r.a})))).toMatchObject({
+    closingChange:-9.5,closingReversal:'B',
+  });
+  rows[9]={tick:9000,a:25.01,b:25};
+  expect(f4TurfTimelineView(rows)).toMatchObject({closingChange:6.5,closingReversal:null});
+ });
  it('withholds a chart if any real checkpoint is missing or invalid',()=>{
   const timeline=new F4TurfTimeline();
   for(let i=1;i<=12;i++){
