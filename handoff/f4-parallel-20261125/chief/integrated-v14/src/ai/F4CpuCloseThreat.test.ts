@@ -37,6 +37,21 @@ describe('F4 playable CPU responds to a close threat during its sight cache',()=
       .toEqual({actorId:close.id,target:exposed,rays:2,coverRejects:1});
   });
 
+  it('refreshes a far cache when only a real vertical body sample crosses the close range',()=>{
+    const exposed={x:1.8,y:1.4,z:0};
+    const center={...exposed,y:1.79};
+    const upper={id:'upper',body:center,alternateHitPoints:[exposed]};
+    const enemies=[far,upper];
+    const ray=vi.fn((_from:typeof origin,to:typeof origin)=>to===center);
+    expect(reuseF4PhysicalSight(cache,102,origin,enemies,range,tactics)).toBeNull();
+    expect(chooseF4PhysicalSight(origin,enemies,ray,far.id,range,range,tactics))
+      .toEqual({actorId:upper.id,target:exposed,rays:2,coverRejects:1});
+    const invalid={...upper,alternateHitPoints:[{...exposed,y:1.2}]};
+    expect(reuseF4PhysicalSight(cache,102,origin,[far,invalid],range,tactics)).toEqual(far.body);
+    expect(chooseF4PhysicalSight(origin,enemies,(_from,to)=>to.x!==0,far.id,range,range,tactics).actorId)
+      .toBe(far.id);
+  });
+
   it('does not break stable caches for distance, unreachable samples, or other sight modes',()=>{
     const vertical={id:'vertical',body:{x:0,y:5,z:0}};
     const impossible={id:'too-close',body:{x:0,y:0,z:.1},

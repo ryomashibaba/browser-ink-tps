@@ -64,15 +64,26 @@ const f4SampleInReach=(origin,body,sample,index,reach)=>{
  const distance=f4Distance(origin,sample);
  return distance>=.2&&distance<=reach;
 };
-function f4TargetOrder(id,d,reach,tactics,retaliating){
+// A legitimate lower/upper body probe can be closer than the center on
+// ramps and drops. These distances only order candidates; the stage ray
+// still checks each sample before it can be selected.
+function f4ClosestSample(origin,c,reach){
+ if(!validPoint(c?.body))return Infinity;
+ const samples=[c.body,...(c.alternateHitPoints??[])];
+ let closest=Infinity;
+ for(const [i,p] of samples.entries())if(f4SampleInReach(origin,c.body,p,i,reach))
+  closest=Math.min(closest,f4Distance(origin,p));
+ return closest;
+}
+function f4TargetOrder(id,d,closest,reach,tactics,retaliating){
  const profile=tacticalProfiles[tactics?.weaponClass];
  if(!Array.isArray(profile))return {urgent:0,score:d};
  const [ideal,bandWeight,focus]=profile;
  const fraction=d/reach;
  // A threat near the muzzle outranks strategic preferences. The caller's
  // actual stage ray still decides whether that threat is exposed.
- const urgent=d<=f4UrgentRadius(reach)?1:0;
- if(urgent)return {urgent,score:fraction};
+ const urgent=closest<=f4UrgentRadius(reach)?1:0;
+ if(urgent)return {urgent,score:closest/reach};
  const votes=Array.isArray(tactics.allyTargets)?
   tactics.allyTargets.filter(x=>x===id).length:0;
  // One existing ally engagement is useful. Avoid three bots committing to
@@ -90,10 +101,9 @@ function f4TargetOrder(id,d,reach,tactics,retaliating){
 function f4CloseThreatNeedsRefresh(origin,candidates,cached,reach,tactics){
  if(!Object.hasOwn(tacticalProfiles,tactics?.weaponClass??''))return false;
  const radius=f4UrgentRadius(reach);
- if(f4Distance(origin,cached.body)<=radius)return false;
- return candidates.some(c=>c?.id&&c.id!==cached.id&&validPoint(c.body)&&
-  f4Distance(origin,c.body)<=radius&&[c.body,...(c.alternateHitPoints??[])].some(
-   (p,i)=>f4SampleInReach(origin,c.body,p,i,reach)));
+ if(f4ClosestSample(origin,cached,reach)<=radius)return false;
+ return candidates.some(c=>c?.id&&c.id!==cached.id&&
+  f4ClosestSample(origin,c,reach)<=radius);
 }
 
 // F4 terrain is multi-level. A fixed original-source vertical band can
@@ -103,11 +113,12 @@ export function chooseF4PhysicalSight(origin,candidates,blocked,preferred=null,r
  const empty={actorId:null,target:null,rays:0,coverRejects:0};
  if(!validPoint(origin)||!Array.isArray(candidates)||typeof blocked!=='function'||!Number.isFinite(range)||range<=0)return empty;
  const reach=Math.min(32,range),pref=Number.isFinite(preferenceRange)?Math.max(0,Math.min(reach,preferenceRange)):0;
- const ordered=candidates.filter(c=>c?.id&&validPoint(c.body)).map((c,i)=>({c,i,d:f4Distance(c.body,origin)}))
-  .filter(({c})=>[c.body,...(c.alternateHitPoints??[])].some((p,i)=>f4SampleInReach(origin,c.body,p,i,reach)))
+ const ordered=candidates.filter(c=>c?.id&&validPoint(c.body)).map((c,i)=>({
+  c,i,d:f4Distance(c.body,origin),closest:f4ClosestSample(origin,c,reach)
+ })).filter(row=>Number.isFinite(row.closest))
   .map(row=>({
    ...row,retaliating:row.c.id===preferred&&row.d<=pref,
-   order:f4TargetOrder(row.c.id,row.d,reach,tactics,row.c.id===preferred&&row.d<=pref)
+   order:f4TargetOrder(row.c.id,row.d,row.closest,reach,tactics,row.c.id===preferred&&row.d<=pref)
   }))
   .sort((a,b)=>b.order.urgent-a.order.urgent||
    (Object.hasOwn(tacticalProfiles,tactics?.weaponClass??'')?0:Number(b.retaliating)-Number(a.retaliating))||
