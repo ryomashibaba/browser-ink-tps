@@ -59,21 +59,16 @@ const tacticalProfiles=Object.freeze({
 const f4UrgentRadius=reach=>Math.min(2.4,Math.max(.85,reach*.22));
 const validPoint=p=>!!p&&[p.x,p.y,p.z].every(Number.isFinite);
 const f4Distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
-const f4SampleInReach=(origin,body,sample,index,reach)=>{
- if(!validPoint(sample)||(index>0&&(sample.x!==body.x||sample.z!==body.z||Math.abs(sample.y-body.y)>.4)))return false;
+const f4SampleDistance=(origin,body,sample,index,reach)=>{
+ if(!validPoint(sample)||(index>0&&(sample.x!==body.x||sample.z!==body.z||Math.abs(sample.y-body.y)>.4)))return Infinity;
  const distance=f4Distance(origin,sample);
- return distance>=.2&&distance<=reach;
+ return distance>=.2&&distance<=reach?distance:Infinity;
 };
-// A legitimate lower/upper body probe can be closer than the center on
-// ramps and drops. These distances only order candidates; the stage ray
-// still checks each sample before it can be selected.
-function f4ClosestSample(origin,c,reach){
- if(!validPoint(c?.body))return Infinity;
- const samples=[c.body,...(c.alternateHitPoints??[])];
- let closest=Infinity;
- for(const [i,p] of samples.entries())if(f4SampleInReach(origin,c.body,p,i,reach))
-  closest=Math.min(closest,f4Distance(origin,p));
- return closest;
+// Cache invalidation only needs to know whether a close sample exists.
+function f4HasSampleInReach(origin,c,reach){
+ if(!validPoint(c?.body))return false;
+ return Number.isFinite(f4SampleDistance(origin,c.body,c.body,0,reach))||
+  (c.alternateHitPoints??[]).some((point,i)=>Number.isFinite(f4SampleDistance(origin,c.body,point,i+1,reach)));
 }
 function f4LongerTargetScore(id,d,reach,tactics,retaliating){
  const profile=tacticalProfiles[tactics?.weaponClass];
@@ -101,7 +96,7 @@ function f4CloseThreatNeedsRefresh(origin,candidates,cachedId,reusedPoint,reach,
  // on the same actor may be covered and cannot keep a farther aim cached.
  if(f4Distance(origin,reusedPoint)<=radius)return false;
  return candidates.some(c=>c?.id&&c.id!==cachedId&&
-  f4ClosestSample(origin,c,reach)<=radius);
+  f4HasSampleInReach(origin,c,radius));
 }
 
 // F4 terrain is multi-level. A fixed original-source vertical band can
@@ -113,19 +108,29 @@ export function chooseF4PhysicalSight(origin,candidates,blocked,preferred=null,r
  const reach=Math.min(32,range),pref=Number.isFinite(preferenceRange)?Math.max(0,Math.min(reach,preferenceRange)):0;
  const playsF4=Object.hasOwn(tacticalProfiles,tactics?.weaponClass??'');
  const urgentRadius=f4UrgentRadius(reach);
- const rows=candidates.filter(c=>c?.id&&validPoint(c.body)).map((c,i)=>({
-  c,i,d:f4Distance(c.body,origin),closest:f4ClosestSample(origin,c,reach)
- })).filter(row=>Number.isFinite(row.closest))
-  .map(row=>({...row,retaliating:row.c.id===preferred&&row.d<=pref}));
+ // Collect legal points once per decision. The two actual ray phases
+ // never recompute these distances or retry duplicate hit-volume points.
+ const rows=[];
+ for(const [i,c] of candidates.entries()){
+  if(!c?.id||!validPoint(c.body))continue;
+  const d=f4Distance(c.body,origin),points=[],vertical=new Set();
+  let closest=Infinity;
+  for(const [index,point] of [c.body,...(c.alternateHitPoints??[])].entries()){
+   const distance=f4SampleDistance(origin,c.body,point,index,reach);
+   if(!Number.isFinite(distance)||vertical.has(point.y))continue;
+   vertical.add(point.y);points.push({point,distance});
+   closest=Math.min(closest,distance);
+  }
+  if(points.length)rows.push({c,i,d,points,closest,retaliating:c.id===preferred&&d<=pref});
+ }
  let rays=0,coverRejects=0;
  const probe=(list,phase)=>{
-  for(const {c} of list){
-   for(const [i,p] of [c.body,...(c.alternateHitPoints??[])].entries()){
-    if(!f4SampleInReach(origin,c.body,p,i,reach))continue;
-    if(phase!=='all'&&((f4Distance(origin,p)<=urgentRadius)!==(phase==='urgent')))continue;
+  for(const {c,points} of list){
+   for(const {point,distance} of points){
+    if(phase!=='all'&&((distance<=urgentRadius)!==(phase==='urgent')))continue;
     rays++;
-    if(blocked(origin,p)){coverRejects++;continue;}
-    return {actorId:c.id,target:p,rays,coverRejects};
+    if(blocked(origin,point)){coverRejects++;continue;}
+    return {actorId:c.id,target:point,rays,coverRejects};
    }
   }
   return null;

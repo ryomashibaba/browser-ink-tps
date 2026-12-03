@@ -81,6 +81,16 @@ describe('F4 playable CPU responds to a close threat during its sight cache',()=
       .toEqual({actorId:alternate.id,target:farther,rays:3,coverRejects:2});
   });
 
+  it('raychecks each coordinate once even if center and alternate probes repeat',()=>{
+    const covered={...close.body};
+    const visible={...covered,y:.3};
+    const repeated={...close,alternateHitPoints:[covered,{...covered},visible,{...visible}]};
+    const ray=vi.fn((_from:typeof origin,to:typeof origin)=>to.y===0&&to.x===close.body.x);
+    expect(chooseF4PhysicalSight(origin,[repeated,far],ray,null,range,range,tactics))
+      .toEqual({actorId:close.id,target:visible,rays:2,coverRejects:1});
+    expect(ray.mock.calls.map(([,to])=>to)).toEqual([close.body,visible]);
+  });
+
   it('does not break stable caches for distance, unreachable samples, or other sight modes',()=>{
     const vertical={id:'vertical',body:{x:0,y:5,z:0}};
     const impossible={id:'too-close',body:{x:0,y:0,z:.1},
