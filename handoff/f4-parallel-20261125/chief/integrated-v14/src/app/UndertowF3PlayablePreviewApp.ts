@@ -6548,8 +6548,10 @@ export class UndertowF3PlayablePreviewApp{
  private replayF4WithAnotherWeapon(weaponId:string):boolean{
   if(weaponId===this.projectiles.currentPlayerWeapon.id)return false;
   const next=this.f4FinishedWeaponReplayHref(weaponId);
-  if(!next)return false;
-  return this.navigateFinishedSourceResult(next);
+  if(!next||!this.navigateFinishedSourceResult(next))return false;
+  try{sourcePlayStoreWeaponSelection(window.localStorage,weaponId);}
+  catch{/* Storage is optional; the fresh world still uses its validated URL. */}
+  return true;
  }
  private leaveFinishedSourceForMenu():boolean{
   const finish=this.b58SessionBoard.finish;

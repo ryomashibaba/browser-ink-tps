@@ -1,7 +1,7 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {f4CanChooseReplayWeapon} from './F4MatchFlowExtras.mjs';
 import {UndertowF3PlayablePreviewApp} from './UndertowF3PlayablePreviewApp';
-import {sourceF4WholeBootWeapon,sourcePlayPortalReturnUrl} from './SourcePlayPortal';
+import {sourceF4WholeBootWeapon,sourcePlayPortalReturnUrl,SOURCE_PLAY_WEAPON_STORAGE_KEY} from './SourcePlayPortal';
 import {DEFAULT_WEAPON_ID,WEAPON_ORDER} from '../weapons/WeaponCatalog';
 
 const f4='http://127.0.0.1:4176/?t21Play=preview&t21QaDrive=source&t21W10B183=firstDropPlay&'+
@@ -15,8 +15,8 @@ const make=()=>{
   querySelector:()=>replay};
  const doc={pointerLockElement:null as object|null};
  const location={href:f4+'&t21W10B389='+priorWeapon,assign:vi.fn<(href:string)=>void>(),reload:vi.fn()};
- const page=new EventTarget();
- vi.stubGlobal('document',doc);vi.stubGlobal('window',Object.assign(page,{location}));
+ const page=new EventTarget(),storage={setItem:vi.fn()};
+ vi.stubGlobal('document',doc);vi.stubGlobal('window',Object.assign(page,{location,localStorage:storage}));
  const app=Object.assign(Object.create(UndertowF3PlayablePreviewApp.prototype) as {
   replayF4WithAnotherWeapon(weapon:string):boolean;
   restart():void;
@@ -31,7 +31,7 @@ const make=()=>{
  });
  // An own property permits the same test on the legacy base and with the round-clock patch.
  Object.defineProperty(app,'remainingSeconds',{value:0});
- return {app,doc,finish,replay,location,page};
+ return {app,doc,finish,replay,location,page,storage};
 };
 afterEach(()=>vi.unstubAllGlobals());
 
@@ -48,9 +48,10 @@ describe('F4 end-of-match choose a new weapon',()=>{
 
  it('navigates each alternate real kit without changing the finished world',()=>{
   for(const next of WEAPON_ORDER.filter(id=>id!==priorWeapon)){
-   const {app,location}=make();
+   const {app,location,storage}=make();
    expect(app.replayF4WithAnotherWeapon(next)).toBe(true);
    expect(location.assign).toHaveBeenCalledTimes(1);
+   expect(storage.setItem).toHaveBeenCalledExactlyOnceWith(SOURCE_PLAY_WEAPON_STORAGE_KEY,next);
    expect(location.reload).not.toHaveBeenCalled();
    const url=location.assign.mock.calls[0]![0];
    expect(sourceF4WholeBootWeapon(url)).toBe(next===DEFAULT_WEAPON_ID?null:next);
@@ -65,13 +66,14 @@ describe('F4 end-of-match choose a new weapon',()=>{
 
  it('commits only the first explicit new-world intent across the result button and alternate picker',()=>{
   for(const alternateFirst of [false,true]){
-   const {app,location,page}=make();
+   const {app,location,page,storage}=make();
    if(alternateFirst)expect(app.replayF4WithAnotherWeapon(DEFAULT_WEAPON_ID)).toBe(true);
    else app.restart();
    app.restart();
    expect(app.replayF4WithAnotherWeapon('needle-smg')).toBe(false);
    expect(location.reload).toHaveBeenCalledTimes(alternateFirst?0:1);
    expect(location.assign).toHaveBeenCalledTimes(alternateFirst?1:0);
+   expect(storage.setItem).toHaveBeenCalledTimes(alternateFirst?1:0);
    expect(app.projectiles.currentPlayerWeapon.id).toBe(priorWeapon);
    expect(app.matchState).toBe('TIME_UP');
    page.dispatchEvent(new Event('pageshow'));
@@ -108,12 +110,22 @@ describe('F4 end-of-match choose a new weapon',()=>{
  });
 
  it('allows a new choice after browser navigation is refused and never clears old results',()=>{
-  const {app,location}=make();
+  const {app,location,storage}=make();
   location.assign.mockImplementationOnce(()=>{throw Error('navigation denied');});
   expect(app.replayF4WithAnotherWeapon(DEFAULT_WEAPON_ID)).toBe(false);
+  expect(storage.setItem).not.toHaveBeenCalled();
   expect(app.replayF4WithAnotherWeapon('needle-smg')).toBe(true);
+  expect(storage.setItem).toHaveBeenCalledExactlyOnceWith(SOURCE_PLAY_WEAPON_STORAGE_KEY,'needle-smg');
   expect(app.clock.tick).toBe(10831);
   expect(app.matchState).toBe('TIME_UP');
+ });
+
+ it('can boot the selected kit even when browser storage cannot be reached',()=>{
+  const {app,location,page}=make();
+  Object.defineProperty(page,'localStorage',{get:()=>{throw Error('storage disabled');}});
+  expect(app.replayF4WithAnotherWeapon('needle-smg')).toBe(true);
+  const url=location.assign.mock.calls[0]![0];
+  expect(sourceF4WholeBootWeapon(url)).toBe('needle-smg');
  });
 
  it('does not navigate for forged, same-kit, unsafe, live, locked or stopped requests',()=>{
