@@ -332,21 +332,27 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
   timeline.append(title,closing,legend,svg,table);
  };
  let lastRoster='';
- const renderRoster=(rows,byActor)=>{
+ const renderRoster=(rows,byActor,closingByActor)=>{
   const data=f4CombatRosterRows(rows).sort((a,b)=>a.team.localeCompare(b.team));
-  const paint=f4ProjectedPaintColumn(data,byActor),key=JSON.stringify([data,paint]);
+  const paint=f4ProjectedPaintColumn(data,byActor),closing=f4ProjectedPaintColumn(data,closingByActor);
+  const key=JSON.stringify([data,paint,closing]);
   hide(roster,!data.length);if(key===lastRoster)return;lastRoster=key;
   roster.replaceChildren();if(!data.length)return;
   const title=make('h3','f4-flow-heading');title.textContent='全8人の実戦績 · 撃破 / デス';roster.append(title);
   const table=doc.createElement('table');table.style.cssText='width:100%;border-collapse:collapse;text-align:left;font:600 11px/1.6 system-ui';
-  const header=table.createTHead().insertRow();for(const label of ['選手','ブキ','撃破','デス','落下','不明',...(paint?['塗り m²']:[])]){const th=doc.createElement('th');th.scope='col';th.textContent=label;header.append(th);}
+  const header=table.createTHead().insertRow();for(const label of ['選手','ブキ','撃破','デス','落下','不明',...(paint?['塗り m²']:[]),...(closing?['終盤の差 m²']:[])]){const th=doc.createElement('th');th.scope='col';th.textContent=label;header.append(th);}
   const body=table.createTBody();for(const [i,r] of data.entries()){
    const row=body.insertRow();row.style.borderTop='1px solid #79a5b744';
-   for(const value of [r.team+' · '+(r.id==='human'?'自分':r.id),r.weapon,r.kills,r.deaths,r.voidDeaths,r.unknownDeaths,...(paint?[paint[i]]:[])])row.insertCell().textContent=String(value);
+   for(const value of [r.team+' · '+(r.id==='human'?'自分':r.id),r.weapon,r.kills,r.deaths,r.voidDeaths,r.unknownDeaths,...(paint?[paint[i]]:[]),...(closing?[closing[i]]:[])])row.insertCell().textContent=String(value);
   }roster.append(table);
   if(paint){
    const note=make('p','f4-flow-note');
    note.textContent='塗りは床・坂で取得した面積の累計（塗り返し含む）。終了時のナワバリ得点とは異なります。';
+   roster.append(note);
+  }
+  if(closing){
+   const note=make('p','f4-flow-note');
+   note.textContent='終盤の差は、最後の30秒に塗り手を確認できた塗りが自チーム側に動かした差。中立床の取得は1倍、相手からの塗り返しは2倍。個人得点や最終順位ではありません。';
    roster.append(note);
   }
  };
@@ -355,7 +361,8 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
    finish.dataset.t21B59State==='FINISHED'&&!!scroll;
   const data=visible?f4MatchStats(frame.matchSummary):[];
   renderTimeline(visible?frame.matchSummary?.turfTimeline:null,frame.score);
-  renderRoster(visible?frame.matchSummary?.combatRoster:null,frame.matchSummary?.projectedPaintM2ByActor);
+  renderRoster(visible?frame.matchSummary?.combatRoster:null,frame.matchSummary?.projectedPaintM2ByActor,
+   frame.score?.status==='FINAL'?frame.matchSummary?.closingLeadGainM2ByActor:null);
   hide(stats,!data.length);
   if(!data.length)return;
   for(const {label,value} of data){

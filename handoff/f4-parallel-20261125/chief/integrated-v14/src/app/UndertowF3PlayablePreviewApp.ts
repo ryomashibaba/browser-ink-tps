@@ -964,7 +964,7 @@ export class UndertowF3PlayablePreviewApp{
     // The raster supplies no new projected area after that freeze.
     if(this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe&&!this.stopReason&&
        this.roundClock.tick>0&&(this.matchState==='PLAYING'||this.matchState==='TIME_UP'))
-     this.f4MatchPaint.observe(event,raster);
+     this.f4MatchPaint.observe(event,raster,this.roundClock.tick);
     if(this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe&&event.source===PaintSource.Human&&
        event.type!==PaintEventType.Debug){
      const surface=this.ink.getSurface(event.surfaceId);
@@ -10858,6 +10858,7 @@ export class UndertowF3PlayablePreviewApp{
        transitions:this.b367Timeline.nativeF4LifeTransitions()},
       combatRoster:this.cpu.f4CombatSummary(this.projectiles.currentPlayerWeapon.id),
       projectedPaintM2ByActor:this.f4MatchPaint.read(),
+      closingLeadGainM2ByActor:this.f4MatchPaint.readClosingLead(),
       combatTotals:{cpuShots:this.stats.cpuShots,cpuCombatHits:this.stats.cpuCombatHits,
        humanShots:this.stats.shotsFired},
       projectile:this.projectiles.f4ActualEnemyProjectileEvidence(),aim:this.cpu.f4AimEvidenceSnapshot(),
@@ -10883,6 +10884,7 @@ export class UndertowF3PlayablePreviewApp{
      attributedSplats:this.cpu.f4HumanSplatSummary(),
      combatRoster:this.cpu.f4CombatSummary(f4Weapon.id),
      projectedPaintM2ByActor:this.f4MatchPaint.read(),
+     closingLeadGainM2ByActor:this.f4MatchPaint.readClosingLead(),
      turfTimeline:this.f4TurfTimeline.read(),
      deaths:state.humanSplats,respawns:state.humanRespawns,
      changedCells:state.b23HumanInkFeedback.humanChangedCells

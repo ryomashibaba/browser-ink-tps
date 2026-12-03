@@ -1,6 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {Vec3} from 'playcanvas';
 import {f4ProjectedPaintColumn} from '../app/F4MatchFlowExtras.mjs';
+import {NativeSourceRoundClock} from '../app/NativeSourceRoundClock';
 import {F4MatchPaintLedger} from './F4MatchPaintLedger';
 import {GameplayInkSystem} from './GameplayInkSystem';
 import {PaintSurface} from './PaintSurface';
@@ -62,4 +63,39 @@ describe('F4 personal projected paint',()=>{
   const incomplete:Partial<typeof prior>={...prior};delete incomplete.A1;
   expect(f4ProjectedPaintColumn(rows,incomplete as typeof prior)).toBeNull();
  });
+});
+
+it('attributes actual last-30s margin changes on the native round boundary, independently from cumulative area',()=>{
+ const ink=new GameplayInkSystem(),ledger=new F4MatchPaintLedger(),clock=new NativeSourceRoundClock();
+ ink.registerSurface(new PaintSurface('floor',new Vec3(),new Vec3(1,0,0),new Vec3(0,0,-1),
+  .25,.125,.125,SurfaceFlags.Floor|SurfaceFlags.Paintable,4));
+ ink.setPhysicalPaintBacking(()=>true);
+ ink.enableF4ProvisionalTurf();ink.scanF4ProvisionalTurf(8,()=>true);
+ const paint=(actorId:string,team:Team.A|Team.B,u=.0625)=>{
+  const event:PaintEvent={...human,actorId,team,tick:clock.tick,centerU:u,
+   source:actorId==='human'?PaintSource.Human:PaintSource.Cpu,radiusU:.05,radiusV:.05};
+  ledger.observe(event,ink.apply(event),clock.tick);
+ };
+ for(let i=0;i<9000;i++)expect(clock.advancePlayingTick()).toBe(false);
+ paint('A1',Team.A);
+ const before=ink.readF4ProvisionalTurf()!;
+ expect(ledger.readClosingLead()).toEqual({human:0,A1:0,A2:0,A3:0,B1:0,B2:0,B3:0,B4:0});
+ clock.advancePlayingTick();
+ paint('B1',Team.B); // Actual enemy takeover: +2×cell margin.
+ paint('B2',Team.B); // Allied overpaint: no ownership change.
+ while(clock.tick<10799)clock.advancePlayingTick();
+ expect(clock.advancePlayingTick()).toBe(true);
+ paint('human',Team.A,.1875); // Last authoritative frame: neutral gain +cell margin.
+ const final=ink.finishF4ProvisionalTurf(clock.tick)!;
+ expect(final.status).toBe('FINAL');
+ const closing=ledger.readClosingLead();
+ expect(closing).toEqual({human:cell,A1:0,A2:0,A3:0,B1:2*cell,B2:0,B3:0,B4:0});
+ expect(final.areaA!-final.areaB!-(before.areaA!-before.areaB!)).toBe(closing.human-closing.B1);
+ expect(ledger.read()).toMatchObject({human:cell,A1:cell,B1:cell,B2:0});
+ paint('B2',Team.B,.1875);
+ expect(ledger.readClosingLead()).toEqual(closing);
+ expect(ink.readF4ProvisionalTurf()).toEqual(final);
+ ledger.reset();
+ expect(ledger.readClosingLead()).toEqual({human:0,A1:0,A2:0,A3:0,B1:0,B2:0,B3:0,B4:0});
+ expect(closing.B1).toBe(2*cell);
 });

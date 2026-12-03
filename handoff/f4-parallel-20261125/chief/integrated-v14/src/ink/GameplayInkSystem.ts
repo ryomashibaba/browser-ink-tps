@@ -22,6 +22,8 @@ export interface PaintApplyResult {
   scoreableAreaMeters2Changed: number;
   /** F4 research only, actual projected ownership transitions. */
   f4ProvisionalProjectedAreaM2Changed?:number;
+  /** Subset of that gain taken from the opposing owner, not neutral. */
+  f4ProvisionalOpposingAreaM2Captured?:number;
 }
 
 export interface GameplayInkSample {
@@ -357,7 +359,7 @@ export class GameplayInkSystem {
     // The same synchronous brush visits one registered surface; reuse its
     // existing cache rather than looking it up again for every covered cell.
     const brushBacking=provisional&&this.backedCell?this.backingCache.get(surface.id):undefined;
-    let provisionalDelta=0;
+    let provisionalDelta=0,provisionalTakeover=0;
     const touchedTiles = this.touchedTilesScratch;
     touchedTiles.clear();
     const paintableRuns: PaintRasterRun[] = [];
@@ -402,7 +404,11 @@ export class GameplayInkSystem {
           continue;
         }
 
-        if(provisional)provisionalDelta+=provisional.beforeChange(surface,index,oldOwner,event.team);
+        if(provisional){
+          const area=provisional.beforeChange(surface,index,oldOwner,event.team);
+          provisionalDelta+=area;
+          if(oldOwner!==Team.Neutral)provisionalTakeover+=area;
+        }
         surface.ownerGrid[index] = event.team;
         changedCells += 1;
         if (!provisional || x >= nextDirtyTileX) {
@@ -434,7 +440,8 @@ export class GameplayInkSystem {
       testedCells,
       dirtyTilesTouched: touchedTiles.size,
       scoreableAreaMeters2Changed,
-      ...(provisional?{f4ProvisionalProjectedAreaM2Changed:provisionalDelta}:{}),
+      ...(provisional?{f4ProvisionalProjectedAreaM2Changed:provisionalDelta,
+        f4ProvisionalOpposingAreaM2Captured:provisionalTakeover}:{}),
       paintableRuns
     };
   }
