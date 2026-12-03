@@ -1,7 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {Vec3} from 'playcanvas';
 import {NativeSourceRoundClock} from './NativeSourceRoundClock';
-import {F4TurfTimeline,f4TurfTimelineView} from './F4TurfTimeline.mjs';
+import {F4TurfTimeline,f4TurfTimelineView,f4FinalTurfTimelineView} from './F4TurfTimeline.mjs';
 import {GameplayInkSystem} from '../ink/GameplayInkSystem';
 import {PaintSurface} from '../ink/PaintSurface';
 import {PaintEventType,PaintSource,SurfaceFlags,Team} from '../ink/types';
@@ -31,6 +31,15 @@ describe('F4 turf timeline',()=>{
   timeline.reset();
   expect(f4TurfTimelineView(timeline.read())).toBeNull();
   expect(rows).toHaveLength(12);
+ });
+ it('never combines a previous timeline with a different or held final score',()=>{
+  const rows=Array.from({length:12},(_,i)=>({tick:(i+1)*900,a:31.25,b:25}));
+  const tally={status:'FINAL',winner:'A',progress:1,areaA:5,areaB:4,neutralArea:7,totalProjectedM2:16,
+    percentA:31.25,percentB:25} as const;
+  expect(f4FinalTurfTimelineView(rows,tally)?.checkpoints.at(-1)?.a).toBe(31.25);
+  expect(f4FinalTurfTimelineView(rows,{...tally,winner:'B'})).toBeNull();
+  expect(f4FinalTurfTimelineView(rows,{...tally,status:'LIVE'})).toBeNull();
+  expect(f4FinalTurfTimelineView(rows,{...tally,areaA:6,neutralArea:6,percentA:37.5})).toBeNull();
  });
  it('ignores invalid, repeated, premature final or inconsistent samples',()=>{
   const timeline=new F4TurfTimeline();

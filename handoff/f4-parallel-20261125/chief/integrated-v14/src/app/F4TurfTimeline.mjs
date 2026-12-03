@@ -1,3 +1,4 @@
+import {f4TurfPresentation} from './F4PlayerPresentation.mjs';
 // Observation only. Sample the native round clock and the raster tally after
 // paint applies. Eleven 15-second checkpoints plus the frozen final tally.
 export const F4_TURF_TIMELINE_STEP=900;
@@ -20,6 +21,16 @@ export class F4TurfTimeline {
  }
  reset(){this.#samples=[];}
  read(){return this.#samples.map(row=>({...row}));}
+}
+
+// Real results may be held independently of the timeline, and a previous
+// round's otherwise valid snapshots must not be paired with a new tally.
+export function f4FinalTurfTimelineView(rows,score){
+ const final=f4TurfPresentation(score,'TIME_UP');
+ if(final.kind!=='FINAL'||!Array.isArray(rows))return null;
+ const end=rows.at(-1);
+ if(end?.tick!==F4_TURF_TIMELINE_END||end.a!==final.a||end.b!==final.b)return null;
+ return f4TurfTimelineView(rows);
 }
 
 export function f4TurfTimelineView(rows){

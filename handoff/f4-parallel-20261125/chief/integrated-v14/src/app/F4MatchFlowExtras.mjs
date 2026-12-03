@@ -1,5 +1,5 @@
 // Optional F4 UI extension. Reuses existing select and player presentation, no gameplay authority.
-import {f4TurfTimelineView} from './F4TurfTimeline.mjs';
+import {f4FinalTurfTimelineView} from './F4TurfTimeline.mjs';
 import {installF4PlayerPresentation} from './F4PlayerPresentation.mjs';
 export function f4PickerOptions(options) {
  const rows=Array.from(options??[]);
@@ -294,9 +294,9 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
  timeline.hidden=true;
  if(scroll)scroll.insertBefore(timeline,stats);
  let lastTimeline='';
- const renderTimeline=rows=>{
+ const renderTimeline=(rows,score)=>{
   if(!scroll)return;
-  const data=f4TurfTimelineView(rows),key=JSON.stringify(data);
+  const data=f4FinalTurfTimelineView(rows,score),key=JSON.stringify(data);
   hide(timeline,!data);if(key===lastTimeline)return;lastTimeline=key;
   timeline.replaceChildren();if(!data){timeline.open=false;return;}
   const title=make('summary','');title.textContent='塗りの推移を見る（15秒ごと）';
@@ -354,7 +354,7 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
   const visible=frame.playerView===true&&frame.matchState==='TIME_UP'&&!frame.stopped&&!finish.hidden&&
    finish.dataset.t21B59State==='FINISHED'&&!!scroll;
   const data=visible?f4MatchStats(frame.matchSummary):[];
-  renderTimeline(visible?frame.matchSummary?.turfTimeline:null);
+  renderTimeline(visible?frame.matchSummary?.turfTimeline:null,frame.score);
   renderRoster(visible?frame.matchSummary?.combatRoster:null,frame.matchSummary?.projectedPaintM2ByActor);
   hide(stats,!data.length);
   if(!data.length)return;
