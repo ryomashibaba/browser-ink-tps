@@ -64,7 +64,7 @@ const f4SampleInReach=(origin,body,sample,index,reach)=>{
  const distance=f4Distance(origin,sample);
  return distance>=.2&&distance<=reach;
 };
-function f4TargetOrder(id,d,reach,tactics){
+function f4TargetOrder(id,d,reach,tactics,retaliating){
  const profile=tacticalProfiles[tactics?.weaponClass];
  if(!Array.isArray(profile))return {urgent:0,score:d};
  const [ideal,bandWeight,focus]=profile;
@@ -79,7 +79,10 @@ function f4TargetOrder(id,d,reach,tactics){
  // a single target when another nearly equivalent exposed lane exists.
  const teamwork=votes===1?-focus:votes>=2?.12:0;
  const retained=tactics.retainedTarget===id?-.055:0;
- return {urgent,score:fraction*.55+Math.abs(fraction-ideal)*bandWeight+teamwork+retained};
+ // Recent damage is meaningful, not a command to ignore a more useful
+ // visible lane. With no kit tactics the original preference stays absolute.
+ const retaliation=retaliating?-.16:0;
+ return {urgent,score:fraction*.55+Math.abs(fraction-ideal)*bandWeight+teamwork+retained+retaliation};
 }
 
 // A still-valid distant sight cache must not mask a new point-blank enemy.
@@ -102,9 +105,12 @@ export function chooseF4PhysicalSight(origin,candidates,blocked,preferred=null,r
  const reach=Math.min(32,range),pref=Number.isFinite(preferenceRange)?Math.max(0,Math.min(reach,preferenceRange)):0;
  const ordered=candidates.filter(c=>c?.id&&validPoint(c.body)).map((c,i)=>({c,i,d:f4Distance(c.body,origin)}))
   .filter(({c})=>[c.body,...(c.alternateHitPoints??[])].some((p,i)=>f4SampleInReach(origin,c.body,p,i,reach)))
-  .map(row=>({...row,order:f4TargetOrder(row.c.id,row.d,reach,tactics)}))
+  .map(row=>({
+   ...row,retaliating:row.c.id===preferred&&row.d<=pref,
+   order:f4TargetOrder(row.c.id,row.d,reach,tactics,row.c.id===preferred&&row.d<=pref)
+  }))
   .sort((a,b)=>b.order.urgent-a.order.urgent||
-   Number(b.c.id===preferred&&b.d<=pref)-Number(a.c.id===preferred&&a.d<=pref)||
+   (Object.hasOwn(tacticalProfiles,tactics?.weaponClass??'')?0:Number(b.retaliating)-Number(a.retaliating))||
    a.order.score-b.order.score||a.d-b.d||a.i-b.i);
  let rays=0,coverRejects=0;
  for(const {c} of ordered){

@@ -487,7 +487,7 @@ export class CpuAgentSystem {
   // Sight targets must follow the same physical mode as projectile hits.
   private b181NativeHumanColliderMode:'HUMAN'|'SQUID'='HUMAN';
   private readonly b181CachedCombat=new Map<string,{
-    frame:number;actorId:string|null;origin:B181SightPoint;target:B181SightPoint|null
+    frame:number;actorId:string|null;origin:B181SightPoint;target:B181SightPoint|null;preferredActorId?:string|null
   }>();
   private b181ActualStageRays=0;
   private b181ActualSourceOcclusions=0;
@@ -6002,7 +6002,7 @@ export class CpuAgentSystem {
           })
       }:undefined;
       if(old&&this.b181NativeFrame-old.frame<8&&
-         (!preferredVisibleEnemy||old.actorId===preferredVisibleEnemy)){
+         (playableMain?old.preferredActorId===preferredVisibleEnemy:(!preferredVisibleEnemy||old.actorId===preferredVisibleEnemy))){
         if(old.actorId!==null){
           // Current candidates require real living grounded native actors.
           const fresh=this.f4WholeNavigation?
@@ -6042,7 +6042,7 @@ export class CpuAgentSystem {
         result.target.x,result.target.y,result.target.z):null;
       this.b181CachedCombat.set(cacheKey,{
         frame:this.b181NativeFrame,actorId:result.actorId,origin,
-        target:result.target
+        target:result.target,preferredActorId:preferredVisibleEnemy
       });
       return aim?this.b212AimAtMovingNativeActor(bot,result.actorId,
         {x:aim.x,y:aim.y,z:aim.z},dt):null;

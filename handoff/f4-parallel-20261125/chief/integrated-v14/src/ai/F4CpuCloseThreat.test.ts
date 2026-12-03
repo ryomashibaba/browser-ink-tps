@@ -47,3 +47,27 @@ describe('F4 playable CPU responds to a close threat during its sight cache',()=
     expect(reuseF4PhysicalSight(cache,102,origin,[far,close],range)).toEqual(far.body);
   });
 });
+
+
+describe('F4 playable CPU balances retaliation with useful lanes',()=>{
+ it('gives a nearby lane priority over an overcommitted far retaliation',()=>{
+  const attacker={id:'attacker',body:{x:0,y:0,z:15}};
+  const lane={id:'lane',body:{x:0,y:0,z:6}};
+  const team={weaponClass:'SHOOTER',allyTargets:['attacker','attacker']};
+  const open=vi.fn(()=>false);
+  expect(chooseF4PhysicalSight(origin,[attacker,lane],open,attacker.id,16,16,team).actorId).toBe(lane.id);
+  expect(chooseF4PhysicalSight(origin,[attacker,lane],open,attacker.id,16,16).actorId).toBe(attacker.id);
+  expect(chooseF4PhysicalSight(origin,[attacker,lane],(_from,to)=>to.z===6,attacker.id,16,16,team).actorId).toBe(attacker.id);
+ });
+
+ it('retaliates between equivalent non-urgent lanes without changing near threat order',()=>{
+  const left={id:'left',body:{x:-6,y:0,z:0}};
+  const right={id:'right',body:{x:6,y:0,z:0}};
+  const nearer={id:'nearer',body:{x:1.1,y:0,z:0}};
+  const closeRetaliation={id:'near-aggressor',body:{x:1.8,y:0,z:0}};
+  const kit={weaponClass:'SHOOTER'};
+  expect(chooseF4PhysicalSight(origin,[left,right],()=>false,right.id,16,16,kit).actorId).toBe(right.id);
+  expect(chooseF4PhysicalSight(origin,[closeRetaliation,nearer],()=>false,closeRetaliation.id,16,16,kit).actorId)
+   .toBe(nearer.id);
+ });
+});
