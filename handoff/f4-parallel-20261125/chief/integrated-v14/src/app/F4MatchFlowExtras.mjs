@@ -1,5 +1,5 @@
 // Optional F4 UI extension. Reuses existing select and player presentation, no gameplay authority.
-import {f4FinalTurfTimelineView} from './F4TurfTimeline.mjs';
+import {f4ClosingPaintReconciliation,f4FinalTurfTimelineView} from './F4TurfTimeline.mjs';
 import {installF4PlayerPresentation} from './F4PlayerPresentation.mjs';
 export function f4PickerOptions(options) {
  const rows=Array.from(options??[]);
@@ -382,10 +382,10 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
   timeline.append(title,closing,legend,svg,table);
  };
  let lastRoster='';
- const renderRoster=(rows,byActor,closingByActor)=>{
+ const renderRoster=(rows,byActor,closingByActor,reconciliation)=>{
   const data=f4CombatRosterRows(rows).sort((a,b)=>a.team.localeCompare(b.team));
   const paint=f4ProjectedPaintColumn(data,byActor),closing=f4ProjectedPaintColumn(data,closingByActor);
-  const key=JSON.stringify([data,paint,closing]);
+  const key=JSON.stringify([data,paint,closing,reconciliation]);
   hide(roster,!data.length);if(key===lastRoster)return;lastRoster=key;
   roster.replaceChildren();if(!data.length)return;
   const title=make('h3','f4-flow-heading');title.textContent='全8人の実戦績 · 撃破 / デス';roster.append(title);
@@ -400,10 +400,14 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
    note.textContent='塗りは床・坂で取得した面積の累計（塗り返し含む）。終了時のナワバリ得点とは異なります。';
    roster.append(note);
   }
-  if(closing){
+  if(closing&&reconciliation){
    const note=make('p','f4-flow-note');
    note.textContent='終盤の差は、最後の30秒に塗り手を確認できた塗りが自チーム側に動かした差。中立床の取得は1倍、相手からの塗り返しは2倍。個人得点や最終順位ではありません。';
-   roster.append(note);
+   const signed=n=>n===0?'0':(n>0?'+':'−')+(Math.abs(n)<0.1?'<0.1':Math.abs(n).toFixed(1));
+   const proof=make('p','f4-flow-note');
+   proof.textContent='最後の30秒（自チーム−相手チーム）：実測 '+signed(reconciliation.observed)+
+    ' m² ／ 選手の記録 '+signed(reconciliation.tracked)+' m² ／ 未照合の差 '+signed(reconciliation.residual)+' m²';
+   roster.append(note,proof);
   }
  };
  const renderStats=frame=>{
@@ -411,8 +415,10 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
    finish.dataset.t21B59State==='FINISHED'&&!!scroll;
   const data=visible?f4MatchStats(frame.matchSummary):[];
   renderTimeline(visible?frame.matchSummary?.turfTimeline:null,frame.score);
+  const closingByActor=frame.matchSummary?.closingLeadGainM2ByActor;
+  const reconciliation=visible?f4ClosingPaintReconciliation(frame.matchSummary?.turfTimeline,frame.score,closingByActor):null;
   renderRoster(visible?frame.matchSummary?.combatRoster:null,frame.matchSummary?.projectedPaintM2ByActor,
-   frame.score?.status==='FINAL'?frame.matchSummary?.closingLeadGainM2ByActor:null);
+   reconciliation?closingByActor:null,reconciliation);
   hide(stats,!data.length);
   if(!data.length)return;
   for(const {label,value} of data){

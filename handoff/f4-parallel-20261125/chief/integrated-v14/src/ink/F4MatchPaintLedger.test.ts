@@ -1,3 +1,4 @@
+import {f4ClosingPaintReconciliation} from '../app/F4TurfTimeline.mjs';
 import {describe,expect,it} from 'vitest';
 import {Vec3} from 'playcanvas';
 import {f4ProjectedPaintColumn} from '../app/F4MatchFlowExtras.mjs';
@@ -91,6 +92,18 @@ it('attributes actual last-30s margin changes on the native round boundary, inde
  const closing=ledger.readClosingLead();
  expect(closing).toEqual({human:cell,A1:0,A2:0,A3:0,B1:2*cell,B2:0,B3:0,B4:0});
  expect(final.areaA!-final.areaB!-(before.areaA!-before.areaB!)).toBe(closing.human-closing.B1);
+ const samples=Array.from({length:12},(_,index)=>{
+  const score=index===11?final:before;
+  return {tick:(index+1)*900,a:score.percentA!,b:score.percentB!};
+ });
+ expect(f4ClosingPaintReconciliation(samples,final,closing))
+  .toEqual({observed:-cell,tracked:-cell,residual:0});
+ expect(f4ClosingPaintReconciliation(samples,final,{...closing,B1:0}))
+  .toEqual({observed:-cell,tracked:cell,residual:-2*cell});
+ expect(f4ClosingPaintReconciliation(samples.slice(1),final,closing)).toBeNull();
+ expect(f4ClosingPaintReconciliation(samples,{...final,status:'HOLD'},closing)).toBeNull();
+ expect(f4ClosingPaintReconciliation(samples,final,{...closing,B1:-cell})).toBeNull();
+
  expect(ledger.read()).toMatchObject({human:cell,A1:cell,B1:cell,B2:0});
  paint('B2',Team.B,.1875);
  expect(ledger.readClosingLead()).toEqual(closing);

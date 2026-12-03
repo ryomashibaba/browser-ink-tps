@@ -49,3 +49,17 @@ export function f4TurfTimelineView(rows){
   seconds:r.tick/60,a:r.a,b:r.b
  }))};
 }
+
+// Only reconcile two complete, paired views of the same frozen final.
+// Attributed gains are increments toward each actor's team, not area or score.
+export function f4ClosingPaintReconciliation(rows,score,byActor){
+ if(!f4FinalTurfTimelineView(rows,score)||!byActor||typeof byActor!=='object')return null;
+ const teams=[['human','A1','A2','A3'],['B1','B2','B3','B4']];
+ if(!teams.flat().every(id=>Object.hasOwn(byActor,id)&&Number.isFinite(byActor[id])&&byActor[id]>=0))return null;
+ const [a,b]=teams.map(team=>team.reduce((total,id)=>total+byActor[id],0));
+ const before=rows.at(-3),end=rows.at(-1),area=score.totalProjectedM2;
+ const observed=((end.a-end.b)-(before.a-before.b))/100*area;
+ const tracked=a-b,residual=observed-tracked;
+ if(![a,b,observed,tracked,residual].every(Number.isFinite))return null;
+ return {observed,tracked,residual:Math.abs(residual)<=Math.max(1e-8,area*1e-8)?0:residual};
+}

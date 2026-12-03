@@ -8,3 +8,4 @@ export class F4TurfTimeline {
 }
 export function f4TurfTimelineView(rows:unknown):{a:string;b:string;closingChange:number;closingReversal:'A'|'B'|null;checkpoints:{seconds:number;a:number;b:number}[]}|null;
 export function f4FinalTurfTimelineView(rows:unknown,score:import('../ink/F4ProvisionalTurf.mjs').F4ProvisionalScore|null):ReturnType<typeof f4TurfTimelineView>;
+export function f4ClosingPaintReconciliation(rows:unknown,score:Parameters<typeof f4FinalTurfTimelineView>[1],byActor:unknown):{observed:number;tracked:number;residual:number}|null;
