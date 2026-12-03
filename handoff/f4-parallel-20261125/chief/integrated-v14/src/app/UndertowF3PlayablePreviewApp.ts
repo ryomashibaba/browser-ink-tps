@@ -2158,6 +2158,7 @@ export class UndertowF3PlayablePreviewApp{
    reticle.hidden=true;
    reticle.style.cssText='position:fixed;z-index:10;pointer-events:none;'+
     'width:10px;height:10px;border:1.5px solid #e9fdff;border-radius:50%;'+
+    'font:800 10px/8px system-ui;text-align:center;'+
     'transform:translate(-50%,-50%);box-shadow:0 0 3px 1px #001b';
    ui.appendChild(reticle);
    return reticle;
@@ -9130,14 +9131,18 @@ export class UndertowF3PlayablePreviewApp{
   this.f4ReticleSplats=splats;
   const cross=this.crosshair;
   const twin=this.projectiles.currentPlayerWeapon.twinComets===true;
-  cross.hidden=!active||twin;
-  this.refreshTwinCometsReticles(active&&twin);
+  // A special such as the Crab Tank exclusively owns these input frames.
+  // Keep a neutral camera marker, never predict shots for the equipped main
+  // weapon until the same gameplay gate releases it.
+  const twinSpecialAim=active&&twin&&!!this.f4Special?.ownsWeaponInput('human',this.roundClock.tick);
+  cross.hidden=!active||(twin&&!twinSpecialAim);
+  this.refreshTwinCometsReticles(active&&twin&&!twinSpecialAim);
   // The rendered eye can differ from the last fixed-tick eye. Twin Comets
   // already refresh the actual ray in refreshTwinCometsReticles unless locked.
   // Refresh the same physical camera ray once and keep the exact point
   // paired with its contact metadata. Twin reticles have their own query.
-  const aimPoint=active&&!twin?this.camera.getAimTarget(new Vec3()):null;
-  const target=active?this.camera.sourceCombatAimSnapshot(twin&&
+  const aimPoint=active&&(!twin||twinSpecialAim)?this.camera.getAimTarget(new Vec3()):null;
+  const target=active?this.camera.sourceCombatAimSnapshot(twin&&!twinSpecialAim&&
    this.player.twinCometsPhase==='ROLL_LOCK'):null;
   const confirmation=this.f4CombatConfirmation;
   const text=!showCombatConfirmation?'':tick-this.f4ReticleSplatTick<54?
@@ -9163,7 +9168,7 @@ export class UndertowF3PlayablePreviewApp{
   // Special runtime uses round-relative ticks, not the cumulative clock.
   const roundTick=this.roundClock.tick;
   const playableAim=!!(aimPoint&&this.f4ProvisionalTurfEnabled&&
-   !this.f4SpecialProbe&&this.player.canShoot&&!this.player.f4ZipNaturalActive&&
+   !this.f4SpecialProbe&&!twinSpecialAim&&this.player.canShoot&&!this.player.f4ZipNaturalActive&&
    !this.f4Special?.ownsWeaponInput('human',roundTick));
   const forward=this.camera.getAimDirection(new Vec3());
   const body=this.player.getPosition(new Vec3());
@@ -9173,7 +9178,7 @@ export class UndertowF3PlayablePreviewApp{
   const envelope=playableAim?this.projectiles.f4MainAimEnvelope():null;
   const barrelBlocked=nearBarrelBlocked||!!(envelope?.exactRange&&target&&aimPoint&&
    this.projectiles.f4RailAimStageBlocked(muzzle,aimPoint,forward));
-  const visibleForCue=!!target&&(!this.f4ProvisionalTurfEnabled||this.f4SpecialProbe||playableAim);
+  const visibleForCue=!!target&&!twinSpecialAim&&(!this.f4ProvisionalTurfEnabled||this.f4SpecialProbe||playableAim);
   const cue=f4AimCue({splat:tick-this.f4ReticleSplatTick<18,hit:tick-this.f4ReticleHitTick<8,
    blocked:barrelBlocked,visible:visibleForCue,guarded:playableAim&&target?.guarded===true,
    distance:target&&aimPoint?muzzle.distance(aimPoint):null,
@@ -9233,23 +9238,34 @@ export class UndertowF3PlayablePreviewApp{
   }
   const forward=this.camera.getAimDirection();
   const focused=phase==='FOCUSED';
-  const points=this.projectiles.previewTwinCometsAim({
+  const contacts=this.projectiles.previewTwinCometsAim({
    muzzle:this.player.getMuzzlePosition(forward),forward,
    target:this.camera.getAimTarget(),body:this.player.getPosition(),
    grounded:this.stats.playerGrounded,focused
   });
   const bounds=this.canvas.getBoundingClientRect();
   for(const [i,reticle] of this.twinCometsReticles.entries()){
-   const point=points[i];
-   if(!point||camera.viewMatrix.transformPoint(point).z>=0){
+   const contact=contacts[i];
+   if(!contact){
     reticle.hidden=true;
     continue;
    }
-   const screen=camera.worldToScreen(point);
+   const screen=camera.worldToScreen(contact.point);
+   if(!f4AimMarkerVisible(screen,camera.viewMatrix.transformPoint(contact.point).z,bounds.width,bounds.height)){
+    reticle.hidden=true;
+    continue;
+   }
    reticle.hidden=false;
    reticle.style.left=bounds.left+screen.x+'px';
    reticle.style.top=bounds.top+screen.y+'px';
    reticle.dataset.barrel=focused?'CENTER':i===0?'LEFT':'RIGHT';
+   if(reticle.dataset.path!==contact.path){
+    const blocked=contact.path==='MUZZLE_BLOCKED';
+    reticle.dataset.path=contact.path;
+    reticle.textContent=blocked?'×':'';
+    reticle.style.color=reticle.style.borderColor=blocked?'#ffce63':'#e9fdff';
+    reticle.style.borderStyle=contact.path==='TERRAIN_CONTACT'?'dotted':'solid';
+   }
   }
  }
  private refreshB23PaintFeedback(){

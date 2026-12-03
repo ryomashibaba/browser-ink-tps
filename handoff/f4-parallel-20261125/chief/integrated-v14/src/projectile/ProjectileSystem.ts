@@ -202,6 +202,11 @@ interface TwinCometsAim {
   focused: boolean;
 }
 
+type TwinCometsReticleContact = {
+  point: Vec3;
+  path: 'MUZZLE_BLOCKED' | 'TERRAIN_CONTACT' | 'CLEAR_PATH';
+};
+
 interface TwinCometsTick {
   aimTarget: Vec3;
   phase: 'NORMAL' | 'ROLL_LOCK' | 'FOCUSED';
@@ -2325,7 +2330,7 @@ export class ProjectileSystem {
     this.stats.playerWeaponAction = aim.focused ? 'DUAL_FOCUS' : 'DUAL_FIRE';
   }
 
-  public previewTwinCometsAim(aim: TwinCometsAim): Vec3[] {
+  public previewTwinCometsAim(aim: TwinCometsAim): TwinCometsReticleContact[] {
     const profile = this.currentPlayerWeapon;
     if (!profile.twinComets || !profile.shooter) return [];
     const flightProfile = profile.shooter;
@@ -2333,7 +2338,7 @@ export class ProjectileSystem {
     const ordinals = aim.focused ? [next] : next % 2 === 1 ? [next, next + 1] : [next + 1, next];
     return ordinals.map(ordinal => {
       const shot = this.planTwinCometsLaunch(profile, aim, 'human', ordinal);
-      if (shot.blockedPoint) return shot.blockedPoint;
+      if (shot.blockedPoint) return { point: shot.blockedPoint, path: 'MUZZLE_BLOCKED' };
       const depth = clamp(Math.hypot(aim.target.x - shot.origin.x, aim.target.z - shot.origin.z), 0.6,
         flightProfile.combatRangeMeters);
       const flight = { frame: 0, free: false };
@@ -2347,11 +2352,11 @@ export class ProjectileSystem {
         const dt = Math.min(1 / SHOOTER_HZ, (depth - traveled) / speed);
         const end = position.clone().add(velocity.clone().mulScalar(dt));
         const hit = this.physics.castStageSegment(position, end, 'ink-projectile');
-        if (hit) return hit.point;
+        if (hit) return { point: hit.point, path: 'TERRAIN_CONTACT' };
         position.copy(end);
         traveled += speed * dt;
       }
-      return position;
+      return { point: position, path: 'CLEAR_PATH' };
     });
   }
 
