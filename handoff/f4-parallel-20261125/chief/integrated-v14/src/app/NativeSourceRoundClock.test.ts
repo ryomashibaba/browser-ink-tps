@@ -5,8 +5,10 @@ import {GameplayInkSystem} from '../ink/GameplayInkSystem';
 import {PaintSurface} from '../ink/PaintSurface';
 import {PaintEventType,PaintSource,SurfaceFlags,Team} from '../ink/types';
 import {f4TurfPresentation} from './F4PlayerPresentation.mjs';
+import {applyB379NativePlayerWeaponMobility} from './B379NativePlayerWeaponMobility';
+import {sourceF4WholeBootWeapon,sourceFinishedReplayHref} from './SourcePlayPortal';
 import {NativeSourceRoundClock,NATIVE_SOURCE_TICK_RATE} from './NativeSourceRoundClock';
-import {nativeSourceCpuCanStartActionsBeforeTickEnd,nativeSourceRoundActionWindow}
+import {nativeSourceCpuCanStartActionsBeforeTickEnd,nativeSourceHumanPrePhysicsActionOpen,nativeSourceRoundActionWindow}
  from './NativeSourceRoundActionWindow';
 
 describe('native SOURCE round and provisional Turf terminal boundary',()=>{
@@ -46,7 +48,25 @@ describe('native SOURCE round and provisional Turf terminal boundary',()=>{
   expect(clock.tick).toBe(3);
   expect(round.tick).toBe(0);
   let phase:'PLAYING'|'TIME_UP'='PLAYING'; // after real rejoin in the app
+  let issuedEdges=0,paidDodges=0;
+  const humanMobility=(matchState:string,remainingSeconds:number,dt:number)=>{
+   const prePhysicsActionOpen=nativeSourceHumanPrePhysicsActionOpen({
+    guardedSourceRound:true,matchState,remainingSeconds,nativeDtSeconds:dt,stopReason:null
+   });
+   return applyB379NativePlayerWeaponMobility({
+    input:{fireHeld:false,secondaryHeld:false,consumeSecondaryPressed:()=>{issuedEdges++;return true;}},
+    player:{setWeaponMoveMultiplier(){},requestWeaponDodge:pay=>pay?.()??false},
+    weapons:{currentPlayerWeapon:{weaponClass:'DUALIES'},getMovementMultiplier:()=>1},
+    humanAlive:true,realPointerLocked:true,stopped:false,canonicalSourceRound:true,
+    sourceRoundPhase:matchState,prePhysicsActionOpen,payTwinCometsDodgeInk:()=>{paidDodges++;return true;}
+   });
+  };
+  expect(humanMobility('STAGING',180,clock.stepSeconds).realDodgeAccepted).toBe(false);
   const step=(nativeTick:number,dt:number)=>{
+   if(round.tick>=10798){
+    const accepted=humanMobility(phase,round.remainingSeconds,dt).realDodgeAccepted;
+    expect(accepted).toBe(round.tick===10798);
+   }
    const cpuMayStart=nativeSourceCpuCanStartActionsBeforeTickEnd({
     matchState:phase,remainingSeconds:round.remainingSeconds,nativeDtSeconds:dt,stopReason:null
    });
@@ -86,7 +106,21 @@ describe('native SOURCE round and provisional Turf terminal boundary',()=>{
    kind:'FINAL',title:'引き分け',detail:'暫定研究得点による結果 · 正式原作勝敗は未認証'
   });
 
-  // Native replay navigates to a newly constructed world, not a reset of this one.
+  expect(issuedEdges).toBe(3);
+  expect(paidDodges).toBe(1);
+  // Production fresh-world route: post-tick clock/finish witness and a
+  // different kit, no restoration of prior HP, paint or timed actions.
+  const href='http://127.0.0.1:4176/?t21Play=preview&t21QaDrive=source&t21W10B183=firstDropPlay&'+
+   't21W10B192=humanCombat&t21W10B203=fullRound&t21W10B441=sourceFrontline&t21W10B448=realA3Front&'+
+   't21F4Central=research&t21F4Terrain=original&t21F4Trimesh=full';
+  const replay=sourceFinishedReplayHref({
+   href,matchState:phase,stopped:false,pointerLocked:false,nativeTick:clock.tick,
+   timeRemainingSeconds:round.remainingSeconds,localOriginalF4WholeRound:true,
+   originalSolids:25,originalPaint:17,originalLinks:26,scoreable:0,
+   finishedVisible:true,canClick:true,weaponId:'ink-saber'
+  });
+  expect(replay).not.toBeNull();
+  expect(sourceF4WholeBootWeapon(replay!)).toBe('ink-saber');
   expect(new NativeSourceRoundClock().remainingSeconds).toBe(180);
   expect(round.remainingSeconds).toBe(0);
  });

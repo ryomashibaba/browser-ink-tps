@@ -170,7 +170,7 @@ import {installB245SourcePresentation} from './B245SourcePresentation';
 import {describeB141RealOriginalAlly,b141PlayerAllyHudLine}
  from './UndertowF3OriginalAllyProximity';
 import {createF3SourceSessionBoard} from './UndertowF3SourceSessionBoard';
-import {nativeSourceRoundActionWindow,nativeSourceCpuCanStartActionsBeforeTickEnd,
+import {nativeSourceRoundActionWindow,nativeSourceCpuCanStartActionsBeforeTickEnd,nativeSourceHumanPrePhysicsActionOpen,
  nativeSourceCpuKitRuntimeAuthorized,
  nativeSourceHumanRespawnElapsedTicks,nativeSourceReviewRestoredPaused}
  from './NativeSourceRoundActionWindow';
@@ -6782,6 +6782,11 @@ export class UndertowF3PlayablePreviewApp{
     // act on the real Rapier KCC BEFORE the physical step, not a fake move.
     const profile=this.projectiles.currentPlayerWeapon;
     const twin=profile.twinComets===true;
+    const prePhysicsActionOpen=nativeSourceHumanPrePhysicsActionOpen({
+     guardedSourceRound:this.b203FullRound&&(this.nativeLiveSourcePrestart||this.f4ProvisionalTurfEnabled),
+     matchState:this.matchState,remainingSeconds:this.remainingSeconds,
+     nativeDtSeconds:seconds,stopReason:this.stopReason
+    });
     // A cancelled pointer/keyboard event is not a completed charge release.
     // Consume before KCC, special input and normal weapon updates. Fresh
     // edges arriving after cancellation are still available in PlayerInput.
@@ -6819,10 +6824,10 @@ export class UndertowF3PlayablePreviewApp{
     if(this.player.f4ZipNaturalActive&&!naturalZipOpen)this.player.cancelF4ZipResearch('NATURAL_ZIP_ACTIONS_CLOSED');
     if(naturalZipOpen&&this.f4Special){
      const actor={actorId:'human',lifeId:String(this.f4SpecialLife),team:Team.A as const,weapon:profile.id};
-     if(this.player.f4ZipNaturalActive&&f4SpecialPressed)this.player.requestF4ZipNaturalReturn();
-     else if((this.player.f4ZipNaturalCanFire&&subTap)||
+     if(prePhysicsActionOpen&&this.player.f4ZipNaturalActive&&f4SpecialPressed)this.player.requestF4ZipNaturalReturn();
+     else if(prePhysicsActionOpen&&((this.player.f4ZipNaturalCanFire&&subTap)||
        (!this.player.f4ZipNaturalActive&&f4SpecialPressed&&this.player.canShoot&&
-        this.remainingSeconds>750/60&&this.f4Special.naturalZipReady(actor,nextSpecialTick))){
+        this.remainingSeconds>750/60&&this.f4Special.naturalZipReady(actor,nextSpecialTick)))){
       // Hook input precedes the ordinary post-KCC camera update.
       const body=this.player.getPosition();
       this.camera.update(body);
@@ -6849,7 +6854,7 @@ export class UndertowF3PlayablePreviewApp{
     const zipBlocksWeapon=zipOwnsInput&&!this.player.f4ZipNaturalCanFire;
     const f4SpecialOwnsMobility=zipBlocksWeapon||Boolean((this.f4SpecialProbe||naturalSpecial)&&this.f4WholeTrimeshInstalled&&this.f4Special&&
      (this.f4Special.ownsWeaponInput('human',nextSpecialTick)||
-      (f4SpecialPressed&&(this.f4SpecialProbe||this.f4Special.naturalReady('human',nextSpecialTick))&&alive&&this.player.canShoot&&this.matchState==='PLAYING'&&
+      (prePhysicsActionOpen&&f4SpecialPressed&&(this.f4SpecialProbe||this.f4Special.naturalReady('human',nextSpecialTick))&&alive&&this.player.canShoot&&this.matchState==='PLAYING'&&
        !this.stopReason&&document.pointerLockElement===this.canvas)));
     const mist=this.f4SharedBombsEnabled?this.humanSub.sampleF4Mist('human',Team.A,
      alive?this.player.getPosition(this.p):null,this.stats.playerInk):undefined;
@@ -6859,7 +6864,7 @@ export class UndertowF3PlayablePreviewApp{
      humanAlive:alive,sourceRoundPhase:this.matchState,
      stopped:Boolean(this.stopReason),
      canonicalSourceRound:this.nativeLiveSourcePrestart,
-     weaponInputBlocked:f4SpecialOwnsMobility,
+     weaponInputBlocked:f4SpecialOwnsMobility,prePhysicsActionOpen,
      payTwinCometsDodgeInk:twin?()=>this.resources.tryConsumeContactInk(
       // 720 mist slows ordinary movement and increases dodge ink usage.
       // 3.5x is a provisional local multiplier pending exact 720 extraction.

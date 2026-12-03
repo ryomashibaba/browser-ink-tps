@@ -22,6 +22,19 @@ export function nativeSourceCpuCanStartActionsBeforeTickEnd(input:{
    input.remainingSeconds-input.nativeDtSeconds>1e-9;
 }
 
+/** Guard first-time mobility commands that consume input/ink before the
+ * round clock advances. Ongoing physical movement and in-flight effects
+ * still execute on the genuine terminal simulation tick. */
+export function nativeSourceHumanPrePhysicsActionOpen(input:{
+ readonly guardedSourceRound:boolean; readonly matchState:string;
+ readonly remainingSeconds:number; readonly nativeDtSeconds:number;
+ readonly stopReason:string|null;
+}):boolean{
+ return !input.guardedSourceRound||nativeSourceCpuCanStartActionsBeforeTickEnd({
+  ...input,nativeHumanPrestartLocked:true
+ });
+}
+
 /** SOURCE-only real 60Hz actor action authority.
  * Called after physical CPU fixedUpdate and 180s clock transition.
  * Does not simulate, award or move anything; in-flight physics is unchanged.

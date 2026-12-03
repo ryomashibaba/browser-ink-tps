@@ -16,6 +16,8 @@ export function applyB379NativePlayerWeaponMobility(input:{
  /** Only the user-selected genuine 180-second original SOURCE round. */
  readonly canonicalSourceRound?:boolean;
  readonly weaponInputBlocked?:boolean;
+ /** Do not begin a dodge or guard from a queued input on the terminal tick. */
+ readonly prePhysicsActionOpen?:boolean;
  readonly payTwinCometsDodgeInk?:()=>boolean;
 }):{readonly movementMultiplier:number;readonly realDodgeAccepted:boolean;
  readonly realBrellaGuardTap:boolean}{
@@ -28,15 +30,16 @@ export function applyB379NativePlayerWeaponMobility(input:{
  // BRELLA shield otherwise never sees a sub-frame tap. Respect one
  // native tick ONLY in genuine SOURCE, without synthesizing a hold,
  // carrying input across pause/splat, or changing frozen T20/QA.
+ const canStart=eligible&&input.prePhysicsActionOpen!==false;
  const realBrellaGuardTap=Boolean(
-  eligible&&input.canonicalSourceRound&&secondaryPress&&
+  canStart&&input.canonicalSourceRound&&secondaryPress&&
   !input.input.secondaryHeld&&
   input.weapons.currentPlayerWeapon.weaponClass==='BRELLA');
  const movementMultiplier=eligible?
   input.weapons.getMovementMultiplier(input.input.fireHeld,
    input.input.secondaryHeld||realBrellaGuardTap):1;
  input.player.setWeaponMoveMultiplier(movementMultiplier);
- const realDodgeAccepted=Boolean(eligible&&secondaryPress&&
+ const realDodgeAccepted=Boolean(canStart&&secondaryPress&&
   input.weapons.currentPlayerWeapon.weaponClass==='DUALIES'&&
   (!input.payTwinCometsDodgeInk||input.sourceRoundPhase==='PLAYING')&&
   input.player.requestWeaponDodge(input.payTwinCometsDodgeInk));
