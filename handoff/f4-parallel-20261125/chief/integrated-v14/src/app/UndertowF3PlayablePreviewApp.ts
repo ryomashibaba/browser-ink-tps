@@ -2222,6 +2222,7 @@ export class UndertowF3PlayablePreviewApp{
       special:f4SpecialName(weapon.id),probe:this.f4SpecialProbe,
       live:this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe?{
        mode:this.player.currentMode,canShoot:this.player.canShoot,
+       weaponClass:weapon.weaponClass,dodgeCharges:this.stats.playerWeaponDodgeCharges,
        action:this.stats.playerWeaponAction,charge:this.stats.playerWeaponChargePercent,
        recovery:this.stats.playerInkRecoveryState}:undefined,
       turfLabel:this.f4ProvisionalTurfEnabled?this.f4FloorRegistrationNotice()||f4ProvisionalTurfLabel(this.ink.readF4ProvisionalTurf())||'暫定得点準備':'',

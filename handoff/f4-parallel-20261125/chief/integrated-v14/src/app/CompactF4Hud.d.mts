@@ -1,6 +1,6 @@
 import type { createF3PlayableHud } from './UndertowF3PlayableHud';
 type LegacyHud = ReturnType<typeof createF3PlayableHud>;
-type F4LiveAction={mode:'HUMAN'|'SQUID';canShoot:boolean;action:string;charge:number;recovery:string};
+type F4LiveAction={mode:'HUMAN'|'SQUID';canShoot:boolean;action:string;charge:number;recovery:string;weaponClass?:import('../weapons/WeaponCatalog').WeaponClass;dodgeCharges?:number};
 export function f4CompactAction(frame:{hp:number;ink:number;inkRelation?:string},kit:{probe?:boolean;subCost?:number;subUsable?:boolean;live?:F4LiveAction}|null,special:{active?:boolean}|null):{status:string;hint:string;sub:string}|null;
 
 export function f4RespawnNotice(view:{respawn:string|null;danger:string},readDeathRecap?:()=>string|null):string;

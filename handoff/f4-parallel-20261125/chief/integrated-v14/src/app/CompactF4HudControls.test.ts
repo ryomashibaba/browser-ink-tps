@@ -1,0 +1,54 @@
+import {describe,expect,it} from 'vitest';
+import {f4CompactAction,installCompactF4Hud} from './CompactF4Hud.mjs';
+import type {WeaponClass} from '../weapons/WeaponCatalog';
+
+function action(weaponClass:WeaponClass,ink=50, state='READY',dodgeCharges?:number){
+ return f4CompactAction({hp:100,ink,inkRelation:'OWN'},
+  {probe:false,subCost:30,subUsable:true,
+   live:{mode:'HUMAN',canShoot:true,action:state,charge:40,recovery:'HUMAN',weaponClass,dodgeCharges}},null);
+}
+describe('F4 native equipped controls during combat',()=>{
+ it('distinguishes charge, dodge inventory, defense and plain shot',()=>{
+  for(const c of ['CHARGER','SPLATLING','STRINGER','SPLATANA'] as const)
+   expect(action(c)?.hint).toContain('長押しでチャージ');
+  expect(action('DUALIES',50,'READY',1)?.hint).toContain('スライド 残り 1/2');
+  expect(action('DUALIES',50,'READY',0)?.hint).toContain('スライド回復待ち');
+  expect(action('DUALIES',50,'READY',9)?.hint).not.toContain('スライド');
+  expect(action('BRELLA')?.hint).toContain('右クリック長押しで防御');
+  expect(action('SHOOTER')?.hint).toContain('左クリック メイン');
+ });
+ it('suppresses new shot hints at zero and unconfirmed ink, not paid active action',()=>{
+  expect(action('CHARGER',0)?.status).toBe('インク切れ');
+  expect(action('CHARGER',NaN)).toEqual({status:'インク未確認',hint:'',sub:''});
+  expect(action('CHARGER',0)?.hint).not.toContain('発射');
+  expect(action('SPLATLING',0,'SPIN_BURST_R1')?.status).toContain('連射中');
+  expect(action('CHARGER',0,'CHARGING_BEAM')?.hint).toContain('離して発射');
+  expect(action('BRELLA',0,'CANOPY_OPEN')?.status).toBe('防御中');
+ });
+});
+
+it('renders equipped hints and recovery through the actual compact HUD',()=>{
+ const node=()=>({dataset:{},style:{getPropertyValue:()=>''},children:[] as object[],
+  hidden:false,textContent:'',setAttribute(){},append(..._children:object[]){},remove(){},
+  classList:{add(){}},querySelector:()=>node()});
+ const values=Object.fromEntries(['clock','scoreLabel','weapon','special','specialStatus','controls','hp','ink','sub','notice']
+  .map(v=>[v,{...node(),dataset:{v}}]));
+ const controls=values.controls;
+ if(!controls)throw new Error('fixture needs the compact controls region');
+ const bars=['hp','ink','specialPercent'].map(bar=>({...node(),dataset:{bar}}));
+ const section={...node(),querySelectorAll:(s:string)=>s==='[data-v]'?Object.values(values):bars};
+ const root={...node(),ownerDocument:{createElement:(s:string)=>s==='section'?section:node(),head:node()}};
+ const live={mode:'HUMAN' as const,canShoot:true,action:'READY',charge:0,recovery:'HUMAN',
+  weaponClass:'CHARGER' as const};
+ const hud=installCompactF4Hud({root,renderNativeCombat(){}} as never,
+  {visible:()=>true,readKit:()=>({weapon:'Rail',sub:'Bomb',subCost:70,subUsable:true,
+   special:'Vac',controls:'',live}),readSpecial:()=>null});
+ const frame={hp:100,ink:100,inkRelation:'OWN',matchState:'PLAYING',paused:false,stopReason:null,remainingSeconds:110};
+ hud.renderNativeCombat(frame as never);
+ expect(controls.textContent).toMatch(/長押しでチャージ.*離して発射/);
+ hud.renderNativeCombat({...frame,ink:0} as never);
+ expect(controls.textContent).toMatch(/インク切れ.*自チーム/);
+ expect(controls.textContent).not.toMatch(/左クリック|右クリック/);
+ hud.renderNativeCombat({...frame,paused:true} as never);
+ expect(section.hidden).toBe(true);
+});

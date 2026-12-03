@@ -41,8 +41,16 @@ export function f4CompactAction(frame,kit,special){
    return {status:'シールド破損',hint:'',sub};
   if(action==='ROLLING')return {status:'接触塗装中',hint:'',sub};
  }
- return {status:live.recovery==='HUMAN'&&ink!==null&&ink<100?'インク回復中':'',
-  hint:'左クリック メイン · Shift イカ',sub};
+ if(ink===null)return {status:'インク未確認',hint:'',sub};
+ if(ink===0)return {status:'インク切れ',hint:'Shift イカ · 自チームの塗りで回復',sub};
+ let main='左クリック メイン';
+ const weaponClass=live.weaponClass;
+ if(['CHARGER','SPLATLING','STRINGER','SPLATANA'].includes(weaponClass))
+  main='左クリック長押しでチャージ · 離して発射';
+ else if(weaponClass==='DUALIES'&&Number.isInteger(live.dodgeCharges)&&live.dodgeCharges>=0&&live.dodgeCharges<=2)
+  main+=live.dodgeCharges>0?' · 右クリック スライド 残り '+live.dodgeCharges+'/2':' · スライド回復待ち';
+ else if(weaponClass==='BRELLA')main+=' · 右クリック長押しで防御';
+ return {status:live.recovery==='HUMAN'&&ink<100?'インク回復中':'',hint:main+' · Shift イカ',sub};
 }
 
 export function compactF4View(frame,kit,special){
