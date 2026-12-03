@@ -1,4 +1,5 @@
 // Optional F4 UI extension. Reuses existing select and player presentation, no gameplay authority.
+import {f4TurfTimelineView} from './F4TurfTimeline.mjs';
 import {installF4PlayerPresentation} from './F4PlayerPresentation.mjs';
 export function f4PickerOptions(options) {
  const rows=Array.from(options??[]);
@@ -105,6 +106,10 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
   [data-f4-ui-skin="true"] .f4-flow-pause-actions{
    display:block;border-top:1px solid #82ebd655;padding-top:8px;
   }
+  .f4-flow-timeline{margin:9px 0;color:#eaf4f9}
+  .f4-flow-timeline[hidden]{display:none!important}
+  .f4-flow-timeline svg{width:100%;height:90px;display:block;margin:6px 0;overflow:visible}
+  .f4-flow-timeline table{width:100%;text-align:center;font-variant-numeric:tabular-nums}
   .f4-flow-replay-kit[hidden]{display:none!important}
   .f4-flow-replay-kit{margin:10px 0;padding:11px;background:#102c3b;border:1px solid #7298aa66;border-radius:8px}
   .f4-flow-replay-kit label{display:block;font-size:12px;font-weight:750}
@@ -285,6 +290,42 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
   pauseBody.insertBefore(grid,label.nextSibling);
   select.addEventListener('change',sync);
  }
+ const timeline=make('details','f4-flow-timeline');
+ timeline.hidden=true;
+ if(scroll)scroll.insertBefore(timeline,stats);
+ let lastTimeline='';
+ const renderTimeline=rows=>{
+  if(!scroll)return;
+  const data=f4TurfTimelineView(rows),key=JSON.stringify(data);
+  hide(timeline,!data);if(key===lastTimeline)return;lastTimeline=key;
+  timeline.replaceChildren();if(!data){timeline.open=false;return;}
+  const title=make('summary','');title.textContent='塗りの推移を見る（15秒ごと）';
+  const legend=make('p','f4-flow-note');legend.textContent='実線: 自チーム ／ 破線: 相手チーム。縦軸 0〜100%。表は30秒ごと。';
+  const ns='http://www.w3.org/2000/svg',svg=doc.createElementNS(ns,'svg');
+  svg.setAttribute('viewBox','0 0 240 80');svg.setAttribute('preserveAspectRatio','none');
+  svg.setAttribute('aria-hidden','true');
+  for(const y of [0,40,80]){
+   const axis=doc.createElementNS(ns,'path');axis.setAttribute('d','M0 '+y+'H240');
+   axis.setAttribute('stroke','#a6c3d45c');axis.setAttribute('fill','none');svg.append(axis);
+  }
+  for(const [team,points] of [['a',data.a],['b',data.b]]){
+   const path=doc.createElementNS(ns,'polyline');
+   path.setAttribute('points',points);path.setAttribute('fill','none');
+   path.setAttribute('stroke','var(--f4-ui-team-'+team+', '+(team==='a'?'#85e6ec':'#ffc28a')+')');
+   path.setAttribute('stroke-width','2');path.setAttribute('vector-effect','non-scaling-stroke');
+   if(team==='b')path.setAttribute('stroke-dasharray','4 3');svg.append(path);
+  }
+  const table=doc.createElement('table'),header=table.createTHead().insertRow();
+  for(const label of ['経過','自チーム','相手チーム']){
+   const th=doc.createElement('th');th.scope='col';th.textContent=label;header.append(th);
+  }
+  const body=table.createTBody();
+  for(const {seconds,a,b} of data.checkpoints){
+   const row=body.insertRow();
+   for(const value of [seconds+'秒',a.toFixed(1)+'%',b.toFixed(1)+'%'])row.insertCell().textContent=value;
+  }
+  timeline.append(title,legend,svg,table);
+ };
  let lastRoster='';
  const renderRoster=(rows,byActor)=>{
   const data=f4CombatRosterRows(rows).sort((a,b)=>a.team.localeCompare(b.team));
@@ -308,6 +349,7 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
   const visible=frame.playerView===true&&frame.matchState==='TIME_UP'&&!frame.stopped&&!finish.hidden&&
    finish.dataset.t21B59State==='FINISHED'&&!!scroll;
   const data=visible?f4MatchStats(frame.matchSummary):[];
+  renderTimeline(visible?frame.matchSummary?.turfTimeline:null);
   renderRoster(visible?frame.matchSummary?.combatRoster:null,frame.matchSummary?.projectedPaintM2ByActor);
   hide(stats,!data.length);
   if(!data.length)return;
@@ -328,7 +370,7 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
   },
   dispose(){if(disposed)return;disposed=true;current=null;select?.removeEventListener('change',sync);
    for(const {button,status} of evidenceButtons){button.remove();status.remove();}
-   grid.remove();controls.remove();stats.remove();replayKit.remove();
+   grid.remove();controls.remove();stats.remove();replayKit.remove();timeline.remove();
    doc.defaultView?.removeEventListener('pageshow',restoreReplayAction);
    for(const {node,slot} of actionSlots)slot.replaceWith(node);
    pauseBody.replaceWith(...pauseBody.childNodes);pauseActions.remove();

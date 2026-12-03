@@ -24,6 +24,7 @@ import {ThirdPersonCamera,sourceRegisteredPaintHitActive} from '../camera/ThirdP
 import {GAME_CONFIG} from '../config/game/gameConfig';
 import {FixedStepClock} from '../core/FixedStepClock';
 import {F4MatchPaintLedger} from '../ink/F4MatchPaintLedger';
+import {F4TurfTimeline,F4_TURF_TIMELINE_STEP} from './F4TurfTimeline.mjs';
 import {NativeSourceRoundClock,NATIVE_SOURCE_TICK_RATE} from './NativeSourceRoundClock';
 import {PerformanceStats} from '../core/PerformanceStats';
 import {GameFeedback} from '../feedback/GameFeedback';
@@ -765,6 +766,7 @@ export class UndertowF3PlayablePreviewApp{
  private matchState:'STAGING'|'PLAYING'|'TIME_UP'='STAGING';
  private readonly roundClock=new NativeSourceRoundClock();
  private readonly f4MatchPaint=new F4MatchPaintLedger();
+ private readonly f4TurfTimeline=new F4TurfTimeline();
  private get remainingSeconds():number{return this.roundClock.remainingSeconds;}
  private humanSplats=0;
  private humanRespawns=0;
@@ -6609,6 +6611,7 @@ export class UndertowF3PlayablePreviewApp{
   this.f4HumanLifePairs.length=0;
   this.f4HumanPlay=this.newF4HumanPlay();
   this.f4MatchPaint.reset();
+  this.f4TurfTimeline.reset();
   this.f4FloorRasterEvidence.length=0;this.f4DeniedFloorRasterEvidence.length=0;
   this.f4WallRasterEvidence.length=0;
   this.f4SpecialSecondaryHeld=false;
@@ -7193,6 +7196,9 @@ export class UndertowF3PlayablePreviewApp{
      this.player.cancelF4ZipResearch('ROUND_ENDED');
      this.f4Special?.finish(f4RoundTick,true);
     }
+    if(this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe&&!this.stopReason&&f4RoundTick>0&&
+       f4RoundTick%F4_TURF_TIMELINE_STEP===0&&(this.matchState==='PLAYING'||this.matchState==='TIME_UP'))
+     this.f4TurfTimeline.observe(f4RoundTick,this.ink.readF4ProvisionalTurf());
     // Read life states after CPU and projectile updates on every native tick.
     // HUD and external QA sampling can skip a splat or respawn boundary.
     if(this.f4WholeCpuConnected){
@@ -10812,7 +10818,7 @@ export class UndertowF3PlayablePreviewApp{
       floorPaint:f4FloorPaintEvidence(this.f4PhysicalPaintSurfaces),
       floorContact:this.player.sourceNativeFloorInkWitness(),
       humanPlay:this.readF4HumanPlay(),
-      score:this.ink.readF4ProvisionalTurf()};
+      score:this.ink.readF4ProvisionalTurf(),turfTimeline:this.f4TurfTimeline.read()};
     },id=>this.replayF4WithAnotherWeapon(id));
    const f4Weapon=this.projectiles.currentPlayerWeapon;
    const f4Sub=subWeaponProfile(this.sourceWeaponKit(f4Weapon.id).sub);
@@ -10830,6 +10836,7 @@ export class UndertowF3PlayablePreviewApp{
      attributedSplats:this.cpu.f4HumanSplatSummary(),
      combatRoster:this.cpu.f4CombatSummary(f4Weapon.id),
      projectedPaintM2ByActor:this.f4MatchPaint.read(),
+     turfTimeline:this.f4TurfTimeline.read(),
      deaths:state.humanSplats,respawns:state.humanRespawns,
      changedCells:state.b23HumanInkFeedback.humanChangedCells
     }:null,
