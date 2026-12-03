@@ -5,6 +5,10 @@ export class F4MatchCombatLedger {
   #kills=new Map();
   reset(){this.#events.clear();this.#kills.clear();}
   killsFor(actor){return this.#kills.get(actor)??0;}
+  deathFor(victim,life){
+    const event=this.#events.get(JSON.stringify([victim,life]));
+    return event?{...event,attack:event.attack?{...event.attack}:null}:null;
+  }
   record(roster,victim,life,source,attack,reason='UNATTRIBUTED'){
     const target=roster.find(a=>a.id===victim);
     if(!target||typeof life!=='string'||!life)return false;

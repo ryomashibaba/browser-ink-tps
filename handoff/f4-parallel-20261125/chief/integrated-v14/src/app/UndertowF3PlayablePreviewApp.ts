@@ -161,6 +161,7 @@ import {UndertowF3NativeHumanCrowd} from './UndertowF3NativeHumanCrowd';
 import {createF3SourceRadar} from './UndertowF3SourceRadar';
 import {f4FloorPaintEvidence} from './F4FloorRadarSamples.mjs';
 import {installCompactF4Hud} from './CompactF4Hud.mjs';
+import {f4HumanDeathRecap} from './F4DeathRecap';
 import {installF4MatchFlowExtras as installF4PlayerPresentation} from './F4MatchFlowExtras.mjs';
 import {f4SpecialName} from '../special/F4SpecialNames';
 import {F4SpecialRuntime} from '../special/F4SpecialRuntime';
@@ -2210,6 +2211,8 @@ export class UndertowF3PlayablePreviewApp{
      ui.dataset.t21B245Inspect!=='true'&&this.canvas.dataset.t21B262QaFocus!=='ON'&&
      document.pointerLockElement===this.canvas&&!this.paused&&!this.stopReason&&
      !this.survey.snapshot().active&&this.galleryIndex<0,
+    readDeathRecap:()=>this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe&&this.f4WholeTrimeshInstalled&&
+     this.resources.currentHp===0?f4HumanDeathRecap(this.cpu.f4HumanDeathFor(String(this.f4SpecialLife))):null,
     readKit:()=>{
      const weapon=this.projectiles.currentPlayerWeapon;
      const sub=this.sourceWeaponKit(weapon.id).sub;

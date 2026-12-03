@@ -7,6 +7,10 @@ const displayNames: Record<F4SpecialId, string> = {
   tripleTornado: 'トリプルトルネード', waveBreaker: 'ホップソナー', ultraStamp: 'ウルトラハンコ'
 };
 
+export function f4SpecialNameById(id:string):string|null {
+  return Object.hasOwn(displayNames,id)?displayNames[id as F4SpecialId]:null;
+}
+
 export function f4SpecialName(weaponId: WeaponId): string {
   return displayNames[KIT720[weaponId].special];
 }
