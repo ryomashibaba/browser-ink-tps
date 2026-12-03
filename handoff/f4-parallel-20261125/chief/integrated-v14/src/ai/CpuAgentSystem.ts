@@ -50,7 +50,7 @@ import {b178FootMask,b178FootRelation,b178SampleRegisteredSourceFoot,b178BoundOr
 import { restoreRejectedCpuSpecial, type CpuSpecialResourceState } from './CpuSpecialRejection';
 import { CPU_ADVANCED_QA_WEAPONS, cpuLoadout } from './CpuLoadoutCatalog';
 import { predictF4Lead } from './F4FlightLead';
-import { chooseRailRelease, reachablePreference, chooseF4PhysicalSight, reuseF4PhysicalSight, chooseF4LaunchPoint } from './F4CpuAttackPolicy.mjs';
+import { chooseRailRelease, reachablePreference, chooseF4PhysicalSight, reuseF4PhysicalSight, chooseF4LaunchPoint, f4TargetCrowded } from './F4CpuAttackPolicy.mjs';
 import { sameCpuFireLife, unemittedCpuMainDisposition } from './F4CpuCommitment.mjs';
 import { F4_SUB_REPEAT, f4SubRecovery } from '../subweapon/F4SubRules';
 import { recoveringInk, recoveryAction, shouldThrowCombatSub, mergedRecovery, f4CombatSubIntent, f4TurfSubAllowed } from './F4CpuRecoveryPolicy.mjs';
@@ -487,7 +487,7 @@ export class CpuAgentSystem {
   // Sight targets must follow the same physical mode as projectile hits.
   private b181NativeHumanColliderMode:'HUMAN'|'SQUID'='HUMAN';
   private readonly b181CachedCombat=new Map<string,{
-    frame:number;actorId:string|null;origin:B181SightPoint;target:B181SightPoint|null;preferredActorId?:string|null
+    frame:number;actorId:string|null;origin:B181SightPoint;target:B181SightPoint|null;preferredActorId?:string|null;teamFocusCrowded?:boolean
   }>();
   private b181ActualStageRays=0;
   private b181ActualSourceOcclusions=0;
@@ -6058,7 +6058,8 @@ export class CpuAgentSystem {
         result.target.x,result.target.y,result.target.z):null;
       this.b181CachedCombat.set(cacheKey,{
         frame:this.b181NativeFrame,actorId:result.actorId,origin,
-        target:result.target,preferredActorId:preferredVisibleEnemy
+        target:result.target,preferredActorId:preferredVisibleEnemy,
+        teamFocusCrowded:f4TargetCrowded(tactics,result.actorId)
       });
       return aim?this.b212AimAtMovingNativeActor(bot,result.actorId,
         {x:aim.x,y:aim.y,z:aim.z},dt):null;

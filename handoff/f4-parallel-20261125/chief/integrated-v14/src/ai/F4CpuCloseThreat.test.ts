@@ -125,3 +125,30 @@ describe('F4 playable CPU balances retaliation with useful lanes',()=>{
    .toBe(nearer.id);
  });
 });
+
+describe('F4 playable CPU rerays once when two teammates commit to the same distant enemy',()=>{
+  const crowd={id:'crowd',body:{x:-6,y:0,z:0}};
+  const split={id:'split',body:{x:6,y:0,z:0}};
+  const stored={...cache,actorId:crowd.id,target:crowd.body,teamFocusCrowded:false};
+  const crowded={weaponClass:'SHOOTER',retainedTarget:crowd.id,allyTargets:[crowd.id,crowd.id]};
+  it('lets the third weapon switch to an equivalent exposed lane rather than reusing the old sight',()=>{
+    expect(reuseF4PhysicalSight(stored,102,origin,[crowd,split],range,crowded)).toBeNull();
+    const cast=vi.fn(()=>false);
+    expect(chooseF4PhysicalSight(origin,[crowd,split],cast,null,range,range,crowded))
+      .toEqual({actorId:split.id,target:split.body,rays:1,coverRejects:0});
+    expect(cast).toHaveBeenCalledExactlyOnceWith(origin,split.body);
+  });
+  it('does not repeatedly refresh when the other lane is covered, or override urgent aim',()=>{
+    const cast=vi.fn((_origin:typeof origin,to:typeof origin)=>to.x>0);
+    expect(chooseF4PhysicalSight(origin,[crowd,split],cast,null,range,range,crowded))
+      .toEqual({actorId:crowd.id,target:crowd.body,rays:2,coverRejects:1});
+    const reconsidered={...stored,frame:102,teamFocusCrowded:true};
+    expect(reuseF4PhysicalSight(reconsidered,103,origin,[crowd,split],range,crowded)).toEqual(crowd.body);
+    expect(reuseF4PhysicalSight(stored,102,origin,[crowd],range,crowded)).toEqual(crowd.body);
+    expect(reuseF4PhysicalSight(stored,102,origin,[crowd,split],range,{...crowded,allyTargets:[crowd.id]}))
+      .toEqual(crowd.body);
+    const urgent={...crowd,body:{x:-1,y:0,z:0}};
+    expect(reuseF4PhysicalSight({...stored,target:urgent.body},102,origin,[urgent,split],range,crowded))
+      .toEqual(urgent.body);
+  });
+});

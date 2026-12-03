@@ -70,13 +70,18 @@ function f4HasSampleInReach(origin,c,reach){
  return Number.isFinite(f4SampleDistance(origin,c.body,c.body,0,reach))||
   (c.alternateHitPoints??[]).some((point,i)=>Number.isFinite(f4SampleDistance(origin,c.body,point,i+1,reach)));
 }
+function f4AllyTargetVotes(tactics,id){
+ return Array.isArray(tactics?.allyTargets)?tactics.allyTargets.filter(x=>x===id).length:0;
+}
+export function f4TargetCrowded(tactics,id){
+ return !!id&&f4AllyTargetVotes(tactics,id)>=2;
+}
 function f4LongerTargetScore(id,d,reach,tactics,retaliating){
  const profile=tacticalProfiles[tactics?.weaponClass];
  if(!Array.isArray(profile))return d;
  const [ideal,bandWeight,focus]=profile;
  const fraction=d/reach;
- const votes=Array.isArray(tactics.allyTargets)?
-  tactics.allyTargets.filter(x=>x===id).length:0;
+ const votes=f4AllyTargetVotes(tactics,id);
  // One existing ally engagement is useful. Avoid three bots committing to
  // a single target when another nearly equivalent exposed lane exists.
  const teamwork=votes===1?-focus:votes>=2?.12:0;
@@ -192,5 +197,10 @@ export function reuseF4PhysicalSight(cached,frame,origin,candidates,range,tactic
   best=p;bestDelta=delta;
  }
  if(best&&f4CloseThreatNeedsRefresh(origin,candidates,actor.id,best,reach,tactics))return null;
+ // New allied focus invalidates a non-urgent estimate once. The fresh
+ // selection rerays all admitted samples; covered alternatives grant no hit.
+ if(best&&cached.teamFocusCrowded===false&&Object.hasOwn(tacticalProfiles,tactics?.weaponClass??'')&&
+    f4TargetCrowded(tactics,actor.id)&&distance(origin,best)>f4UrgentRadius(reach)&&
+    candidates.some(c=>c?.id&&c.id!==actor.id&&!f4TargetCrowded(tactics,c.id)&&f4HasSampleInReach(origin,c,reach)))return null;
  return best;
 }
