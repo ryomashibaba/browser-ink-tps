@@ -56,6 +56,14 @@ const tacticalProfiles=Object.freeze({
  BRELLA:[.48,.40,.20],STRINGER:[.78,.78,.12],
  SPLATANA:[.40,.32,.14]
 });
+const f4UrgentRadius=reach=>Math.min(2.4,Math.max(.85,reach*.22));
+const validPoint=p=>!!p&&[p.x,p.y,p.z].every(Number.isFinite);
+const f4Distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
+const f4SampleInReach=(origin,body,sample,index,reach)=>{
+ if(!validPoint(sample)||(index>0&&(sample.x!==body.x||sample.z!==body.z||Math.abs(sample.y-body.y)>.4)))return false;
+ const distance=f4Distance(origin,sample);
+ return distance>=.2&&distance<=reach;
+};
 function f4TargetOrder(id,d,reach,tactics){
  const profile=tacticalProfiles[tactics?.weaponClass];
  if(!Array.isArray(profile))return {urgent:0,score:d};
@@ -63,7 +71,7 @@ function f4TargetOrder(id,d,reach,tactics){
  const fraction=d/reach;
  // A threat near the muzzle outranks strategic preferences. The caller's
  // actual stage ray still decides whether that threat is exposed.
- const urgent=d<=Math.min(2.4,Math.max(.85,reach*.22))?1:0;
+ const urgent=d<=f4UrgentRadius(reach)?1:0;
  if(urgent)return {urgent,score:fraction};
  const votes=Array.isArray(tactics.allyTargets)?
   tactics.allyTargets.filter(x=>x===id).length:0;
@@ -74,18 +82,26 @@ function f4TargetOrder(id,d,reach,tactics){
  return {urgent,score:fraction*.55+Math.abs(fraction-ideal)*bandWeight+teamwork+retained};
 }
 
+// A still-valid distant sight cache must not mask a new point-blank enemy.
+// This is only a refresh hint: the fresh selector still admits via real rays.
+function f4CloseThreatNeedsRefresh(origin,candidates,cached,reach,tactics){
+ if(!Object.hasOwn(tacticalProfiles,tactics?.weaponClass??''))return false;
+ const radius=f4UrgentRadius(reach);
+ if(f4Distance(origin,cached.body)<=radius)return false;
+ return candidates.some(c=>c?.id&&c.id!==cached.id&&validPoint(c.body)&&
+  f4Distance(origin,c.body)<=radius&&[c.body,...(c.alternateHitPoints??[])].some(
+   (p,i)=>f4SampleInReach(origin,c.body,p,i,reach)));
+}
+
 // F4 terrain is multi-level. A fixed original-source vertical band can
 // exclude a genuinely reachable exposed body. Use a conservative 3D
 // weapon envelope and the caller's actual stage ray, never a hit grant.
 export function chooseF4PhysicalSight(origin,candidates,blocked,preferred=null,range=32,preferenceRange=12,tactics){
  const empty={actorId:null,target:null,rays:0,coverRejects:0};
- const valid=p=>!!p&&[p.x,p.y,p.z].every(Number.isFinite);
- if(!valid(origin)||!Array.isArray(candidates)||typeof blocked!=='function'||!Number.isFinite(range)||range<=0)return empty;
+ if(!validPoint(origin)||!Array.isArray(candidates)||typeof blocked!=='function'||!Number.isFinite(range)||range<=0)return empty;
  const reach=Math.min(32,range),pref=Number.isFinite(preferenceRange)?Math.max(0,Math.min(reach,preferenceRange)):0;
- const dist=p=>Math.hypot(p.x-origin.x,p.y-origin.y,p.z-origin.z);
- const ordered=candidates.filter(c=>c?.id&&valid(c.body)).map((c,i)=>({c,i,d:dist(c.body)}))
-  .filter(({c})=>[c.body,...(c.alternateHitPoints??[])].some((p,i)=>valid(p)&&
-   (i===0||p.x===c.body.x&&p.z===c.body.z&&Math.abs(p.y-c.body.y)<=.4)&&dist(p)>=.2&&dist(p)<=reach))
+ const ordered=candidates.filter(c=>c?.id&&validPoint(c.body)).map((c,i)=>({c,i,d:f4Distance(c.body,origin)}))
+  .filter(({c})=>[c.body,...(c.alternateHitPoints??[])].some((p,i)=>f4SampleInReach(origin,c.body,p,i,reach)))
   .map(row=>({...row,order:f4TargetOrder(row.c.id,row.d,reach,tactics)}))
   .sort((a,b)=>b.order.urgent-a.order.urgent||
    Number(b.c.id===preferred&&b.d<=pref)-Number(a.c.id===preferred&&a.d<=pref)||
@@ -93,8 +109,7 @@ export function chooseF4PhysicalSight(origin,candidates,blocked,preferred=null,r
  let rays=0,coverRejects=0;
  for(const {c} of ordered){
   for(const [i,p] of [c.body,...(c.alternateHitPoints??[])].entries()){
-   if(!valid(p)||(i>0&&(p.x!==c.body.x||p.z!==c.body.z||Math.abs(p.y-c.body.y)>.4)))continue;
-   const distance=dist(p);if(distance<.2||distance>reach)continue;
+   if(!f4SampleInReach(origin,c.body,p,i,reach))continue;
    rays++;
    if(blocked(origin,p)){coverRejects++;continue;}
    return {actorId:c.id,target:p,rays,coverRejects};
@@ -125,7 +140,7 @@ export function chooseF4LaunchPoint(origin,body,offsets,range,blocked){
 
 // F4 cache uses the same 3D envelope as fresh sight. The caller MUST
 // reray the returned current physical point; cached visibility is not authority.
-export function reuseF4PhysicalSight(cached,frame,origin,candidates,range){
+export function reuseF4PhysicalSight(cached,frame,origin,candidates,range,tactics){
  const valid=p=>!!p&&[p.x,p.y,p.z].every(Number.isFinite);
  const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
  if(!cached?.actorId||!Number.isSafeInteger(cached.frame)||!Number.isSafeInteger(frame)||
@@ -135,6 +150,7 @@ export function reuseF4PhysicalSight(cached,frame,origin,candidates,range){
  const actor=candidates.find(c=>c?.id===cached.actorId);
  if(!valid(actor?.body))return null;
  const reach=Math.min(32,range);
+ if(f4CloseThreatNeedsRefresh(origin,candidates,actor,reach,tactics))return null;
  let best=null,bestDelta=Infinity;
  for(const [i,p] of [actor.body,...(actor.alternateHitPoints??[])].entries()){
   if(!valid(p)||(i>0&&(p.x!==actor.body.x||p.z!==actor.body.z||Math.abs(p.y-actor.body.y)>.4)))continue;

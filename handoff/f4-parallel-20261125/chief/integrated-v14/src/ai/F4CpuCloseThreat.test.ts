@@ -1,0 +1,49 @@
+import {describe,expect,it,vi} from 'vitest';
+import {chooseF4PhysicalSight,reuseF4PhysicalSight} from './F4CpuAttackPolicy.mjs';
+
+const origin={x:0,y:0,z:0};
+const far={id:'far',body:{x:0,y:0,z:8}};
+const close={id:'close',body:{x:1,y:0,z:0}};
+const tactics={weaponClass:'CHARGER',retainedTarget:far.id,allyTargets:[far.id]};
+const range=16;
+const cache={origin,target:far.body,frame:101,actorId:far.id};
+
+describe('F4 playable CPU responds to a close threat during its sight cache',()=>{
+  it('requests a fresh ray for a close enemy even when the far retaliation target is still valid',()=>{
+    const enemies=[far,close];
+    expect(reuseF4PhysicalSight(cache,102,origin,enemies,range)).toEqual(far.body);
+    expect(reuseF4PhysicalSight(cache,102,origin,enemies,range,tactics)).toBeNull();
+    const stageBlocks=vi.fn(()=>false);
+    expect(chooseF4PhysicalSight(origin,enemies,stageBlocks,far.id,range,range,tactics))
+      .toEqual({actorId:close.id,target:close.body,rays:1,coverRejects:0});
+    expect(stageBlocks).toHaveBeenCalledExactlyOnceWith(origin,close.body);
+  });
+
+  it('keeps the far target when the close body is behind real cover',()=>{
+    const enemies=[far,{...close,alternateHitPoints:[{...close.body,y:.3}]}];
+    expect(reuseF4PhysicalSight(cache,102,origin,enemies,range,tactics)).toBeNull();
+    const stageBlocks=vi.fn((_from:typeof origin,to:typeof origin)=>to.x===close.body.x);
+    expect(chooseF4PhysicalSight(origin,enemies,stageBlocks,far.id,range,range,tactics))
+      .toEqual({actorId:far.id,target:far.body,rays:3,coverRejects:2});
+    expect(stageBlocks).toHaveBeenLastCalledWith(origin,far.body);
+  });
+
+  it('uses a real exposed hit-volume sample rather than a covered center',()=>{
+    const exposed={...close.body,y:.3};
+    const stageBlocks=vi.fn((_from:typeof origin,to:typeof origin)=>to===close.body);
+    const enemies=[far,{...close,alternateHitPoints:[exposed]}];
+    expect(reuseF4PhysicalSight(cache,102,origin,enemies,range,tactics)).toBeNull();
+    expect(chooseF4PhysicalSight(origin,enemies,stageBlocks,null,range,range,tactics))
+      .toEqual({actorId:close.id,target:exposed,rays:2,coverRejects:1});
+  });
+
+  it('does not break stable caches for distance, unreachable samples, or other sight modes',()=>{
+    const vertical={id:'vertical',body:{x:0,y:5,z:0}};
+    const impossible={id:'too-close',body:{x:0,y:0,z:.1},
+      alternateHitPoints:[{x:.1,y:.3,z:.1},{x:0,y:.5,z:.1}]};
+    expect(reuseF4PhysicalSight(cache,102,origin,[far,vertical,impossible],range,tactics)).toEqual(far.body);
+    const nearCache={...cache,target:close.body,actorId:close.id};
+    expect(reuseF4PhysicalSight(nearCache,102,origin,[far,close],range,tactics)).toEqual(close.body);
+    expect(reuseF4PhysicalSight(cache,102,origin,[far,close],range)).toEqual(far.body);
+  });
+});
