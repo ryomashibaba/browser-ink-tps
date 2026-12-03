@@ -376,6 +376,7 @@ export class UndertowF3PlayablePreviewApp{
  private get f4ProvisionalTurfEnabled():boolean{return this.f4ProvisionalTurfRequested&&this.b203FullRound;}
  private f4WholeStudyNav:RecastStageNavigation|null=null;
  private f4WholeCpuConnected=false;
+ private finishedReplayNavigationPending=false;
  /** F4-only read-only triangle centroids for genuine human WASD review.
   * These steering points are not certified human collision or navigation. */
  private readonly f4HumanResearchGuide:ReturnType<typeof t21F4PlayableCorridorGuide>|null;
@@ -6517,8 +6518,8 @@ export class UndertowF3PlayablePreviewApp{
    scoreable:this.b45SourceSurfaces.filter(s=>s.isScoreable).length,
    finishedVisible:!finish.hidden&&finish.style.display!=='none'&&
     finish.dataset.t21B59State==='FINISHED',
-   canClick:!!replay&&!replay.disabled&&!replay.hidden&&
-    !this.survey.snapshot().active&&this.galleryIndex<0
+   canClick:!!replay&&!replay.disabled&&!replay.hidden&&replay.style.display!=='none'&&
+    !this.finishedReplayNavigationPending&&!this.survey.snapshot().active&&this.galleryIndex<0
   };
  }
  private f4FinishedWeaponReplayHref(weaponId:string):string|null{
@@ -6530,11 +6531,25 @@ export class UndertowF3PlayablePreviewApp{
   if(weaponId===this.projectiles.currentPlayerWeapon.id)return false;
   const next=this.f4FinishedWeaponReplayHref(weaponId);
   if(!next)return false;
-  // Existing validated loopback route. Rebuild the native world on
-  // navigation; never change the finished world's actors, ink or score.
-  if(next===window.location.href)window.location.reload();
-  else window.location.assign(next);
-  return true;
+  return this.navigateFinishedSourceReplay(next);
+ }
+ /** Both the R/button path and the alternate-kit selector claim navigation
+  * once. More input may arrive before the browser leaves the old result. */
+ private navigateFinishedSourceReplay(next:string):boolean{
+  if(this.finishedReplayNavigationPending)return false;
+  this.finishedReplayNavigationPending=true;
+  const restore=()=>{this.finishedReplayNavigationPending=false;};
+  window.addEventListener('pageshow',restore,{once:true});
+  try{
+   // Rebuild the native world; don't reset old actors, ink, ticks or score.
+   if(next===window.location.href)window.location.reload();
+   else window.location.assign(next);
+   return true;
+  }catch{
+   window.removeEventListener('pageshow',restore);
+   restore();
+   return false;
+  }
  }
  private restart(){
   // All genuine 180s SOURCE modes, including B441/B448 combat, must
@@ -6550,8 +6565,7 @@ export class UndertowF3PlayablePreviewApp{
     ...evidence,weaponId:this.projectiles.currentPlayerWeapon.id
    });
    if(fresh){
-    if(fresh===window.location.href)window.location.reload();
-    else window.location.assign(fresh);
+    this.navigateFinishedSourceReplay(fresh);
     return;
    }
    // Keep independently gated historical non-portal SOURCE research.

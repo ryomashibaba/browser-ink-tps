@@ -15,9 +15,11 @@ const make=()=>{
   querySelector:()=>replay};
  const doc={pointerLockElement:null as object|null};
  const location={href:f4+'&t21W10B389='+priorWeapon,assign:vi.fn<(href:string)=>void>(),reload:vi.fn()};
- vi.stubGlobal('document',doc);vi.stubGlobal('window',{location});
+ const page=new EventTarget();
+ vi.stubGlobal('document',doc);vi.stubGlobal('window',Object.assign(page,{location}));
  const app=Object.assign(Object.create(UndertowF3PlayablePreviewApp.prototype) as {
   replayF4WithAnotherWeapon(weapon:string):boolean;
+  restart():void;
  }, {
   b203FullRound:true,f4ProvisionalTurfRequested:true,f4SpecialProbe:false,f4WholeCpuConnected:true,
   paused:true,matchState:'TIME_UP',stopReason:null as string|null,
@@ -28,7 +30,7 @@ const make=()=>{
  });
  // An own property permits the same test on the legacy base and with the round-clock patch.
  Object.defineProperty(app,'remainingSeconds',{value:0});
- return {app,doc,finish,replay,location};
+ return {app,doc,finish,replay,location,page};
 };
 afterEach(()=>vi.unstubAllGlobals());
 
@@ -58,6 +60,31 @@ describe('F4 end-of-match choose a new weapon',()=>{
    expect(app.clock.tick).toBe(10831);
    expect(app.matchState).toBe('TIME_UP');
   }
+ });
+
+ it('commits only the first explicit new-world intent across the result button and alternate picker',()=>{
+  for(const alternateFirst of [false,true]){
+   const {app,location,page}=make();
+   if(alternateFirst)expect(app.replayF4WithAnotherWeapon(DEFAULT_WEAPON_ID)).toBe(true);
+   else app.restart();
+   app.restart();
+   expect(app.replayF4WithAnotherWeapon('needle-smg')).toBe(false);
+   expect(location.reload).toHaveBeenCalledTimes(alternateFirst?0:1);
+   expect(location.assign).toHaveBeenCalledTimes(alternateFirst?1:0);
+   expect(app.projectiles.currentPlayerWeapon.id).toBe(priorWeapon);
+   expect(app.matchState).toBe('TIME_UP');
+   page.dispatchEvent(new Event('pageshow'));
+   expect(app.replayF4WithAnotherWeapon('needle-smg')).toBe(true);
+  }
+ });
+
+ it('allows a new choice after browser navigation is refused and never clears old results',()=>{
+  const {app,location}=make();
+  location.assign.mockImplementationOnce(()=>{throw Error('navigation denied');});
+  expect(app.replayF4WithAnotherWeapon(DEFAULT_WEAPON_ID)).toBe(false);
+  expect(app.replayF4WithAnotherWeapon('needle-smg')).toBe(true);
+  expect(app.clock.tick).toBe(10831);
+  expect(app.matchState).toBe('TIME_UP');
  });
 
  it('does not navigate for forged, same-kit, unsafe, live, locked or stopped requests',()=>{
