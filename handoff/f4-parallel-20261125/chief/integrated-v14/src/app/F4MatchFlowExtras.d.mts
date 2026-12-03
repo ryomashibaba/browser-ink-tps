@@ -15,3 +15,4 @@ type EvidenceData={nativeTick:number;remainingSeconds:number;matchState:string};
 export function f4EvidenceAllowed(frame:EvidenceFrame|null):boolean;
 export function f4EvidenceJson(frame:EvidenceFrame|null,read:()=>EvidenceData|null):string|null;
 export function installF4MatchFlowExtras(root:HTMLElement,finish:HTMLElement,ui:HTMLElement,readEvidence?:()=>EvidenceData|null,replayWithWeapon?:(id:string)=>boolean):{render(frame:Frame&{matchSummary?:Summary|null;replayWeaponId?:string}):void;dispose():void};
+export function installF4ResultKeyboard(finish:HTMLElement):{render(frame:Pick<Frame,'playerView'|'matchState'|'paused'|'stopped'>):void;dispose():void};

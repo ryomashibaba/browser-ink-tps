@@ -90,8 +90,58 @@ export function f4EvidenceJson(frame,read){
     data.matchState!==frame.matchState)return null;
  return JSON.stringify({schema:'F4_PROVISIONAL_MATCH_V1',officialCertification:false,data},null,2);
 }
+// The finished result visually overlays the match HUD. Keep keyboard
+// exploration inside the actual result until it closes, without handling R.
+export function installF4ResultKeyboard(finish){
+ const doc=finish.ownerDocument;
+ const selector='button,input,select,textarea,a[href],summary,[tabindex]';
+ const visible=node=>node.getClientRects().length>0&&
+  (doc.defaultView?.getComputedStyle(node).visibility??'visible')==='visible';
+ const targets=()=>Array.from(finish.querySelectorAll(selector)).filter(node=>
+  node.tabIndex>=0&&!node.matches(':disabled')&&!node.closest('[hidden],[inert]')&&visible(node));
+ let active=false,prior=null;
+ const usable=()=>!doc.pointerLockElement&&!finish.hidden&&
+  finish.style.display!=='none'&&finish.dataset.t21B59State==='FINISHED';
+ const key=event=>{
+  if(!active||!usable()||event.key!=='Tab'||event.defaultPrevented||
+     event.altKey||event.ctrlKey||event.metaKey)return;
+  const order=targets();
+  if(!order.length)return;
+  const index=order.indexOf(doc.activeElement);
+  if(index!==-1&&(event.shiftKey?index>0:index<order.length-1))return;
+  event.preventDefault();
+  (event.shiftKey?order[order.length-1]:order[0]).focus();
+ };
+ const close=()=>{
+  if(!active)return;
+  active=false;
+  doc.removeEventListener('keydown',key,true);
+  if((!doc.activeElement||doc.activeElement===doc.body||finish.contains(doc.activeElement))&&
+     prior?.isConnected&&!prior.closest('[hidden],[inert]')&&!prior.matches(':disabled')&&visible(prior))
+   prior.focus({preventScroll:true});
+  prior=null;
+ };
+ return {
+  render(frame){
+   if(!(frame?.playerView===true&&frame.matchState==='TIME_UP'&&
+      frame.paused===true&&frame.stopped===false&&usable())){close();return;}
+   if(active)return;
+   const start=finish.querySelector('#t21-f3-b59-scroll-stats');
+   if(!start||!visible(start))return;
+   active=true;
+   doc.addEventListener('keydown',key,true);
+   if(!finish.contains(doc.activeElement)){
+    prior=doc.activeElement!==doc.body?doc.activeElement:null;
+    start.focus({preventScroll:true});
+   }
+  },
+  dispose:close
+ };
+}
+
 export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithWeapon){
  const prior=installF4PlayerPresentation(root,finish,ui);
+ const resultKeyboard=installF4ResultKeyboard(finish);
  const doc=root.ownerDocument,style=doc.createElement('style');
  style.textContent=F4_MATCH_FLOW_CSS+`
   .f4-flow-pause-body,.f4-flow-pause-actions{display:contents}
@@ -379,8 +429,9 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
     const show=f4EvidenceAllowed(frame)&&frame.matchState===phase&&!doc.pointerLockElement;
     hide(button,!show);if(!show)hide(status,true);
    }
+   resultKeyboard.render(frame);
   },
-  dispose(){if(disposed)return;disposed=true;current=null;select?.removeEventListener('change',sync);
+  dispose(){if(disposed)return;disposed=true;current=null;resultKeyboard.dispose();select?.removeEventListener('change',sync);
    for(const {button,status} of evidenceButtons){button.remove();status.remove();}
    grid.remove();controls.remove();stats.remove();replayKit.remove();timeline.remove();
    doc.defaultView?.removeEventListener('pageshow',restoreReplayAction);
