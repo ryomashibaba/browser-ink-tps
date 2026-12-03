@@ -73,7 +73,7 @@ import {originalNativeLandingFootReprojection,
 import {combatSpacing,rankCombatCandidate,f4CombatGoalFitsSpacing,combatAllySeparation,f4WeaponRole,f4TeamPosture,f4FormationBias,f4ChooseFlankActor,type F4TeamPosture} from './F4LocalCombat.mjs';
 
 import {chooseLocalCombatGoal,type F4InkRelation} from './F4LocalCombat.mjs';
-import {f4RankReturnAllies,f4ReturnJoined,f4CenterHoldCandidates} from '../ai/F4FrontlineReturn.mjs';
+import {f4RankReturnAllies,f4ReturnJoined,f4CenterHoldCandidates,f4SupportLaneClear} from '../ai/F4FrontlineReturn.mjs';
 
 // Existing F4 center step approaches from the project's physical jump
 // trial (4a52eb81). Whole-mesh Recast and Rapier both recheck these points.
@@ -623,7 +623,7 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
  private readonly f4WholeIngress=new Map<number,readonly StageVector3[]>();
  private readonly f4WholeGoals=new Map<string,{
   point:Vec3;issued:number;local:boolean;bestDistance:number;advanced:number;
-  opponent?:string;recovering?:boolean;returnAlly?:string;patrolTrail?:PatrolPoint[];patrolVeto?:boolean
+  opponent?:string;recovering?:boolean;returnAlly?:string;centerHold?:true;patrolTrail?:PatrolPoint[];patrolVeto?:boolean
  }>();
  private readonly f4LastSeenOpponent=new Map<string,{id:string;point:Vec3;tick:number}>();
  private readonly f4WholeDirections=new Map<string,number>();
@@ -2026,8 +2026,8 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
 
  /** Check actual static floor, support normal and authoritative backed ownership.
   * Used only for live provisional recovery, never to authorize movement. */
- private f4RecoveryOwnFloor(point:Readonly<{x:number;y:number;z:number}>,team:Team.A|Team.B):boolean{
-  const floor=this.sourceNativeCharacterFootHit(point);
+ private f4RecoveryOwnFloor(point:Readonly<{x:number;y:number;z:number}>,team:Team.A|Team.B,
+  floor=this.sourceNativeCharacterFootHit(point)):boolean{
   const normal=floor?.normal;
   if(!floor||!normal||Math.abs(floor.point.y-point.y)>.12||
      normal.y<Math.cos(PLAYER_CHARACTER_PHYSICS.maxSlopeClimbAngleRadians)-1e-6)return false;
@@ -2049,7 +2049,11 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
  private f4FrontlineAllies(bot:F3TrafficCpu){
   const rows=this.bots.filter(a=>a.id!==bot.id&&a.team===bot.team).map(a=>({
    id:a.id,foot:a.position,eligible:sourceNativeLiveRejoinedCpu(a,this.physicallyRejoined)&&
-    !a.f4RecoveringHp&&!a.f4RecoveringInk
+    !a.f4RecoveringHp&&!a.f4RecoveringInk&&
+    // Two trailing respawns are still travelling, not proof of reaching
+    // the front. A returner already at mid may lead the next actor in.
+    ((this.f4ReturnUntil.get(a.id)??-1)<this.b137NativeTick||
+     a.position.z*(bot.team===Team.A?1:-1)<=12)
   }));
   if(bot.team===Team.A&&this.f4LiveHuman?.tick===this.b137NativeTick){
    const h=this.f4LiveHuman;rows.push({id:'HUMAN',foot:new Vec3(h.x,h.y,h.z),eligible:true});
@@ -2092,15 +2096,42 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
   const returnUntil=this.f4ReturnUntil.get(id)??-1;
   const forwardSign=bot.team===Team.A?-1:1;
   if(returnUntil<this.b137NativeTick||f4ReturnJoined(foot,forwardSign,returnAllies))this.f4ReturnUntil.delete(id);
-  const retainedReturnValid=!previous?.returnAlly||this.f4ReturnUntil.has(id)&&
-   returnAllies.some(a=>a.id===previous.returnAlly&&a.eligible&&a.foot.distance(previous.point)<=6&&
-    Math.abs(a.foot.y-previous.point.y)<=.45);
+  // The same free lane rule applies before projection, to the final route
+  // endpoint, and on retention. Never reserve a stale or another-layer goal.
+  const laneOccupants:Vec3[]=[],laneReservations:Vec3[]=[];
+  if(this.f4PlayableRecovery){
+   for(const a of this.bots){
+    if(a.id===id||a.team!==bot.team||!sourceNativeLiveRejoinedCpu(a,this.physicallyRejoined))continue;
+    laneOccupants.push(a.position);
+    const g=this.f4WholeGoals.get(a.id);
+    if(g&&!g.opponent&&!g.patrolVeto&&this.b137NativeTick-g.advanced<48&&
+       this.b137NativeTick>=g.advanced&&(!g.local||
+        localPatrolCanContinue(this.b137NativeTick,g.issued,g.advanced)))laneReservations.push(g.point);
+   }
+   if(bot.team===Team.A&&this.f4LiveHuman?.tick===this.b137NativeTick){
+    const h=this.f4LiveHuman;laneOccupants.push(new Vec3(h.x,h.y,h.z));
+   }
+  }
+  const laneFree=(point:Vec3)=>f4SupportLaneClear(point,laneOccupants,laneReservations);
+  const supportFloor=this.f4PlayableRecovery&&(previous?.returnAlly||previous?.centerHold)?
+   this.sourceNativeCharacterFootHit(foot):null;
+  const sameOwnedSupport=(origin:ReturnType<UndertowF3SourceTraffic['sourceNativeCharacterFootHit']>,p:Vec3)=>{
+   if(!origin||!laneFree(p)||Math.abs(origin.point.y-foot.y)>.12)return false;
+   const hit=this.sourceNativeCharacterFootHit(p);
+   return !!hit&&hit.solidId===origin.solidId&&this.f4RecoveryOwnFloor(p,bot.team,hit);
+  };
+  const retainedSupportValid=!(previous?.returnAlly||previous?.centerHold)||
+   (localActionsOpen&&!quietRecovery&&sameOwnedSupport(supportFloor,previous.point)&&
+    (!previous.returnAlly||this.f4ReturnUntil.has(id)&&returnAllies.some(a=>
+     a.id===previous.returnAlly&&a.eligible&&a.foot.distance(previous.point)>=1.8&&
+     a.foot.distance(previous.point)<=6&&Math.abs(a.foot.y-previous.point.y)<=.45)));
+
   if(reached&&!previous?.opponent)this.f4PatrolNavigation.noteReached(id,this.b137NativeTick,foot);
   // A recovery destination can be repainted during travel. Revalidate
   // its live ownership before retention; resume patrol when healed.
   const retainedRecoveryValid=!this.f4PlayableRecovery||!previous?.recovering||
    (quietRecovery&&this.f4RecoveryOwnFloor(previous.point,bot.team));
-  if(previous&&!previous.opponent&&!reached&&retainedRecoveryValid&&retainedReturnValid&&
+  if(previous&&!previous.opponent&&!reached&&retainedRecoveryValid&&retainedSupportValid&&
      (previous.local?!holdRecovery&&(!this.f4PlayableRecovery||!quietRecovery||previous.recovering===true)&&
       localPatrolCanContinue(this.b137NativeTick,previous.issued,previous.advanced,previous.patrolVeto):
       this.b137NativeTick-previous.advanced<48)){
@@ -2115,11 +2146,11 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
   if(stalledOnRoute&&previous)this.f4PatrolNavigation.noteStalled(id,this.b137NativeTick,foot,previous.point);
   this.f4WholeGoals.delete(id);
   const avoids=(point:Vec3)=>this.f4PatrolNavigation.avoids(id,this.b137NativeTick,foot,point);
-  const request=(point:Vec3,local:boolean,recovery=false,returnAlly?:string)=>{
+  const request=(point:Vec3,local:boolean,recovery=false,returnAlly?:string,centerHold=false)=>{
    this.f4PatrolNavigation.newGoal(id);
    this.f4WholeGoals.set(id,{point,local,issued:this.b137NativeTick,
     ...(this.f4PlayableRecovery&&recovery?{recovering:true}:{}),
-    ...(returnAlly?{returnAlly}:{}),
+    ...(returnAlly?{returnAlly}:{}),...(centerHold?{centerHold:true as const}:{}),
     advanced:this.b137NativeTick,bestDistance:foot.distance(point),
     // Real horizontal progress around bends also counts on ingress routes.
     patrolTrail:[{x:foot.x,y:foot.y,z:foot.z}]});
@@ -2205,16 +2236,16 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
      this.isLiveRejoinedSourceCpu(id)&&this.sourceInk){
    const support=this.sourceNativeCharacterFootHit(foot);
    if(support&&Math.abs(support.point.y-foot.y)<=.12){
-    const proposals=f4RankReturnAllies({foot,forwardSign:side as 1|-1,role,allies:returnAllies});
+    const proposals=f4RankReturnAllies({foot,forwardSign:side as 1|-1,role,allies:returnAllies,
+     occupants:laneOccupants,reservations:laneReservations});
     for(const c of proposals.slice(0,4)){
      const projection=this.nav.auditNavMeshProjection(new Vec3(c.point.x,c.point.y,c.point.z)),p=projection.nearestPoint;
      if(!projection.success||!p||projection.distanceMeters===null||projection.distanceMeters>.25||
         Math.abs(p.y-foot.y)>.45)continue;
-     const point=new Vec3(p.x,p.y,p.z),floor=this.sourceNativeCharacterFootHit(point);
-     if(!floor||floor.solidId!==support.solidId||Math.abs(floor.point.y-p.y)>.12||
-        avoids(point)||inkAt(point)!=='OWN')continue;
+     const point=new Vec3(p.x,p.y,p.z);
+     if(avoids(point)||!sameOwnedSupport(support,point))continue;
      const walk=this.f4WholeWalkTarget(foot,point,false,12);
-     if(walk&&walk.distance(point)<=.25&&!avoids(walk)&&inkAt(walk)==='OWN'&&
+     if(walk&&walk.distance(point)<=.25&&!avoids(walk)&&sameOwnedSupport(support,walk)&&
         returnAllies.some(a=>a.id===c.allyId&&a.eligible&&a.foot.distance(walk)>=1.8&&a.foot.distance(walk)<=6))
       return request(walk,true,false,c.allyId);
     }
@@ -2235,18 +2266,19 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
     for(const probe of probes){
      const projection=this.nav.auditNavMeshProjection(new Vec3(probe.x,probe.y,probe.z)),p=projection.nearestPoint;
      if(!projection.success||!p||projection.distanceMeters===null||projection.distanceMeters>.2)continue;
-     const point=new Vec3(p.x,p.y,p.z),floor=this.sourceNativeCharacterFootHit(point);
-     if(!floor||floor.solidId!==support.solidId||Math.abs(floor.point.y-p.y)>.12||
-        Math.abs(p.y-foot.y)>.18||avoids(point)||inkAt(point)!=='OWN'||
+     const point=new Vec3(p.x,p.y,p.z);
+     if(Math.abs(p.y-foot.y)>.18||avoids(point)||!sameOwnedSupport(support,point)||
         transferPoints.some(a=>Math.hypot(a.x-p.x,a.z-p.z)<2))continue;
      const index=candidates.length;candidates.push({point,ink:'OWN',order:index,index});
     }
     for(const c of this.f4PatrolNavigation.rank(id,this.b137NativeTick,foot,candidates,
       formationAllies,options).slice(0,2)){
      const walk=this.f4WholeWalkTarget(foot,c.point,false,3);
-     if(!walk||walk.distance(c.point)>.2||avoids(walk)||inkAt(walk)!=='OWN')continue;
+     if(!walk||walk.distance(c.point)>.2||Math.abs(walk.y-foot.y)>.18||
+        avoids(walk)||!sameOwnedSupport(support,walk)||
+        transferPoints.some(a=>Math.hypot(a.x-walk.x,a.z-walk.z)<2))continue;
      this.f4NextCenterHold.set(id,this.b137NativeTick+240);
-     return request(walk,true);
+     return request(walk,true,false,undefined,true);
     }
    }
   }

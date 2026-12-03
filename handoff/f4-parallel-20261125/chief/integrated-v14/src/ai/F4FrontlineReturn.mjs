@@ -4,7 +4,14 @@ const point=p=>p&&[p.x,p.y,p.z].every(Number.isFinite);
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const validSign=s=>s===1||s===-1;
 const ownDepth=(p,s)=>-p.z*s;
-export function f4RankReturnAllies({foot,forwardSign,role,allies}){
+// The proposed endpoint must leave room for a same-floor ally or another
+// active approach. Different storeys don't reserve space from one another.
+export function f4SupportLaneClear(candidate,occupants,reservations){
+ if(!point(candidate)||!Array.isArray(occupants)||!Array.isArray(reservations))return false;
+ const nearby=p=>point(p)&&Math.abs(p.y-candidate.y)<=.65&&dist(p,candidate)<1.5;
+ return !occupants.some(nearby)&&!reservations.some(nearby);
+}
+export function f4RankReturnAllies({foot,forwardSign,role,allies,occupants=[],reservations=[]}){
  if(!point(foot)||!validSign(forwardSign)||!Array.isArray(allies)||
     !['FRONT','MID','ANCHOR'].includes(role)||ownDepth(foot,forwardSign)<=12||
     ownDepth(foot,forwardSign)>=36)return [];
@@ -19,7 +26,8 @@ export function f4RankReturnAllies({foot,forwardSign,role,allies}){
   for(const lateral of [-1.35,1.35]){
    const p={x:a.foot.x+lateral,y:a.foot.y,z:a.foot.z-forwardSign*behind};
    const travel=dist(foot,p),progress=(p.z-foot.z)*forwardSign;
-   if(travel<.7||travel>10||progress<.5||ownDepth(p,forwardSign)<=12)continue;
+   if(travel<.7||travel>10||progress<.5||ownDepth(p,forwardSign)<=12||
+      !f4SupportLaneClear(p,occupants,reservations))continue;
    out.push({allyId:a.id,point:p,score:progress*.25-travel*.12});
   }
  }
