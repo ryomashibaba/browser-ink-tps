@@ -75,15 +75,11 @@ function f4ClosestSample(origin,c,reach){
   closest=Math.min(closest,f4Distance(origin,p));
  return closest;
 }
-function f4TargetOrder(id,d,closest,reach,tactics,retaliating){
+function f4LongerTargetScore(id,d,reach,tactics,retaliating){
  const profile=tacticalProfiles[tactics?.weaponClass];
- if(!Array.isArray(profile))return {urgent:0,score:d};
+ if(!Array.isArray(profile))return d;
  const [ideal,bandWeight,focus]=profile;
  const fraction=d/reach;
- // A threat near the muzzle outranks strategic preferences. The caller's
- // actual stage ray still decides whether that threat is exposed.
- const urgent=closest<=f4UrgentRadius(reach)?1:0;
- if(urgent)return {urgent,score:closest/reach};
  const votes=Array.isArray(tactics.allyTargets)?
   tactics.allyTargets.filter(x=>x===id).length:0;
  // One existing ally engagement is useful. Avoid three bots committing to
@@ -93,7 +89,7 @@ function f4TargetOrder(id,d,closest,reach,tactics,retaliating){
  // Recent damage is meaningful, not a command to ignore a more useful
  // visible lane. With no kit tactics the original preference stays absolute.
  const retaliation=retaliating?-.16:0;
- return {urgent,score:fraction*.55+Math.abs(fraction-ideal)*bandWeight+teamwork+retained+retaliation};
+ return fraction*.55+Math.abs(fraction-ideal)*bandWeight+teamwork+retained+retaliation;
 }
 
 // A still-valid distant sight cache must not mask a new point-blank enemy.
@@ -115,25 +111,39 @@ export function chooseF4PhysicalSight(origin,candidates,blocked,preferred=null,r
  const empty={actorId:null,target:null,rays:0,coverRejects:0};
  if(!validPoint(origin)||!Array.isArray(candidates)||typeof blocked!=='function'||!Number.isFinite(range)||range<=0)return empty;
  const reach=Math.min(32,range),pref=Number.isFinite(preferenceRange)?Math.max(0,Math.min(reach,preferenceRange)):0;
- const ordered=candidates.filter(c=>c?.id&&validPoint(c.body)).map((c,i)=>({
+ const playsF4=Object.hasOwn(tacticalProfiles,tactics?.weaponClass??'');
+ const urgentRadius=f4UrgentRadius(reach);
+ const rows=candidates.filter(c=>c?.id&&validPoint(c.body)).map((c,i)=>({
   c,i,d:f4Distance(c.body,origin),closest:f4ClosestSample(origin,c,reach)
  })).filter(row=>Number.isFinite(row.closest))
-  .map(row=>({
-   ...row,retaliating:row.c.id===preferred&&row.d<=pref,
-   order:f4TargetOrder(row.c.id,row.d,row.closest,reach,tactics,row.c.id===preferred&&row.d<=pref)
-  }))
-  .sort((a,b)=>b.order.urgent-a.order.urgent||
-   (Object.hasOwn(tacticalProfiles,tactics?.weaponClass??'')?0:Number(b.retaliating)-Number(a.retaliating))||
-   a.order.score-b.order.score||a.d-b.d||a.i-b.i);
+  .map(row=>({...row,retaliating:row.c.id===preferred&&row.d<=pref}));
  let rays=0,coverRejects=0;
- for(const {c} of ordered){
-  for(const [i,p] of [c.body,...(c.alternateHitPoints??[])].entries()){
-   if(!f4SampleInReach(origin,c.body,p,i,reach))continue;
-   rays++;
-   if(blocked(origin,p)){coverRejects++;continue;}
-   return {actorId:c.id,target:p,rays,coverRejects};
+ const probe=(list,phase)=>{
+  for(const {c} of list){
+   for(const [i,p] of [c.body,...(c.alternateHitPoints??[])].entries()){
+    if(!f4SampleInReach(origin,c.body,p,i,reach))continue;
+    if(phase!=='all'&&((f4Distance(origin,p)<=urgentRadius)!==(phase==='urgent')))continue;
+    rays++;
+    if(blocked(origin,p)){coverRejects++;continue;}
+    return {actorId:c.id,target:p,rays,coverRejects};
+   }
   }
+  return null;
+ };
+ // Covered close probes must not promote an actor's farther visible point.
+ // Resolve real close lanes first, then rank/probe the untouched longer lanes.
+ if(playsF4){
+  const urgent=rows.filter(row=>row.closest<=urgentRadius)
+   .sort((a,b)=>a.closest-b.closest||a.d-b.d||a.i-b.i);
+  const hit=probe(urgent,'urgent');
+  if(hit)return hit;
  }
+ const ordered=rows.map(row=>({...row,
+  score:f4LongerTargetScore(row.c.id,row.d,reach,tactics,row.retaliating)
+ })).sort((a,b)=>(playsF4?0:Number(b.retaliating)-Number(a.retaliating))||
+  a.score-b.score||a.d-b.d||a.i-b.i);
+ const hit=probe(ordered,playsF4?'longer':'all');
+ if(hit)return hit;
  return {actorId:null,target:null,rays,coverRejects};
 }
 

@@ -45,7 +45,7 @@ describe('F4 playable CPU responds to a close threat during its sight cache',()=
     const ray=vi.fn((_from:typeof origin,to:typeof origin)=>to===center);
     expect(reuseF4PhysicalSight(cache,102,origin,enemies,range,tactics)).toBeNull();
     expect(chooseF4PhysicalSight(origin,enemies,ray,far.id,range,range,tactics))
-      .toEqual({actorId:upper.id,target:exposed,rays:2,coverRejects:1});
+      .toEqual({actorId:upper.id,target:exposed,rays:1,coverRejects:0});
     const invalid={...upper,alternateHitPoints:[{...exposed,y:1.2}]};
     expect(reuseF4PhysicalSight(cache,102,origin,[far,invalid],range,tactics)).toEqual(far.body);
     expect(chooseF4PhysicalSight(origin,enemies,(_from,to)=>to.x!==0,far.id,range,range,tactics).actorId)
@@ -65,6 +65,20 @@ describe('F4 playable CPU responds to a close threat during its sight cache',()=
       .toEqual({actorId:close.id,target:close.body,rays:1,coverRejects:0});
     const savedNear={...cache,target:close.body,actorId:close.id};
     expect(reuseF4PhysicalSight(savedNear,102,origin,enemies,range,tactics)).toEqual(close.body);
+  });
+
+  it('tries the exposed urgent lane before a farther point on another actor',()=>{
+    const covered={x:1.8,y:1.4,z:0};
+    const farther={...covered,y:1.79};
+    const alternate={id:'upper',body:farther,alternateHitPoints:[covered]};
+    const exposed={id:'exposed',body:{x:-2.33,y:0,z:0}};
+    const ray=vi.fn((_from:typeof origin,to:typeof origin)=>to===covered);
+    expect(chooseF4PhysicalSight(origin,[alternate,exposed],ray,alternate.id,range,range,tactics))
+      .toEqual({actorId:exposed.id,target:exposed.body,rays:2,coverRejects:1});
+    expect(ray.mock.calls.map(([,to])=>to)).toEqual([covered,exposed.body]);
+    const coverBoth=vi.fn((_from:typeof origin,to:typeof origin)=>to!==farther);
+    expect(chooseF4PhysicalSight(origin,[alternate,exposed],coverBoth,alternate.id,range,range,tactics))
+      .toEqual({actorId:alternate.id,target:farther,rays:3,coverRejects:2});
   });
 
   it('does not break stable caches for distance, unreachable samples, or other sight modes',()=>{
