@@ -1780,6 +1780,7 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
    return g&&!g.patrolVeto&&this.b137NativeTick-g.advanced<48?[g.point]:[];
   });
   const crowdCost=(point:Vec3)=>recovering?0:combatAllySeparation(point,allyFeet,allyReservations);
+  const recoveryLaneClear=liveRetreat?this.f4RecoveryLaneClear(bot):null;
   // Combat waypoints used to expire without registering the same lack of
   // real progress as patrol goals. Avoid repeatedly selecting that blocked
   // lane; ordinary Recast/Rapier/KCC admission remains unchanged.
@@ -1795,7 +1796,8 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
      keepsFiringLane(previous.point)){
    if(!liveRetreat)return result(previous.point);
    const tier=retreatTier(previous.point);
-   if(previous.retreatTier!==undefined&&tier>=previous.retreatTier)return result(previous.point,tier);
+   if(previous.retreatTier!==undefined&&tier>=previous.retreatTier&&
+      recoveryLaneClear?.(previous.point))return result(previous.point,tier);
   }
 
   const forwardX=dx/horizontal,forwardZ=dz/horizontal;
@@ -1840,7 +1842,7 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
     if(!walk||walk.distance(c.point)>.25||!fitsSpacing(walk)||
        this.f4PatrolNavigation.avoids(bot.id,this.b137NativeTick,foot,walk))continue;
     const tier=retreatTier(walk);
-    if(tier<0)continue;
+    if(tier<0||!recoveryLaneClear?.(walk))continue;
     const score=c.score-combatAllySeparation(walk,allyFeet,allyReservations);
     if(!best||tier>best.tier||tier===best.tier&&score>best.score)best={point:walk,tier,score};
    }
@@ -2096,6 +2098,25 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
   }
   return rows;
  }
+ // Cover or owned ink is not exclusive by itself: only admit a local
+ // refuge with clearance from same-floor allies and their live routes.
+ // No movement or refill is granted here; the result stays a KCC goal.
+ private f4RecoveryLaneClear(bot:F3TrafficCpu):(point:Vec3)=>boolean{
+  const occupants:Vec3[]=[],reservations:Vec3[]=[];
+  for(const ally of this.bots){
+   if(ally.id===bot.id||ally.team!==bot.team||
+      !sourceNativeLiveRejoinedCpu(ally,this.physicallyRejoined))continue;
+   occupants.push(ally.position);
+   const goal=this.f4WholeGoals.get(ally.id);
+   if(goal&&localPatrolCanContinue(this.b137NativeTick,goal.issued,goal.advanced,goal.patrolVeto)&&
+      (!goal.opponent||this.b137NativeTick-goal.issued<42&&this.b137NativeTick-goal.advanced<30)&&
+      ally.position.distance(goal.point)>.35)reservations.push(goal.point);
+  }
+  if(bot.team===Team.A&&this.f4LiveHuman?.tick===this.b137NativeTick){
+   const h=this.f4LiveHuman;occupants.push(new Vec3(h.x,h.y,h.z));
+  }
+  return point=>f4SupportLaneClear(point,occupants,reservations);
+ }
  private chooseF4WholeGoal(id:string,foot:Vec3,out:Vec3,localActionsOpen:boolean):boolean{
   const bot=this.bots.find(candidate=>candidate.id===id);
   if(!bot?.agent||!this.f4WholeSupport?.(id,foot))return false;
@@ -2166,8 +2187,9 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
   if(reached&&!previous?.opponent)this.f4PatrolNavigation.noteReached(id,this.b137NativeTick,foot);
   // A recovery destination can be repainted during travel. Revalidate
   // its live ownership before retention; resume patrol when healed.
+  const quietLaneClear=this.f4PlayableRecovery&&quietRecovery?this.f4RecoveryLaneClear(bot):null;
   const retainedRecoveryValid=!this.f4PlayableRecovery||!previous?.recovering||
-   (quietRecovery&&this.f4RecoveryOwnFloor(previous.point,bot.team));
+   (quietRecovery&&quietLaneClear?.(previous.point)&&this.f4RecoveryOwnFloor(previous.point,bot.team));
   if(previous&&!previous.opponent&&!reached&&retainedRecoveryValid&&retainedSupportValid&&
      (previous.local?!holdRecovery&&(!this.f4PlayableRecovery||!quietRecovery||previous.recovering===true)&&
       localPatrolCanContinue(this.b137NativeTick,previous.issued,previous.advanced,previous.patrolVeto):
@@ -2383,8 +2405,9 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
      if(!projection.success||!p||projection.distanceMeters===null||projection.distanceMeters>.25||
         Math.abs(p.y-floor.point.y)>.12)continue;
      const point=new Vec3(p.x,p.y,p.z);
-     if(avoids(point)||point.distance(foot)<.35||(this.f4PlayableRecovery?
-        !this.f4RecoveryOwnFloor(point,bot.team):inkAt(point)!=='OWN'))continue;
+     if(avoids(point)||point.distance(foot)<.35||
+        (this.f4PlayableRecovery?!(quietLaneClear?.(point)&&this.f4RecoveryOwnFloor(point,bot.team)):
+         inkAt(point)!=='OWN'))continue;
      const index=ownCandidates.length;ownCandidates.push({point,ink:'OWN',order:index,index});
     }
     if(ownCandidates.length>=(this.f4PlayableRecovery?4:2))break;
@@ -2398,7 +2421,7 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
    for(const c of ordered){
     const point=this.f4WholeWalkTarget(foot,c.point,false,6);
     if(point&&!avoids(point)&&point.distance(c.point)<=.25&&(this.f4PlayableRecovery?
-       this.f4RecoveryOwnFloor(point,bot.team):inkAt(point)==='OWN'))return request(point,true,true);
+       quietLaneClear?.(point)&&this.f4RecoveryOwnFloor(point,bot.team):inkAt(point)==='OWN'))return request(point,true,true);
    }
   }
   // Healthy bots still on their own approach lane should contest the center
@@ -2435,13 +2458,16 @@ export class UndertowF3SourceTraffic implements CpuQaSourceGoalAuthority{
      const live=floor&&this.sourceInk.sampleWorld(floor.point,.10,SurfaceFlags.Paintable,SurfaceFlags.Wall);
      if(!live||live.surface!==sample.surface||
         (recovering?live.owner!==bot.team:live.owner===bot.team))continue;
-     verified.push({point:new Vec3(p.x,p.y,p.z),ink:live.owner===bot.team?'OWN':live.owner===Team.Neutral?'NEUTRAL':'ENEMY',
+     const routedProbe=new Vec3(p.x,p.y,p.z);
+     if(this.f4PlayableRecovery&&recovering&&!quietLaneClear?.(routedProbe))continue;
+     verified.push({point:routedProbe,ink:live.owner===bot.team?'OWN':live.owner===Team.Neutral?'NEUTRAL':'ENEMY',
       order:i,index:i});
     }
     for(const candidate of this.f4PatrolNavigation.rank(id,this.b137NativeTick,foot,verified,allies.map(a=>a.position),options).slice(0,2)){
      const point=this.f4WholeWalkTarget(foot,candidate.point,false,8);
      if(point&&!avoids(point)&&point.distance(candidate.point)<=.25&&
-        (!this.f4PlayableRecovery||!recovering||this.f4RecoveryOwnFloor(point,bot.team)))
+        (!this.f4PlayableRecovery||!recovering||
+         quietLaneClear?.(point)&&this.f4RecoveryOwnFloor(point,bot.team)))
       return request(point,true,recovering);
     }
    }
