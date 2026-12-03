@@ -7,6 +7,7 @@
  * Not a claim of full Undertow match logic or approved Visual Freeze.
  */
 import {F4PointerLockRequest} from './F4PointerLockRequest';
+import {keepF4RoundActionVisible} from './F4RoundControlLayout';
 import {
  AppBase,AppOptions,CameraComponentSystem,Color,ContainerHandler,
  createGraphicsDevice,DEVICETYPE_WEBGL2,Entity,FILLMODE_FILL_WINDOW,
@@ -2578,6 +2579,8 @@ export class UndertowF3PlayablePreviewApp{
    });
    pauseOverlay.appendChild(menu);
   }
+  if(this.f4WholeTrimeshRequested&&this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe)
+   keepF4RoundActionVisible(pauseOverlay,resumeButton);
   ui.appendChild(pauseOverlay);
   this.b202PauseOverlay=pauseOverlay;
   // B167 genuine opponent awareness, always read-only and scoreless.
