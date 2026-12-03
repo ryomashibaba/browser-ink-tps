@@ -9169,8 +9169,10 @@ export class UndertowF3PlayablePreviewApp{
   const body=this.player.getPosition(new Vec3());
   const muzzle=this.player.getMuzzlePosition(forward,new Vec3());
   const originalMuzzle=muzzle.clone();
-  const barrelBlocked=playableAim&&!!this.projectiles.clipF4PlayerShooterMuzzle(body,muzzle);
+  const nearBarrelBlocked=playableAim&&!!this.projectiles.clipF4PlayerShooterMuzzle(body,muzzle);
   const envelope=playableAim?this.projectiles.f4MainAimEnvelope():null;
+  const barrelBlocked=nearBarrelBlocked||!!(envelope?.exactRange&&target&&aimPoint&&
+   this.projectiles.f4RailAimStageBlocked(muzzle,aimPoint,forward));
   const visibleForCue=!!target&&(!this.f4ProvisionalTurfEnabled||this.f4SpecialProbe||playableAim);
   const cue=f4AimCue({splat:tick-this.f4ReticleSplatTick<18,hit:tick-this.f4ReticleHitTick<8,
    blocked:barrelBlocked,visible:visibleForCue,guarded:playableAim&&target?.guarded===true,

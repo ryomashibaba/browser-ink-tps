@@ -1166,6 +1166,27 @@ export class ProjectileSystem {
     return result(null);
   }
 
+  /** Presentation only, after the ordinary muzzle sweep finds no cover.
+   * Use the current charge's straight rail, not the camera's sightline.
+   * This may veto a clear cue; it does not predict damage or change aim. */
+  public f4RailAimStageBlocked(muzzle:Vec3,target:Vec3,forward:Vec3):boolean {
+    const profile=this.currentPlayerWeapon;
+    if(!this.f4PlayableShooterControls||!this.physics.hasF4WholeResearchTrimesh||
+       profile.weaponClass!=='CHARGER'||!profile.charger||
+       !f4ForwardAimTarget(muzzle,target,forward))return false;
+    const sightDistance=muzzle.distance(target);
+    const range=railCharge(chargeFraction(profile,this.chargeSeconds)).range;
+    const direction=this.solveF4PlayerMainAim(muzzle,target,forward.clone(),null);
+    const end=muzzle.clone().add(direction.normalize().mulScalar(range));
+    const stage=this.physics.castStageSegment(muzzle,end,'ink-projectile');
+    const epsilon=GAME_CONFIG.combat.hitPriorityEpsilonMeters;
+    if(!stage||stage.distance>sightDistance+epsilon)return false;
+    // Use the actual muzzle-side actor surface when a combatant is nearer
+    // than the camera's contact point. Physical cover wins a tied contact.
+    const nearer=this.cpuAgents.findNearestCombatHit(muzzle,stage.point,Team.A);
+    return !nearer||nearer.distance+epsilon>=stage.distance;
+  }
+
   /** Read-only full-charge Rail Charger terrain path; no actual charge,
    * resource, damage, projectile or paint mutation. */
   public previewF4RailStageContact(body:Vec3,desiredMuzzle:Vec3,target:Vec3,forward:Vec3){
