@@ -1,12 +1,18 @@
-// Tracks the F4 menu's request only. The document's real pointer lock and
-// existing match-state gates still decide whether gameplay may resume.
+// Both the F4 menu and its canvas use one gesture request. Browser events
+// prove actual ownership; on Promise-based browsers the same attempt must
+// also resolve. Neither signal may resume a cancelled or superseded round.
+type LockAttempt={
+ mode:'UNSET'|'EVENT'|'PROMISE';
+ fulfilled:boolean;
+ onCanvasLock:(()=>void)|null;
+};
 export class F4PointerLockRequest {
- private pending: {eventDriven:boolean}|null=null;
+ private pending: LockAttempt|null=null;
 
  begin(focused:boolean,request:()=>void|Promise<void>,onRequested:()=>void,
        onRejected:()=>void):boolean{
   if(this.pending!==null)return false;
-  const attempt={eventDriven:false};
+  const attempt:LockAttempt={mode:'UNSET',fulfilled:false,onCanvasLock:null};
   this.pending=attempt;
   onRequested();
   const reject=()=>{
@@ -17,20 +23,45 @@ export class F4PointerLockRequest {
   if(!focused){reject();return false;}
   try{
    const result=request();
-   attempt.eventDriven=result===undefined;
-   if(!attempt.eventDriven)void Promise.resolve(result).catch(reject);
+   attempt.mode=result===undefined?'EVENT':'PROMISE';
+   if(attempt.mode==='PROMISE')void Promise.resolve(result).then(()=>{
+    attempt.fulfilled=true;
+    this.commit(attempt);
+   },reject);
+   else this.commit(attempt);
   }
   catch{reject();}
   return true;
  }
 
- // Modern browsers may emit pointerlockerror AND reject. Use only the
- // request's Promise there; a late document event has no attempt identity.
+ private commit(attempt:LockAttempt):void{
+  if(this.pending!==attempt||!attempt.onCanvasLock||attempt.mode==='UNSET'||
+     attempt.mode==='PROMISE'&&!attempt.fulfilled)return;
+  this.pending=null;
+  attempt.onCanvasLock();
+ }
+
+ /** Only call with an actual canvas-owned pointerlockchange. Returns false
+  * for a stale/unsolicited grant, which the app must immediately release. */
+ observeCanvasLock(onAcquired:()=>void):boolean{
+  const attempt=this.pending;
+  if(!attempt)return false;
+  attempt.onCanvasLock=onAcquired;
+  this.commit(attempt);
+  return true;
+ }
+
+ // Modern browsers can emit pointerlockerror AND reject the Promise. A
+ // late unscoped document error mustn't overwrite another modern attempt.
  rejectEvent(onRejected:()=>void):void{
-  if(!this.pending?.eventDriven)return;
+  if(this.pending?.mode!=='EVENT')return;
   this.pending=null;
   onRejected();
  }
 
- acquired():void{this.pending=null;}
+ cancel():boolean{
+  if(!this.pending)return false;
+  this.pending=null;
+  return true;
+ }
 }

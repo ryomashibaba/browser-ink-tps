@@ -15,7 +15,7 @@ describe('F4 real pointer-lock menu request',()=>{
   expect(begin()).toBe(false);
   expect(browser).toHaveBeenCalledTimes(1);
   expect(requested).toHaveBeenCalledTimes(1);
-  flow.acquired();
+  expect(flow.observeCanvasLock(vi.fn())).toBe(true);
   expect(rejected).not.toHaveBeenCalled();
   expect(begin()).toBe(true);
  });
@@ -35,7 +35,7 @@ describe('F4 real pointer-lock menu request',()=>{
   let rejectOld!: (reason?: unknown)=>void;
   browser.mockReturnValueOnce(new Promise<void>((_resolve,reject)=>{rejectOld=reject;}));
   begin();
-  flow.acquired();
+  expect(flow.cancel()).toBe(true);
   browser.mockReturnValueOnce(new Promise<void>(()=>{}));
   begin();
   flow.rejectEvent(rejected);

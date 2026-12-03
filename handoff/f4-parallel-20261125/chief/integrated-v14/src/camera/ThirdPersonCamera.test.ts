@@ -73,9 +73,9 @@ function harness(storage?:{
    handler({deltaY,deltaMode,preventDefault:()=>{prevented=true;}});
   return prevented;
  };
- const pointerDown=(button:number)=>{
+ const pointerDown=(button:number,options:Record<string,boolean>={})=>{
   for(const handler of canvasListeners.get('pointerdown')??[])
-   handler({button,altKey:false,clientX:0,clientY:0,
+   handler({button,altKey:false,clientX:0,clientY:0,...options,
     preventDefault:()=>{}});
  };
  return {camera,key,mouse,mouseMove,pointerLock,pointerLockError,
@@ -173,6 +173,20 @@ describe('Issue #19 real SOURCE camera recapture input quality',()=>{
 });
 
 describe('Issue #19 lot2 SOURCE pointer-lock browser compatibility',()=>{
+ it('uses one registered F4 click route without a second camera request',()=>{
+  const h=harness();h.camera.enableSourcePracticeControls();
+  h.documentStub.pointerLockElement=null;
+  const direct=vi.fn(()=>undefined), shared=vi.fn();
+  Object.defineProperty(h.canvas,'requestPointerLock',{value:direct});
+  h.camera.useSourcePointerLockGesture(shared);
+  h.pointerDown(2);
+  h.pointerDown(0,{ctrlKey:true});
+  h.pointerDown(0,{metaKey:true});
+  expect(shared).not.toHaveBeenCalled();
+  h.pointerDown(0);
+  expect(shared).toHaveBeenCalledOnce();
+  expect(direct).not.toHaveBeenCalled();
+ });
  it('reacquires camera lock even if the browser returns void instead of Promise',()=>{
   const h=harness();h.camera.enableSourcePracticeControls();
   h.documentStub.pointerLockElement=null;

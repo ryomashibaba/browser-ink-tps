@@ -76,9 +76,16 @@ export class ThirdPersonCamera {
   // otherwise update() immediately hid the human-facing retry advice.
   private sourceToastVisibleWhileUnlocked=false;
   private sourceLockRequestPending=false;
+  private sourceLockGesture:(()=>void)|null=null;
   // Ignore late Promise failures from a superseded/recovered mouse-lock
   // request. A stale denial must not overwrite a successful camera recapture.
   private sourceLockRequestToken=0;
+  /** The provisional round owns its own gesture and readiness gates.
+   * Leave other SOURCE modes and T20 on their existing camera behavior. */
+  public useSourcePointerLockGesture(request:()=>void):void{
+    if(!this.sourcePracticeControls)throw Error('SOURCE_PRACTICE_REQUIRED');
+    this.sourceLockGesture=request;
+  }
   // Pointer Lock recapture can deliver synthetic large relative deltas.
   // Only the first two SOURCE events get a tighter cap.
   private sourceRecaptureMouseEventsRemaining=0;
@@ -664,6 +671,10 @@ export class ThirdPersonCamera {
 
       if (document.pointerLockElement !== this.canvas &&
           sourceNativePointerLockClickAllowed(this.sourcePracticeControls,event.button)) {
+        if(this.sourceLockGesture){
+          if(!event.ctrlKey&&!event.metaKey)this.sourceLockGesture();
+          return;
+        }
         if(this.sourcePracticeControls){
           // Some browsers still return void for requestPointerLock(), rather
           // than a Promise. Calling .catch on void raised after the click and

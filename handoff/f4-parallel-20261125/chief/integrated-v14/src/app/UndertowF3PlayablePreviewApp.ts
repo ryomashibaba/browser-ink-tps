@@ -2302,13 +2302,36 @@ export class UndertowF3PlayablePreviewApp{
    'font:850 12px/1.45 system-ui;cursor:pointer;pointer-events:auto';
   const f4LockRequest=new F4PointerLockRequest();
   const showF4LockRejection=()=>{
-   if(document.pointerLockElement===this.canvas)return;
+   if(document.pointerLockElement===this.canvas){
+    if(!this.paused)return;
+    document.exitPointerLock();
+   }
    this.canvas.dataset.t21F4PointerLockRequest='REJECTED';
    // This is caller-facing recovery guidance, not a weaker input gate.
    this.f4PointerLockIssue='ブラウザがマウス操作を拒否しました。単独Chromeのゲーム画面を選択して再試行してください。';
    this.refreshF4ReadyStatus();
    this.refreshB25PaintRun();
   };
+  const requestRoundPointerLock=()=>{
+   if(this.stopReason||this.matchState==='TIME_UP'||
+      this.f4LiveWorldPending()||this.f4InitialScorePending()||
+      this.survey.snapshot().active||this.galleryIndex>=0||
+      !(this.b203FullRound||
+        this.resumeAfterRealPointerLock&&this.b25Run.snapshot().status==='RUNNING'))return;
+   if(!this.f4ProvisionalTurfEnabled||this.f4SpecialProbe){
+    void this.canvas.requestPointerLock();return;
+   }
+   if(!this.paused||document.pointerLockElement===this.canvas)return;
+   f4LockRequest.begin(!document.hidden&&document.hasFocus(),
+    ()=>this.canvas.requestPointerLock(),()=>{
+     this.f4PointerLockIssue='';
+     this.canvas.dataset.t21F4PointerLockRequest='REQUESTED';
+     this.refreshF4ReadyStatus();
+     this.refreshB25PaintRun();
+    },showF4LockRejection);
+  };
+  if(this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe)
+   this.camera.useSourcePointerLockGesture(requestRoundPointerLock);
   resumeButton.addEventListener('click',()=>{
    if(this.stopReason){
     // Exact source-fall STOP never resumes the old native physics.
@@ -2321,22 +2344,7 @@ export class UndertowF3PlayablePreviewApp{
     }
     return;
    }
-   if(!this.stopReason&&this.matchState!=='TIME_UP'&&
-      !this.f4LiveWorldPending()&&
-      !this.f4InitialScorePending()&&
-      !this.survey.snapshot().active&&this.galleryIndex<0&&
-      (this.b203FullRound||
-       this.resumeAfterRealPointerLock&&this.b25Run.snapshot().status==='RUNNING'))
-    {
-     if(!this.f4ProvisionalTurfEnabled||this.f4SpecialProbe){void this.canvas.requestPointerLock();return;}
-     f4LockRequest.begin(!document.hidden&&document.hasFocus(),
-      ()=>this.canvas.requestPointerLock(),()=>{
-       this.f4PointerLockIssue='';
-       this.canvas.dataset.t21F4PointerLockRequest='REQUESTED';
-       this.refreshF4ReadyStatus();
-       this.refreshB25PaintRun();
-      },showF4LockRejection);
-    }
+   requestRoundPointerLock();
   });
   // B378: Existing physical weapon profiles become playable in source
   // 180s only before first pointer lock; never disturb genuine B343's
@@ -3022,56 +3030,21 @@ export class UndertowF3PlayablePreviewApp{
     this.refreshB25PaintRun();
    }
   });
-  if(this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe){
-   document.addEventListener('pointerlockerror',()=>{
-    f4LockRequest.rejectEvent(showF4LockRejection);
-   });
-   document.addEventListener('pointerlockchange',()=>{
-    if(document.pointerLockElement===this.canvas){
-     f4LockRequest.acquired();
-     this.canvas.dataset.t21F4PointerLockRequest='LOCKED';
-     resumeButton.textContent='RESUME THIS ROUND · SAME REAL WORLD';
-    }
-   });
-  }
+  const coordinatedF4Lock=this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe;
+  if(coordinatedF4Lock)
+   document.addEventListener('pointerlockerror',()=>f4LockRequest.rejectEvent(showF4LockRejection));
   document.addEventListener('pointerlockchange',()=>this.refreshB36PlayFocus());
   document.addEventListener('pointerlockchange',()=>{
-   const running=this.b25Run.snapshot().status==='RUNNING';
    if(document.pointerLockElement===this.canvas){
-    const firstStart=this.b203FullRound&&!this.b203EverLockedRealPointer;
-    this.f4PointerLockIssue='';
-    // A delayed lock after blur must not resume an unfocused window.
-    if(document.hidden||!document.hasFocus()||this.stopReason||
-       this.matchState==='TIME_UP'){
-     document.exitPointerLock();return;
-    }
-    // A stray lock event during a survey/gallery must NOT run genuine
-    // Rapier/HP/ink/180s behind the non-game camera.
-    if(this.survey.snapshot().active||this.galleryIndex>=0){
-     this.paused=true;
-     if(this.nativeLiveSourcePrestart&&this.b203EverLockedRealPointer)
-      this.resumeAfterRealPointerLock=true;
-     document.exitPointerLock();return;
-    }
-    // A premature canvas click must not latch START or discard the selected kit.
-    // Require another genuine lock after real collision and CPU connection.
-    if(this.f4LiveWorldPending()||this.f4InitialScorePending()){
-     this.paused=true;document.exitPointerLock();return;
-    }
-    this.b203EverLockedRealPointer=true;
-    if(this.f4WholeTrimeshRequested){
-     if(!this.f4WholeTrimeshInstalled){this.paused=true;return;}
-     // A second genuine mouse lock after asynchronous loading must resume.
-     this.resumeAfterRealPointerLock=false;this.paused=false;
-     this.refreshB25PaintRun();this.refresh();return;
-    }
-    if((firstStart||this.resumeAfterRealPointerLock)&&
-       (this.matchState==='PLAYING'||this.b203FullRound)){
-     this.resumeAfterRealPointerLock=false;this.paused=false;
-     this.refreshB25PaintRun();this.refresh();
-    }
+    if(!coordinatedF4Lock){this.acceptNativeCanvasLock();return;}
+    this.observeCoordinatedF4CanvasLock(f4LockRequest,()=>{
+     resumeButton.textContent='RESUME THIS ROUND · SAME REAL WORLD';
+    });
     return;
    }
+   if(coordinatedF4Lock&&document.pointerLockElement!==null&&f4LockRequest.cancel())
+    this.canvas.dataset.t21F4PointerLockRequest='IDLE';
+   const running=this.b25Run.snapshot().status==='RUNNING';
    if((running&&this.matchState==='PLAYING'||
        this.b203FullRound&&this.b203EverLockedRealPointer&&this.matchState!=='TIME_UP')&&
       !this.stopReason){
@@ -3080,10 +3053,12 @@ export class UndertowF3PlayablePreviewApp{
    if(running)this.b25Run.abort('PLAYER_POINTER_UNLOCKED');
    this.refreshB25PaintRun();
   });
-  // Returning app/tab focus alone never resumes the native world.
-  window.addEventListener('blur',()=>this.pauseSourceRoundOnFocusLoss());
+  // Returning focus alone never resumes and cannot redeem an old gesture.
+  const focusLost=()=>this.handleRoundFocusLoss(coordinatedF4Lock?f4LockRequest:null);
+  window.addEventListener('blur',focusLost);
+  if(coordinatedF4Lock)window.addEventListener('pagehide',focusLost);
   document.addEventListener('visibilitychange',()=>{
-   if(document.hidden)this.pauseSourceRoundOnFocusLoss();
+   if(document.hidden)focusLost();
   });
   // The radar is an original 25-solid visual reference, never movement
   // authority: F4's true 51-solid collision/Recast worlds stay separate.
@@ -6232,6 +6207,53 @@ export class UndertowF3PlayablePreviewApp{
  private f4LiveWorldPending():boolean{
   return this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe&&
    (!this.f4WholeTrimeshInstalled||!this.f4WholeCpuConnected);
+ }
+ private observeCoordinatedF4CanvasLock(request:F4PointerLockRequest,onAccepted:()=>void):void{
+  if(document.pointerLockElement!==this.canvas||!this.paused)return;
+  if(request.observeCanvasLock(()=>{
+   // Promise and event can arrive in either order. Validate the live
+   // owner, focus and phase again when the original request commits.
+   if(this.acceptNativeCanvasLock()){
+    this.canvas.dataset.t21F4PointerLockRequest='LOCKED';
+    onAccepted();
+   }else this.canvas.dataset.t21F4PointerLockRequest='IDLE';
+  }))return;
+  // A pre-blur or unsolicited grant is not proof of a fresh gesture.
+  document.exitPointerLock();
+ }
+ private acceptNativeCanvasLock():boolean{
+  if(document.pointerLockElement!==this.canvas)return false;
+  const firstStart=this.b203FullRound&&!this.b203EverLockedRealPointer;
+  this.f4PointerLockIssue='';
+  if(document.hidden||!document.hasFocus()||this.stopReason||this.matchState==='TIME_UP'){
+   document.exitPointerLock();return false;
+  }
+  if(this.survey.snapshot().active||this.galleryIndex>=0){
+   this.paused=true;
+   if(this.nativeLiveSourcePrestart&&this.b203EverLockedRealPointer)
+    this.resumeAfterRealPointerLock=true;
+   document.exitPointerLock();return false;
+  }
+  if(this.f4LiveWorldPending()||this.f4InitialScorePending()){
+   this.paused=true;document.exitPointerLock();return false;
+  }
+  this.b203EverLockedRealPointer=true;
+  if(this.f4WholeTrimeshRequested&&!this.f4WholeTrimeshInstalled){this.paused=true;return false;}
+  if(this.f4WholeTrimeshRequested||(firstStart||this.resumeAfterRealPointerLock)&&
+     (this.matchState==='PLAYING'||this.b203FullRound)){
+   this.resumeAfterRealPointerLock=false;this.paused=false;
+   this.refreshB25PaintRun();this.refresh();
+  }
+  return true;
+ }
+ private handleRoundFocusLoss(request:F4PointerLockRequest|null):void{
+  const cancelled=request?.cancel()===true, hadStarted=this.b203EverLockedRealPointer;
+  if(cancelled)this.canvas.dataset.t21F4PointerLockRequest='IDLE';
+  this.pauseSourceRoundOnFocusLoss();
+  // READY can lose the gesture before first play. Started rounds already
+  // released the pointer as part of pauseSourceRoundOnFocusLoss.
+  if(cancelled&&!hadStarted&&document.pointerLockElement===this.canvas)
+   document.exitPointerLock();
  }
  private pauseSourceRoundOnFocusLoss(){
   if(this.stopReason||this.matchState==='TIME_UP'||
