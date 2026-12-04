@@ -3115,6 +3115,91 @@ describe('F4 nearby turf fallback uses actual adjacent backed cells',()=>{
   system.f4ResearchCombatStageRay=vi.fn((_:unknown,to:Vec3)=>to.distance(distinct)<.10||to.distance(target)<.10);
   expect(choose()?.distance(first)).toBeLessThan(1e-6); // overlap is better than losing the only clear lane.
  });
+ it('separates allied floor paint across ticks only while a paid native projectile is in flight',async()=>{
+  const {system,bot,direct,target,choose}=setup(true,false,true);
+  const first=choose()!;
+  expect(first.distance(direct!)).toBeLessThan(1e-6);
+  const ally={...bot,id:'B2',ink:100,inkRecoveryLockSeconds:0,position:new Vec3(.5,0,0)};
+  system.bots.push(ally);
+  system.phase14qF2RecoverableSteps=true;
+  system.stats.cpuShots=0;
+  system.qaTurfShotCooldown=new Map();
+  const launcher:any=Object.create(ProjectileSystem.prototype);
+  const slot:any={active:false,position:new Vec3(),previousPosition:new Vec3(),velocity:new Vec3(),
+   entity:{setLocalScale:vi.fn(),setPosition:vi.fn()}};
+  Object.assign(launcher,{
+   cpuAgents:system,
+   queuedCpuShots:[],slots:[],cpuAimDirection:new Vec3(),
+   sourceCpuFairVolleyDispatch:false,
+   currentHumanTeam:Team.A,
+   f4EnemyProjectileEvidence:{spawned:0,terrain:0,expired:0},
+   stats:{projectilePoolDrops:0,projectileImpacts:0},feedback:{shot:vi.fn(),impact:vi.fn()},
+   b367NativeFrame:0,f4VisualShotTicks:new Map(),
+   physics:{hasF4WholeResearchTrimesh:true,castCharacterFootSupport:()=>null}
+  });
+  const launch=(floor=true,aim=first)=>{
+   expect(system.queueCpuWeaponRequest(ally,aim,0,'PROJECTILE',undefined,floor)).toBe(true);
+   system.drainFireRequests((request:CpuFireRequest)=>launcher.queueCpuShot(request));
+   launcher.spawnQueuedCpuShots(Team.A,new Vec3(),false,false,new Vec3());
+   expect(system.pendingShots).toHaveLength(0);
+   expect(launcher.queuedCpuShots).toHaveLength(0);
+  };
+  launch();
+  expect(launcher.stats.projectilePoolDrops).toBe(1);
+  expect(ally.ink).toBe(100);
+  expect(choose()?.distance(first)).toBeLessThan(1e-6); // unlaunched, refunded.
+  launcher.slots.push(slot);
+  launch();
+  expect(slot.active).toBe(true);
+  expect(slot.velocity.lengthSq()).toBeGreaterThan(0);
+  expect(ally.ink).toBeLessThan(100);
+  const afterPay=ally.ink;
+  system.b181NativeFrame++;
+  expect(choose()?.distance(target)).toBeLessThan(1e-6); // no pending requests.
+  expect(bot.ink).toBe(100);
+  expect(ally.ink).toBe(afterPay);
+  await RAPIER.init();
+  const world=new RAPIER.World({x:0,y:0,z:0});
+  try{
+   const wall=world.createCollider(RAPIER.ColliderDesc.cuboid(.16,.20,.16).setTranslation(
+    target.x*.5,GAME_CONFIG.cpu.muzzleHeightMeters*.5,target.z*.5));
+   world.step();
+   system.f4ResearchCombatStageRay=(from:Vec3,to:Vec3)=>{
+    const delta=to.clone().sub(from),distance=delta.length();
+    return world.castRay(new RAPIER.Ray(from,delta.mulScalar(1/distance)),distance,true)!==null;
+   };
+   expect(choose()?.distance(first)).toBeLessThan(1e-6); // sole legal lane is still used.
+   world.removeCollider(wall,false);
+   world.step();
+   expect(choose()?.distance(target)).toBeLessThan(1e-6);
+   // Resolve an early physical impact before the planned floor landing.
+   const velocity=slot.velocity.clone().normalize();
+   const blocker=slot.position.clone().add(velocity.clone().mulScalar(.4));
+   world.createCollider(RAPIER.ColliderDesc.ball(.08).setTranslation(blocker.x,blocker.y,blocker.z));
+   world.step();
+   const impact=world.castRay(new RAPIER.Ray(slot.position,velocity),.7,true);
+   expect(impact).not.toBeNull();
+   const hit=slot.position.clone().add(velocity.mulScalar(impact!.timeOfImpact));
+   launcher.finishProjectile(slot,hit,null,'ORIGINAL_SOLID');
+   expect(slot.active).toBe(false);
+   expect(launcher.f4EnemyProjectileEvidence.terrain).toBe(1);
+  }finally{world.free();}
+  system.f4ResearchCombatStageRay=()=>false;
+  expect(choose()?.distance(first)).toBeLessThan(1e-6); // early impact releases claim.
+  launch();
+  expect(choose()?.distance(target)).toBeLessThan(1e-6);
+  launcher.finishProjectile(slot,slot.position.clone(),null,'TTL');
+  expect(launcher.f4EnemyProjectileEvidence.expired).toBe(1);
+  expect(choose()?.distance(first)).toBeLessThan(1e-6);
+  launch(false);
+  expect(slot.active).toBe(true);
+  expect(choose()?.distance(first)).toBeLessThan(1e-6); // unrelated reuse cannot renew claim.
+  launcher.deactivate(slot);
+  launch();
+  expect(choose()?.distance(target)).toBeLessThan(1e-6);
+  ally.f4LifeSerial++;
+  expect(choose()?.distance(first)).toBeLessThan(1e-6); // old life cannot vote.
+ });
  it('takes a distinct adjacent capture before repeating an already paid direct lane',async()=>{
   const {system,bot,direct,target,choose}=setup(true,false,true);
   const first=choose()!;

@@ -104,6 +104,7 @@ export interface F4SpecialFlight {
 }
 
 interface ProjectileSlot {
+  f4PaidFloorLaunch?:symbol;
   f4Attack?:{kind:'main'|'sub'|'special';id:string};
   f4Special?: {flight: F4SpecialFlight; age: number; index: number; right: Vec3; up: Vec3};
   arrowFlight?: ShooterFlight & { profile: NonNullable<WeaponProfile['arrowFlight']> };
@@ -4024,6 +4025,11 @@ export class ProjectileSystem {
         continue;
       }
       let spawned = 0;
+      // Direct native CPU launches only; do not claim hitscan, a reserved
+      // windup, or any speculative effect. A pool reuse gets a new token.
+      const floorLaunch=this.physics.hasF4WholeResearchTrimesh&&request.sourceFloorPaint===true&&
+        request.sourceInkTransaction&&(profile.shooter||profile.blaster)?Symbol():undefined;
+      const floorSlots:ProjectileSlot[]|null=floorLaunch?[]:null;
       for (let i = 0; i < count; i += 1) {
         const slot = this.slots.find(isFreeProjectileSlot);
         if (!slot) {
@@ -4060,10 +4066,16 @@ export class ProjectileSystem {
           request.sourceId,
           request.qaSourceAim
         );
+        if(floorSlots){
+          slot.f4PaidFloorLaunch=floorLaunch;
+          floorSlots.push(slot);
+        }
         spawned += 1;
       }
 
       if (spawned > 0) {
+        if(floorSlots)this.cpuAgents.recordF4ActiveFloorFlight?.(request,()=>floorSlots.some(slot=>
+          slot.active&&slot.ttl>0&&slot.f4PaidFloorLaunch===floorLaunch));
         this.noteActualSourceCpuPhysicalGrant(request,spawned);
         if (profile.shooter || profile.blaster) {
           const foot = request.bodyPosition;
@@ -4618,6 +4630,7 @@ export class ProjectileSystem {
     f4Special = false
   ): void {
     slot.f4Special = undefined;
+    slot.f4PaidFloorLaunch=undefined;
     slot.f4Attack={kind:'main',id:profile.id};
     slot.active = true;
     slot.reservedForVolley = false;
@@ -5289,6 +5302,7 @@ export class ProjectileSystem {
 
   private deactivate(slot: ProjectileSlot): void {
     slot.f4Special = undefined;
+    slot.f4PaidFloorLaunch=undefined;
     slot.active = false;
     slot.reservedForVolley = false;
     slot.saber = undefined;

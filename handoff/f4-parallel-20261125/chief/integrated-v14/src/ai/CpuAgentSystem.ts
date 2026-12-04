@@ -436,6 +436,7 @@ export class CpuAgentSystem {
   /** Throttles real QA turf projectiles without altering enemy fire rates. */
   private readonly qaTurfShotCooldown = new Map<string, number>();
   private readonly f4FloorAimMissTick=new Map<string,number>();
+  private f4ActiveFloorFlight?:Map<string,{request:CpuFireRequest;isInFlight:()=>boolean}>;
   /** Preserve an already selected ORIGINAL paint aim through a genuine
    * charge/burst. Never licenses a new floor, shot, route, or enemy. */
   private readonly sourceCommittedPaintAims = new Map<string,{
@@ -1565,6 +1566,7 @@ export class CpuAgentSystem {
     this.b216OwnedCenterSourceBackfillAims=0;
     this.b181CachedCombat.clear();
     this.b181NativeFrame=0;
+    this.f4ActiveFloorFlight?.clear();
     this.f4VisualAimTick.clear();
     this.b213RealAttackerDamageEvents=0;
     this.b213VisibleRetaliationSelections=0;
@@ -3079,6 +3081,16 @@ export class CpuAgentSystem {
     const disposition=unemittedCpuMainDisposition(request,bot);
     if(disposition==='REFUND')this.rollbackUndeliveredSourceCpuMainShot(request);
     else if(disposition==='DROP_COUNT')this.stats.cpuShots=Math.max(0,this.stats.cpuShots-1);
+  }
+
+  /** Advisory paint coordination from the actual native projectile pool.
+   * A paid aim may overlap when no physically approved alternative exists. */
+  public recordF4ActiveFloorFlight(request:CpuFireRequest,isInFlight:()=>boolean):void{
+    if(!this.f4WholeNavigation||!this.f4PlayableTactics||request.sourceFloorPaint!==true||
+       !request.sourceInkTransaction||!Number.isSafeInteger(request.f4SourceLifeSerial)||
+       !this.getCommittedMainFoot(request)||!isInFlight())return;
+    // One recent flight per live actor, never an unbounded history.
+    (this.f4ActiveFloorFlight??=new Map()).set(request.sourceId,{request,isInFlight});
   }
 
   public getCommittedMainFoot(request: CpuFireRequest): Vec3 | null {
@@ -5566,11 +5578,20 @@ export class CpuAgentSystem {
     // Short, bounded two-ring search. The same world sample must be
     // backed, paintable and not already owned; no hidden enemy tracking.
     const points:{target:Vec3;score:number;allyQueued:boolean}[]=[];
-    // Consider only an already paid floor request from a live teammate in
-    // this still-undrained tick. No persistent claim and no dry-fire claim.
+    // Prefer different paint only with a paid same-tick request or an
+    // actual active projectile. A claim is advisory, not paint or score.
     const allyAims=this.f4PlayableTactics?this.pendingShots.flatMap(shot=>
       shot.sourceId!==bot.id&&shot.team===bot.team&&shot.sourceFloorPaint===true&&
       shot.sourceInkTransaction&&this.getCommittedMainFoot(shot)?[shot.target]:[]):[];
+    if(this.f4PlayableTactics&&this.f4ActiveFloorFlight){
+      for(const [id,{request,isInFlight}] of this.f4ActiveFloorFlight){
+        if(!isInFlight()||!this.getCommittedMainFoot(request)){
+          this.f4ActiveFloorFlight.delete(id);
+        }else if(id!==bot.id&&request.team===bot.team){
+          allyAims.push(request.target);
+        }
+      }
+    }
     const seen=new Set<string>();
     const owned:GameplayInkSample[]=[];
     const ownedKeys=new Set<string>();
