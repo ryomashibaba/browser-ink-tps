@@ -1574,7 +1574,12 @@ export class ProjectileSystem {
       this.stats.playerWeaponAction = 'READY';
       const open = this.canopies?.lookup('human')?.phase === 'OPEN';
       if (f4 && open) this.f4PressBufferedUntil = -1;
-      if (f4 && f4HumanAllowed && !open && (fireHeld||playableEdges?.instantTap) && (risingFire || realPress))
+      // A fresh press can be released before this tick even if the last
+      // sample was held. On shield release, preserve that edge for the first
+      // closed tick; holding either guard input must never queue a volley.
+      const closedPress = (fireHeld && risingFire) || (realPress && (fireHeld || playableEdges !== null));
+      const closingRepress = playableEdges !== null && realPress && !fireHeld && !secondaryHeld;
+      if (f4 && f4HumanAllowed && (open ? closingRepress : closedPress))
         this.f4PressBufferedUntil = this.b367NativeFrame + 6;
       const requested = f4 ? f4HumanAllowed && this.b367NativeFrame <= this.f4PressBufferedUntil
         : playerWeaponEnabled && playerDamageable && (risingFire || primaryPressed) && fireHeld;
