@@ -3040,8 +3040,7 @@ export class UndertowF3PlayablePreviewApp{
     });
     return;
    }
-   if(coordinatedF4Lock&&document.pointerLockElement!==null&&f4LockRequest.cancel())
-    this.canvas.dataset.t21F4PointerLockRequest='IDLE';
+   if(coordinatedF4Lock)this.observeCoordinatedF4LockLoss(f4LockRequest);
    const running=this.b25Run.snapshot().status==='RUNNING';
    if((running&&this.matchState==='PLAYING'||
        this.b203FullRound&&this.b203EverLockedRealPointer&&this.matchState!=='TIME_UP')&&
@@ -6213,6 +6212,10 @@ export class UndertowF3PlayablePreviewApp{
   }))return;
   // A pre-blur or unsolicited grant is not proof of a fresh gesture.
   document.exitPointerLock();
+ }
+ private observeCoordinatedF4LockLoss(request:F4PointerLockRequest):void{
+  if(request.observeNonCanvasLock(document.pointerLockElement!==null))
+   this.canvas.dataset.t21F4PointerLockRequest='IDLE';
  }
  private acceptNativeCanvasLock():boolean{
   if(document.pointerLockElement!==this.canvas)return false;

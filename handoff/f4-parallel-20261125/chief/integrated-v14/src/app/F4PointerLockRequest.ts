@@ -60,6 +60,13 @@ export class F4PointerLockRequest {
   onRejected();
  }
 
+ // A null state before grant is not evidence about an in-flight request.
+ // After ownership was observed, even a null state revokes that grant.
+ observeNonCanvasLock(anotherTarget:boolean):boolean{
+  if(!anotherTarget&&!this.pending?.onCanvasLock)return false;
+  return this.cancel();
+ }
+
  cancel():boolean{
   if(!this.pending)return false;
   this.pending=null;

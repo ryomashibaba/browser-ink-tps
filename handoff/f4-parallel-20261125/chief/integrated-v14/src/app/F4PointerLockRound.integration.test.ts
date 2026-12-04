@@ -129,3 +129,28 @@ it('Escape can cancel the first click before browser lock and requires a new phy
  expect(h.accepted).toHaveBeenCalledOnce();
  expect(h.app.b203EverLockedRealPointer).toBe(true);
 });
+
+it('cancels an observed grant that unlocks before its Promise, but ignores ungranted null',async()=>{
+ const h=setup(false);
+ const old=h.ok();
+ const notify=(h.app as unknown as {
+  observeCoordinatedF4LockLoss(r:F4PointerLockRequest):void;
+ });
+ notify.observeCoordinatedF4LockLoss(h.request);
+ expect(h.request.hasPending).toBe(true);
+ h.grant();
+ expect(h.app.paused).toBe(true);
+ h.doc.pointerLockElement=null;
+ notify.observeCoordinatedF4LockLoss(h.request);
+ expect(h.request.hasPending).toBe(false);
+ expect(h.canvas.dataset.t21F4PointerLockRequest).toBe('IDLE');
+ const fresh=h.ok();
+ h.grant();
+ old();await Promise.resolve();
+ expect(h.app.paused).toBe(true);
+ expect(h.accepted).not.toHaveBeenCalled();
+ fresh();await Promise.resolve();
+ expect(h.app.paused).toBe(false);
+ expect(h.accepted).toHaveBeenCalledOnce();
+ expect(h.app.remainingSeconds).toBe(180);
+});
