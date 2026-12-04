@@ -146,6 +146,16 @@ export function installF4ResultKeyboard(finish){
  };
 }
 
+// The result can have several screens of statistics. Keep an explicit path
+// to the next loadout even after scrolling down to the match export.
+export function jumpToF4ReplayKit(section, select){
+ if(section.hidden||select.disabled||!select.isConnected)return false;
+ select.focus({preventScroll:true});
+ // A compact results pane can be shorter than the full replay form.
+ select.scrollIntoView({block:'center',inline:'nearest'});
+ return true;
+}
+
 export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithWeapon){
  const prior=installF4PlayerPresentation(root,finish,ui);
  const resultKeyboard=installF4ResultKeyboard(finish);
@@ -167,7 +177,10 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
   .f4-flow-timeline[hidden]{display:none!important}
   .f4-flow-timeline svg{width:100%;height:90px;display:block;margin:6px 0;overflow:visible}
   .f4-flow-timeline table{width:100%;text-align:center;font-variant-numeric:tabular-nums}
-  .f4-flow-replay-kit[hidden]{display:none!important}
+  .f4-flow-replay-kit[hidden],.f4-flow-replay-shortcut[hidden]{display:none!important}
+  .f4-flow-replay-shortcut{width:100%;min-height:38px;margin:5px 0 0;
+    background:#123448;color:#edf6ff;border:1px solid #83aebc88;border-radius:7px;
+    font:750 12px system-ui;cursor:pointer}
   .f4-flow-replay-kit{margin:10px 0;padding:11px;background:#102c3b;border:1px solid #7298aa66;border-radius:8px}
   .f4-flow-replay-kit label{display:block;font-size:12px;font-weight:750}
   .f4-flow-replay-form{display:flex;gap:7px;flex-wrap:wrap;align-items:stretch;margin-top:5px}
@@ -216,6 +229,12 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
  // world, its loadout selector, or the existing same-kit replay button.
  const nativeReplay=finish.querySelector('#t21-f3-b59-restart');
  const replayKit=make('section','f4-flow-replay-kit');
+ replayKit.id='t21-f4-result-replay-kit';
+ const replayShortcut=make('button','f4-flow-replay-shortcut');
+ replayShortcut.type='button';
+ replayShortcut.textContent='\u5225\u306e\u30d6\u30ad\u3092\u9078\u3076';
+ replayShortcut.setAttribute('aria-controls',replayKit.id);
+ replayShortcut.hidden=true;
  const replayLabel=make('label',''),replaySelect=make('select','');
  const replaySubmit=make('button','f4-flow-weapon'),replayStatus=make('p','f4-flow-note');
  replayKit.hidden=true;
@@ -241,6 +260,11 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
   replayPending=false;replaySelect.disabled=false;syncReplayAction();
  };
  if(scroll&&rows&&nativeReplay&&typeof replayWithWeapon==='function'){
+  nativeReplay.after(replayShortcut);
+  replayShortcut.addEventListener('click',()=>{
+   if(!disposed&&f4CanChooseReplayWeapon(current,replayGate()))
+    jumpToF4ReplayKit(replayKit,replaySelect);
+  });
   doc.defaultView?.addEventListener('pageshow',restoreReplayAction);
   for(const row of rows){
    const option=make('option','');option.value=row.id;option.textContent=row.name;replaySelect.append(option);
@@ -266,6 +290,7 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
  const renderReplay=frame=>{
   const id=frame.replayWeaponId;
   const show=!!replayKit.parentElement&&!!rows?.some(r=>r.id===id)&&f4CanChooseReplayWeapon(frame,replayGate());
+  replayShortcut.hidden=!show;
   if(!show){replayKit.hidden=true;return;}
   if(id!==replayCurrentId){
    replayCurrentId=id;replaySelect.value=id;
@@ -445,7 +470,7 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
   },
   dispose(){if(disposed)return;disposed=true;current=null;resultKeyboard.dispose();select?.removeEventListener('change',sync);
    for(const {button,status} of evidenceButtons){button.remove();status.remove();}
-   grid.remove();controls.remove();stats.remove();replayKit.remove();timeline.remove();
+   grid.remove();controls.remove();stats.remove();replayKit.remove();replayShortcut.remove();timeline.remove();
    doc.defaultView?.removeEventListener('pageshow',restoreReplayAction);
    for(const {node,slot} of actionSlots)slot.replaceWith(node);
    pauseBody.replaceWith(...pauseBody.childNodes);pauseActions.remove();

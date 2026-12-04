@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { installF4ResultKeyboard } from './F4MatchFlowExtras.mjs';
+import { installF4ResultKeyboard, jumpToF4ReplayKit } from './F4MatchFlowExtras.mjs';
 
 const frame = { playerView:true, matchState:'TIME_UP', paused:true, stopped:false } as const;
 function setup() {
@@ -67,5 +67,24 @@ describe('keyboard on the real TIME_UP result overlay',()=>{
   keyboard.render(frame);
   expect(doc.activeElement).toBe(previous);
   expect(doc.removeEventListener).toHaveBeenCalledOnce();
+ });
+});
+
+describe('alternate loadout shortcut from the fixed result footer',()=>{
+ it('focuses the usable next-round kit and reveals it without triggering replay',()=>{
+  const scrollIntoView=vi.fn(),focus=vi.fn();
+  const section={hidden:false} as unknown as HTMLElement;
+  const select={disabled:false,isConnected:true,focus,scrollIntoView} as unknown as HTMLSelectElement;
+  expect(jumpToF4ReplayKit(section,select)).toBe(true);
+  expect(focus).toHaveBeenCalledExactlyOnceWith({preventScroll:true});
+  expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({block:'center',inline:'nearest'});
+  select.disabled=true;
+  expect(jumpToF4ReplayKit(section,select)).toBe(false);
+  select.disabled=false;section.hidden=true;
+  expect(jumpToF4ReplayKit(section,select)).toBe(false);
+  section.hidden=false;
+  expect(jumpToF4ReplayKit(section,{...select,isConnected:false} as HTMLSelectElement)).toBe(false);
+  expect(focus).toHaveBeenCalledTimes(1);
+  expect(scrollIntoView).toHaveBeenCalledTimes(1);
  });
 });
