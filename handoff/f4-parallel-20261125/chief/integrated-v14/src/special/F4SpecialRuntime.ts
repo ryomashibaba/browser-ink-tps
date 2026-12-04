@@ -17,6 +17,14 @@ import {f4WavePlacementContains,f4WavePlacementExpiry}
 
 const HUMAN = 'human';
 
+// RenderComponents destroy the mesh when their final MeshInstance releases
+// it. The runtime cache may still point to that JS object, whose indexed
+// primitive survives even though its vertex/index buffers do not.
+function reusableIndexedEffectMesh(mesh:Mesh|undefined):mesh is Mesh {
+  return !!mesh?.vertexBuffer && !!mesh.indexBuffer[0];
+}
+
+
 type Actor = { actorId: string; lifeId: string; team: Team.A|Team.B; weapon: WeaponId };
 type Input = {
   origin: Vec3; forward: Vec3; foot: Vec3; trigger: boolean; holdThrow: boolean; cannon: boolean;
@@ -872,7 +880,7 @@ export class F4SpecialRuntime {
 
   /** Translucent rendering only; no collider, damage, or score authority. */
   private barrierShell(team:Team.A|Team.B):Entity {
-    if(!this.barrierShellMesh){
+    if(!reusableIndexedEffectMesh(this.barrierShellMesh)){
       const positions:number[]=[],indices:number[]=[];
       const bands=12,segments=32;
       for(let y=0;y<=bands;y++){
@@ -923,8 +931,10 @@ export class F4SpecialRuntime {
     }
     const entity=new Entity(name);
     if(type==='torus'){
-      this.ringMesh??=Mesh.fromGeometry(this.app.graphicsDevice,
-        new TorusGeometry({ringRadius:.48,tubeRadius:.02,segments:48,sides:6}));
+      if(!reusableIndexedEffectMesh(this.ringMesh)){
+        this.ringMesh=Mesh.fromGeometry(this.app.graphicsDevice,
+          new TorusGeometry({ringRadius:.48,tubeRadius:.02,segments:48,sides:6}));
+      }
       entity.addComponent('render',{meshInstances:[new MeshInstance(this.ringMesh,material,entity)],castShadows:false});
     }else entity.addComponent('render',{type,material,castShadows:false});
     this.app.root.addChild(entity);
