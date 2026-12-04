@@ -6,8 +6,9 @@ import {SubWeaponSystem} from '../subweapon/SubWeaponSystem';
 import {PlayerResources} from '../combat/PlayerResources';
 import type {PerformanceStats} from '../core/PerformanceStats';
 import {Team} from '../ink/types';
-import {applyB379NativePlayerWeaponMobility}
+import {applyB379NativePlayerWeaponMobility,resolveF4SpecialSecondary}
  from '../app/B379NativePlayerWeaponMobility';
+import {PhysicalSpecialPort720} from '../special/f4/shared-special-score720-20261125/physical-special-port720.mjs';
 
 /** Native player behaviour remains unchanged; QA mode requires explicit ctor gate. */
 function createInput(qa=false){
@@ -563,13 +564,13 @@ test('SOURCE 60Hz fast BRELLA right-click gives exactly one true shield tick wit
  });
  const a=step();
  expect(a).toEqual({movementMultiplier:.74,
-  realDodgeAccepted:false,realBrellaGuardTap:true});
+  realDodgeAccepted:false,realBrellaGuardTap:true,releasedSecondaryTap:true});
  expect(weapons.getMovementMultiplier).toHaveBeenCalledWith(false,true);
  expect(player.setWeaponMoveMultiplier).toHaveBeenCalledWith(.74);
  expect(player.requestWeaponDodge).not.toHaveBeenCalled();
  const b=step();
  expect(b).toEqual({movementMultiplier:1,
-  realDodgeAccepted:false,realBrellaGuardTap:false});
+  realDodgeAccepted:false,realBrellaGuardTap:false,releasedSecondaryTap:false});
  expect(weapons.getMovementMultiplier).toHaveBeenLastCalledWith(false,false);
 });
 
@@ -605,15 +606,15 @@ test('SOURCE short right-click keeps real DUALIES dodge but cannot become BRELLA
  emit('canvas','pointerdown',{button:2});
  emit('canvas','pointerup',{button:2});
  expect(step()).toEqual({movementMultiplier:1,
-  realDodgeAccepted:true,realBrellaGuardTap:false});
+  realDodgeAccepted:true,realBrellaGuardTap:false,releasedSecondaryTap:true});
  expect(player.requestWeaponDodge).toHaveBeenCalledOnce();
  emit('canvas','pointerdown',{button:2});
  emit('canvas','pointerup',{button:2});
  expect(step(false)).toEqual({movementMultiplier:1,
-  realDodgeAccepted:false,realBrellaGuardTap:false});
+  realDodgeAccepted:false,realBrellaGuardTap:false,releasedSecondaryTap:true});
  // The input edge is consumed even if a nonplaying/unsafe state rejected it.
  expect(step()).toEqual({movementMultiplier:1,
-  realDodgeAccepted:false,realBrellaGuardTap:false});
+  realDodgeAccepted:false,realBrellaGuardTap:false,releasedSecondaryTap:false});
  emit('canvas','pointerdown',{button:2});
  emit('canvas','pointerup',{button:2});
  expect(step(true,false,true).realDodgeAccepted).toBe(false);
@@ -768,3 +769,46 @@ test('recovered Curling edge reaches one real paid launch with its original char
     expect(stats.playerSubThrows).toBe(1);
   }finally{entity.destroy();}
 });
+
+test.each(['tap','hold','cancel','not-active','input-closed'] as const)(
+ 'Stamp uses exactly one real paid throw for completed right-click intent (%s)',mode=>{
+  const {input,emit}=lockedInput();
+  vi.stubGlobal('document',{...document,pointerLockElement:document.pointerLockElement,hasFocus:()=>true});
+  input.enableF4ProvisionalControls();
+  const canvas=document.pointerLockElement;
+  const player={setWeaponMoveMultiplier:vi.fn(),requestWeaponDodge:vi.fn(()=>true)};
+  const weapons={currentPlayerWeapon:{weaponClass:'SPLATANA'},getMovementMultiplier:()=>1};
+  const launchThrow=vi.fn(()=>true),swing=vi.fn(()=>true),finish=vi.fn(),commit=vi.fn(()=>true);
+  const port=new PhysicalSpecialPort720({roundId:'test-round',host:{prepare:()=>({
+    config:{firstSwingF:0,repeatF:10,throwDelayF:3},ops:{launchThrow,swing},commit,finish,abort:()=>{}
+  })}});
+  const key={roundId:'test-round',actorId:'human',lifeId:'test-life'};
+  expect(port.begin({...key,tick:10,team:Team.A,special:'ultraStamp',input:{weapon:'ink-saber'}})).toBe(true);
+  let past=false;
+  const step=(tick:number)=>{
+   if(input.consumeF4CombatCancellation()&1)past=false;
+   const mobility=applyB379NativePlayerWeaponMobility({
+    input,player,weapons,humanAlive:true,realPointerLocked:document.pointerLockElement===canvas,
+    sourceRoundPhase:'PLAYING',stopped:false,canonicalSourceRound:true,weaponInputBlocked:true
+   });
+   const state=resolveF4SpecialSecondary({
+    open:mode!=='input-closed',held:input.secondaryHeld,previous:past,
+    fastTap:mobility.releasedSecondaryTap,allowFastStampThrow:mode!=='not-active'
+   });
+   past=state.held;
+   return port.step({...key,tick,input:{holdThrow:state.holdThrow,releaseThrow:state.releaseThrow}});
+  };
+  emit('canvas','pointerdown',{button:2,pointerType:'mouse',buttons:2});
+  if(mode==='hold'||mode==='cancel')step(11);
+  if(mode==='cancel')emit('canvas','pointercancel');
+  else emit('canvas','pointerup',{button:2,pointerType:'mouse',buttons:0});
+  step(12);
+  expect(launchThrow).not.toHaveBeenCalled();
+  step(13);step(14);step(15);step(16);
+  if(mode==='tap'||mode==='hold'){
+   expect(launchThrow).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({tick:15}));
+   expect(finish).toHaveBeenCalledWith('thrown',15,null);
+  }else expect(launchThrow).not.toHaveBeenCalled();
+  expect(commit).toHaveBeenCalledTimes(1);expect(swing).not.toHaveBeenCalled();
+  expect(player.requestWeaponDodge).not.toHaveBeenCalled();
+ });

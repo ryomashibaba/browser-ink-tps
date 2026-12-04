@@ -20,7 +20,7 @@ export function applyB379NativePlayerWeaponMobility(input:{
  readonly prePhysicsActionOpen?:boolean;
  readonly payTwinCometsDodgeInk?:()=>boolean;
 }):{readonly movementMultiplier:number;readonly realDodgeAccepted:boolean;
- readonly realBrellaGuardTap:boolean}{
+ readonly realBrellaGuardTap:boolean;readonly releasedSecondaryTap:boolean}{
  // Consume a queued right-click even during death/timeout; no stale dodge.
  const secondaryPress=input.input.consumeSecondaryPressed();
  const eligible=!input.weaponInputBlocked&&input.humanAlive&&input.realPointerLocked&&!input.stopped&&
@@ -43,5 +43,22 @@ export function applyB379NativePlayerWeaponMobility(input:{
   input.weapons.currentPlayerWeapon.weaponClass==='DUALIES'&&
   (!input.payTwinCometsDodgeInk||input.sourceRoundPhase==='PLAYING')&&
   input.player.requestWeaponDodge(input.payTwinCometsDodgeInk));
- return {movementMultiplier,realDodgeAccepted,realBrellaGuardTap};
+ // Even while a special owns the input, the genuine edge must reach
+ // that special rather than being lost under the main-weapon guard.
+ return {movementMultiplier,realDodgeAccepted,realBrellaGuardTap,
+   releasedSecondaryTap:secondaryPress&&!input.input.secondaryHeld};
+}
+
+
+/** One already-consumed input edge; no special admission or action authority. */
+export function resolveF4SpecialSecondary({open,held,previous,fastTap,allowFastStampThrow}:{
+ readonly open:boolean;readonly held:boolean;readonly previous:boolean;
+ readonly fastTap:boolean;readonly allowFastStampThrow:boolean;
+}){
+ const liveHold=open&&held;
+ // Same-tick down + up is one completed aim-and-release only for Stamp.
+ // No bridge between rounds, lost focus, or the main weapon's own actions.
+ const completedTap=open&&allowFastStampThrow&&fastTap&&!held;
+ return {held:liveHold,holdThrow:liveHold||completedTap,
+   releaseThrow:open&&!liveHold&&(previous||completedTap)};
 }

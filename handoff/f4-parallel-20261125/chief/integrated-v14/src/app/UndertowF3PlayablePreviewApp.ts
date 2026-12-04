@@ -177,7 +177,7 @@ import {nativeSourceRoundActionWindow,nativeSourceCpuCanStartActionsBeforeTickEn
  nativeSourceCpuKitRuntimeAuthorized,
  nativeSourceHumanRespawnElapsedTicks,nativeSourceReviewRestoredPaused}
  from './NativeSourceRoundActionWindow';
-import {applyB379NativePlayerWeaponMobility} from './B379NativePlayerWeaponMobility';
+import {applyB379NativePlayerWeaponMobility,resolveF4SpecialSecondary} from './B379NativePlayerWeaponMobility';
 import {createB160SourceCpuActivityView}
  from './B160SourceCpuActivityView';
 import {b69PreviewAimView,b69NextSourcePreviewHref}
@@ -7186,7 +7186,12 @@ export class UndertowF3PlayablePreviewApp{
      if(!zipResearchKit&&!naturalZipKit&&(this.f4SpecialProbe||naturalSpecial)&&this.f4Special&&this.f4WholeTrimeshInstalled){
       const specialOpen=actionWindow.humanCanStartNewActions&&alive&&
        this.resources.currentHp>0&&document.pointerLockElement===this.canvas;
-      const secondary=specialOpen&&this.input.secondaryHeld;
+      const secondary=resolveF4SpecialSecondary({
+       open:specialOpen&&this.player.canShoot,held:this.input.secondaryHeld,
+       previous:this.f4SpecialSecondaryHeld,fastTap:b379Mobility.releasedSecondaryTap,
+       allowFastStampThrow:naturalSpecial&&profile.id==='ink-saber'&&
+        this.f4Special.ownsWeaponInput('human',f4RoundTick)
+      });
       const beforeNatural=this.f4Special.naturalActivations('human');
       const specialAcceptedOrActive=this.f4Special.actorTick(f4RoundTick,{
        actorId:'human',lifeId:String(this.f4SpecialLife),team:Team.A,weapon:profile.id
@@ -7195,8 +7200,8 @@ export class UndertowF3PlayablePreviewApp{
        foot:this.player.getPosition(new Vec3()).sub(new Vec3(0,PLAYER_CHARACTER_PHYSICS.humanFootOffsetMeters,0)),
        cannon:this.player.canShoot&&subTap,
        trigger:this.player.canShoot&&realPointerFire,
-       holdThrow:this.player.canShoot&&secondary,
-       releaseThrow:this.player.canShoot&&!secondary&&this.f4SpecialSecondaryHeld,
+       holdThrow:secondary.holdThrow,
+       releaseThrow:secondary.releaseThrow,
        airborne:!this.stats.playerGrounded
       },specialOpen,this.f4SpecialProbe&&f4SpecialPressed&&this.player.canShoot,
        naturalSpecial&&f4SpecialPressed&&this.player.canShoot);
@@ -7209,7 +7214,7 @@ export class UndertowF3PlayablePreviewApp{
       f4SpecialOwnsInput=naturalSpecial?
        zipBlocksWeapon||specialAcceptedOrActive||naturalActivated:
        f4SpecialOwnsInput||specialAcceptedOrActive;
-      this.f4SpecialSecondaryHeld=secondary;
+      this.f4SpecialSecondaryHeld=secondary.held;
      }
      const barrelContact=this.projectiles.clipF4PlayerShooterMuzzle(this.player.getPosition(this.p),this.muzzle);
      if(!twin&&!profile.slosher)this.projectiles.solveF4PlayerMainAim(

@@ -617,7 +617,7 @@ describe('B379 real weapon movement and dualie right-click',()=>{
     {sourceRoundPhase:'TIME_UP'},{sourceRoundPhase:'UNKNOWN'},{stopped:true}]){
    const d=rig('CHARGER');d.fire();d.right();
    expect(d.apply(invalid)).toEqual({movementMultiplier:1,realDodgeAccepted:false,
-     realBrellaGuardTap:false});
+     realBrellaGuardTap:false,releasedSecondaryTap:true});
    expect(d.dodgeCount()).toBe(0);
    expect(d.movements).toEqual([1]);
   }
