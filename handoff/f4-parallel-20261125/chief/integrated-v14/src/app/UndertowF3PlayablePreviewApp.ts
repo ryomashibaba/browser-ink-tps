@@ -6600,8 +6600,14 @@ export class UndertowF3PlayablePreviewApp{
  private navigateFinishedSourceResult(next:string):boolean{
   if(this.finishedResultNavigationPending)return false;
   this.finishedResultNavigationPending=true;
-  const restore=()=>{this.finishedResultNavigationPending=false;};
-  window.addEventListener('pageshow',restore,{once:true});
+  const restore=(event:PageTransitionEvent)=>{
+   // The initial document's late load/pageshow is not a back navigation;
+   // only a genuine BFCache restore can reopen this still-finished world.
+   if(!event.persisted)return;
+   window.removeEventListener('pageshow',restore);
+   this.finishedResultNavigationPending=false;
+  };
+  window.addEventListener('pageshow',restore);
   try{
    // Rebuild the native world; don't reset old actors, ink, ticks or score.
    if(next===window.location.href)window.location.reload();
@@ -6609,7 +6615,7 @@ export class UndertowF3PlayablePreviewApp{
    return true;
   }catch{
    window.removeEventListener('pageshow',restore);
-   restore();
+   this.finishedResultNavigationPending=false;
    return false;
   }
  }

@@ -11,6 +11,7 @@ const f4='http://127.0.0.1:4176/?t21Play=preview&t21QaDrive=source&t21W10B183=fi
  't21W10B192=humanCombat&t21W10B203=fullRound&t21W10B441=sourceFrontline&t21W10B448=realA3Front&'+
  't21F4Central=research&t21F4Terrain=original&t21F4Trimesh=full';
 const priorWeapon='ink-saber';
+const pageRestored=(persisted:boolean)=>Object.assign(new Event('pageshow'),{persisted});
 
 const make=()=>{
  const replay={hidden:false,disabled:false,style:{display:''}};
@@ -79,7 +80,9 @@ describe('F4 end-of-match choose a new weapon',()=>{
    expect(storage.setItem).toHaveBeenCalledTimes(alternateFirst?1:0);
    expect(app.projectiles.currentPlayerWeapon.id).toBe(priorWeapon);
    expect(app.matchState).toBe('TIME_UP');
-   page.dispatchEvent(new Event('pageshow'));
+   page.dispatchEvent(pageRestored(false));
+   expect(app.replayF4WithAnotherWeapon('needle-smg')).toBe(false);
+   page.dispatchEvent(pageRestored(true));
    expect(app.replayF4WithAnotherWeapon('needle-smg')).toBe(true);
   }
  });
@@ -96,7 +99,7 @@ describe('F4 end-of-match choose a new weapon',()=>{
   app.restart();
   expect(location.assign.mock.calls).toEqual([[menu]]);
   expect(location.reload).not.toHaveBeenCalled();
-  page.dispatchEvent(new Event('pageshow'));
+  page.dispatchEvent(pageRestored(true));
   expect(app.replayF4WithAnotherWeapon(DEFAULT_WEAPON_ID)).toBe(true);
   expect(app.leaveFinishedSourceForMenu()).toBe(false);
   expect(app.matchState).toBe('TIME_UP');
