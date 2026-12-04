@@ -38,9 +38,8 @@ export function chooseRailRelease(s,rail){
 
 export function reachablePreference(origin,candidates,preferred,range){
  if(!preferred||!origin||!Array.isArray(candidates)||!Number.isFinite(range)||range<=0)return null;
- const c=candidates.find(e=>e.id===preferred),p=c?.body;
- if(!p||![origin.x,origin.y,origin.z,p.x,p.y,p.z].every(Number.isFinite))return null;
- return Math.hypot(p.x-origin.x,p.y-origin.y,p.z-origin.z)<=range?preferred:null;
+ const c=candidates.find(e=>e?.id===preferred);
+ return validPoint(origin)&&f4HasSampleInReach(origin,c,Math.min(32,range))?preferred:null;
 }
 
 
@@ -64,7 +63,7 @@ const f4SampleDistance=(origin,body,sample,index,reach)=>{
  const distance=f4Distance(origin,sample);
  return distance>=.2&&distance<=reach?distance:Infinity;
 };
-// Cache invalidation only needs to know whether a close sample exists.
+// Preference and cache hints only need to know whether a legal sample exists.
 function f4HasSampleInReach(origin,c,reach){
  if(!validPoint(c?.body))return false;
  return Number.isFinite(f4SampleDistance(origin,c.body,c.body,0,reach))||
@@ -170,7 +169,8 @@ export function chooseF4PhysicalSight(origin,candidates,blocked,preferred=null,r
    if(!Number.isFinite(distance)||vertical.has(point.y))continue;
    vertical.add(point.y);points.push({point,distance,index});
   }
-  if(points.length)rows.push({c,i,d,points,retaliating:c.id===preferred&&d<=pref});
+  if(points.length)rows.push({c,i,d,points,
+   retaliating:c.id===preferred&&points.some(sample=>sample.distance<=pref)});
  }
  let rays=0,coverRejects=0;
  const check=(id,point)=>{

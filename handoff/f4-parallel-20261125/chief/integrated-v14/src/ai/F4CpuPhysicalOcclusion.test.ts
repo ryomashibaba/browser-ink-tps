@@ -121,3 +121,23 @@ it('caps extra cached-urgency casts against moving cover while checking later ca
  expect(allCovered.rays).toBe(4);
  expect(allCovered.selection).toBeNull();
 });
+
+import { reachablePreference as reachableF4Retaliation } from './F4CpuAttackPolicy.mjs';
+
+it('an exposed legal shoulder keeps retaliation only inside its actual 3D reach',()=>{
+  const origin={x:0,y:0,z:0};
+  const shoulder={x:8,y:5.7,z:0};
+  const hostile={id:'hostile',body:{x:8,y:6.1,z:0},alternateHitPoints:[shoulder]};
+  const lane={id:'lane',body:{x:8.4,y:0,z:0}};
+  const tactics={weaponClass:'SHOOTER'};
+  const targets=[hostile,lane];
+  expect(reachableF4Retaliation(origin,targets,'hostile',10)).toBe('hostile');
+  const exposed=chooseF4PhysicalSight(origin,targets,()=>false,'hostile',10,10,tactics);
+  expect(exposed.actorId).toBe('hostile');
+  expect(exposed.target).toEqual(shoulder);
+  const covered=chooseF4PhysicalSight(origin,targets,(_o,p)=>p.y>5,'hostile',10,10,tactics);
+  expect(covered.actorId).toBe('lane');
+  expect(covered.coverRejects).toBe(1);
+  expect(chooseF4PhysicalSight(origin,targets,()=>false,'hostile',10,9.8,tactics).actorId).toBe('lane');
+  expect(reachableF4Retaliation(origin,[{...hostile,alternateHitPoints:[{...shoulder,x:7.9}]}],'hostile',10)).toBeNull();
+});
