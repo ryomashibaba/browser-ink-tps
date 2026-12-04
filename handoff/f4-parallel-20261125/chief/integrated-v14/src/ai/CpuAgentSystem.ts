@@ -497,7 +497,7 @@ export class CpuAgentSystem {
   private b212PriorHuman:Vec3|null=null;
   private f4LeadEnabled = false;
   private f4LeadHistory = new Map<string,{
-    current: Vec3; previous: Vec3 | null; tick: number; mode: string; life: symbol
+    current: Vec3; previous: Vec3 | null; tick: number; mode: string; predictable: boolean; life: symbol
   }>();
   private f4LeadTargets = new WeakMap<Vec3,{id: string;offsetY: number;life: symbol | null}>();
   private f4LeadAccepted = 0;
@@ -5836,14 +5836,15 @@ export class CpuAgentSystem {
       return;
     }
     const old = this.f4LeadHistory.get(id);
-    const sameTrack=old&&old.mode===mode&&this.b181NativeFrame-old.tick===1;
-    const consecutive = predictable&&sameTrack&&
+    const sameTrack=old&&this.b181NativeFrame-old.tick===1;
+    const consecutive = predictable&&sameTrack&&old.predictable&&old.mode===mode&&
       Math.hypot(position.x-old.current.x,position.z-old.current.z) <= .20 &&
       Math.abs(position.y-old.current.y) <= .12;
-    // Motion discontinuity disables extrapolation, not a valid current
-    // physical target. Death/respawn clears the track independently.
+    // Stance/air changes and motion discontinuities disable extrapolation,
+    // not a valid current target on the same life. A native absence,
+    // death/respawn or round/pause reset clears the track independently.
     this.f4LeadHistory.set(id,{current:position.clone(),previous:consecutive ? old.current : null,
-      tick:this.b181NativeFrame,mode,life:sameTrack ? old.life : Symbol(id)});
+      tick:this.b181NativeFrame,mode,predictable,life:sameTrack ? old.life : Symbol(id)});
   }
 
   public aimF4ShotAtLaunch(request: CpuFireRequest, origin: Vec3, range: number,
