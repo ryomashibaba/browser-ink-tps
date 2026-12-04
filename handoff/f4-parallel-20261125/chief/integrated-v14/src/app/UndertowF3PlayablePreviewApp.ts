@@ -10650,7 +10650,11 @@ export class UndertowF3PlayablePreviewApp{
   // B167 native physical enemy feet + actual registered stage-ray cover.
   // Camera look is observation only: no retargeting or auto-aim.
   this.camera.getAimDirection(this.aim);
+  const playerSightMode=document.querySelector<HTMLElement>('#ui-root')?.
+   dataset.t21B245Presentation==='PLAYER';
   const cue=sourceB167EnemyCombatCue({
+   playerForwardSight:playerSightMode,
+   f4OriginalTerrainResearch:this.f4ResearchMode&&this.f4OriginalCorridorsPresent,
    nativeTick:state.tick,sourceStage:[state.originalSourceSolids,
     state.originalPaintSurfaces,state.originalSourceNavigationLinks??-1,0],
    matchState:state.matchState,paused:state.paused,stopReason:state.stopReason,
@@ -10660,8 +10664,6 @@ export class UndertowF3PlayablePreviewApp{
    stageRayBlocked:(from,to)=>!!this.physics.castStageSegment(
     new Vec3(...from),new Vec3(...to),'ink-projectile')
   });
-  const playerSightMode=document.querySelector<HTMLElement>('#ui-root')?.
-   dataset.t21B245Presentation==='PLAYER';
   // PLAYER gets genuine forward stage sight only, never omniscient CPU HP.
   // QA keeps original F8 physical actor identity and cover diagnostics.
   const presentedCue=playerSightMode?b167PlayerVisibleEnemyCue(cue):cue;

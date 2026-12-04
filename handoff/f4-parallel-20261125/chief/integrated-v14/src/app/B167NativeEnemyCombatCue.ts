@@ -14,6 +14,7 @@ export interface B167NativeCombatCueInput{
  matchState:'STAGING'|'PLAYING'|'TIME_UP';
  paused:boolean;stopReason:string|null;
  f4OriginalTerrainResearch?:boolean;
+ playerForwardSight?:boolean;
  human:{body:readonly number[];grounded:boolean;alive:boolean};
  aim:readonly number[];cpu:readonly B167SourceOpponent[];
  stageRayBlocked:(from:Foot,to:Foot)=>boolean;
@@ -39,44 +40,50 @@ export function sourceB167EnemyCombatCue(input:B167NativeCombatCueInput){
    c.physicalFoot[2]!-input.human.body[2]!)}))
   .filter(v=>v.d<=32)
   .sort((a,b)=>a.d-b.d||a.c.id.localeCompare(b.c.id));
- const nearest=possible[0];if(!nearest)return null;
- const {c,d}=nearest;
- const dx=c.physicalFoot[0]!-input.human.body[0]!;
- const dz=c.physicalFoot[2]!-input.human.body[2]!;
- const ax=input.aim[0]!,az=input.aim[2]!;
- const horizontalAim=Math.hypot(ax,az);
- const forward=horizontalAim>.0001&&d>.0001?
-  (dx*ax+dz*az)/(horizontalAim*d):0;
- const side=ax*dz-az*dx;
- const direction=horizontalAim<=.0001?'DIRECTION UNKNOWN':
-  forward>.92?'AHEAD':forward<-.4?'BEHIND':
-  side>=0?'RIGHT':'LEFT';
- const gap=Math.abs(c.physicalFoot[1]!-footY);
- let state:B167CombatContactState='DIFFERENT_HEIGHT';
- if(gap<=1.3){
-  const from:Foot=[input.human.body[0]!,
-   input.human.body[1]!+.18,input.human.body[2]!];
-  const to:Foot=[c.physicalFoot[0]!,
-   c.physicalFoot[1]!+.90,c.physicalFoot[2]!];
-  state=input.stageRayBlocked(from,to)?
-   'ORIGINAL_STAGE_COVER':'STAGE_RAY_CLEAR';
+ // QA retains the nearest physical contact and its diagnostic state.
+ // The player sees only the closest contact in front with a clear stage
+ // ray; covered, rear and different-height contacts cannot suppress it.
+ for(const {c,d} of input.playerForwardSight?possible:possible.slice(0,1)){
+  const dx=c.physicalFoot[0]!-input.human.body[0]!;
+  const dz=c.physicalFoot[2]!-input.human.body[2]!;
+  const ax=input.aim[0]!,az=input.aim[2]!;
+  const horizontalAim=Math.hypot(ax,az);
+  const forward=horizontalAim>.0001&&d>.0001?
+   (dx*ax+dz*az)/(horizontalAim*d):0;
+  const side=ax*dz-az*dx;
+  const direction=horizontalAim<=.0001?'DIRECTION UNKNOWN':
+   forward>.92?'AHEAD':forward<-.4?'BEHIND':
+   side>=0?'RIGHT':'LEFT';
+  const gap=Math.abs(c.physicalFoot[1]!-footY);
+  if(input.playerForwardSight&&(direction!=='AHEAD'||gap>1.3))continue;
+  let state:B167CombatContactState='DIFFERENT_HEIGHT';
+  if(gap<=1.3){
+   const from:Foot=[input.human.body[0]!,
+    input.human.body[1]!+.18,input.human.body[2]!];
+   const to:Foot=[c.physicalFoot[0]!,
+    c.physicalFoot[1]!+.90,c.physicalFoot[2]!];
+   state=input.stageRayBlocked(from,to)?
+    'ORIGINAL_STAGE_COVER':'STAGE_RAY_CLEAR';
+  }
+  if(input.playerForwardSight&&state!=='STAGE_RAY_CLEAR')continue;
+  const cover=state==='STAGE_RAY_CLEAR'?
+   'STAGE RAY CLEAR · NOT A SHOT GUARANTEE':
+   state==='ORIGINAL_STAGE_COVER'?'ORIGINAL STAGE COVER':
+   'DIFFERENT HEIGHT · NO RAY CLAIM';
+  return {
+   state,actorId:c.id,nativeTick:input.nativeTick,
+   horizontalMeters:Number(d.toFixed(1)),realOpponentHp:c.hp,
+   actualFootHeightDifferenceMeters:Number(gap.toFixed(2)),direction,
+   label:'REAL CPU '+c.id+' · '+direction+' · '+d.toFixed(1)+
+    'm · HP '+Math.round(c.hp!)+' · '+cover+' · NO PATH CERTIFIED',
+   staticSourceRayOnly:true as const,
+   nativeProjectileHitCertified:false as const,
+   originalCrossMapRouteCertified:false as const,
+   officialWinner:'NONE' as const,sourceScoreablePromotions:0 as const,
+   gameplayWrites:0 as const
+  };
  }
- const cover=state==='STAGE_RAY_CLEAR'?
-  'STAGE RAY CLEAR · NOT A SHOT GUARANTEE':
-  state==='ORIGINAL_STAGE_COVER'?'ORIGINAL STAGE COVER':
-  'DIFFERENT HEIGHT · NO RAY CLAIM';
- return {
-  state,actorId:c.id,nativeTick:input.nativeTick,
-  horizontalMeters:Number(d.toFixed(1)),realOpponentHp:c.hp,
-  actualFootHeightDifferenceMeters:Number(gap.toFixed(2)),direction,
-  label:'REAL CPU '+c.id+' · '+direction+' · '+d.toFixed(1)+
-   'm · HP '+Math.round(c.hp!)+' · '+cover+' · NO PATH CERTIFIED',
-  staticSourceRayOnly:true as const,
-  nativeProjectileHitCertified:false as const,
-  originalCrossMapRouteCertified:false as const,
-  officialWinner:'NONE' as const,sourceScoreablePromotions:0 as const,
-  gameplayWrites:0 as const
- };
+ return null;
 }
 
 /** PLAYER-only source sight: ordinary HUD never exposes hidden enemy ID,
