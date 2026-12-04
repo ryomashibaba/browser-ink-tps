@@ -1528,10 +1528,17 @@ export class ProjectileSystem {
     // windup first; a still-held new press can start charging after it.
     const rotorRepress=playableEdges!==null&&profile.id==='rotor-splatling'&&
       this.wasFireHeld&&effectiveHeld&&realPress;
-    const playableStringer=playableEdges!==null&&f4HumanAllowed&&profile.id==='chord-stringer';
-    const stringerSettling=playableStringer&&(this.f4StringerTapPending||
-      this.f4ChargeReleaseUntil>=0);
-    const stringerRepress=playableStringer&&this.wasFireHeld&&effectiveHeld&&realPress;
+    // A physical re-press between samples must release the earned charge
+    // first. Once released, a weapon's existing windup/recovery must settle
+    // before another hold can start, without refreshing its release deadline.
+    const playableRelease=playableEdges!==null&&f4HumanAllowed;
+    const rail=playableRelease&&profile.id==='rail-charger';
+    const stringer=playableRelease&&profile.id==='chord-stringer';
+    const saber=playableRelease&&profile.id==='ink-saber';
+    const chargeSettling=(rail&&(this.f4RailTapPending||this.f4ChargeReleaseUntil>=0))||
+      (stringer&&(this.f4StringerTapPending||this.f4ChargeReleaseUntil>=0))||
+      (saber&&this.f4SaberReleaseUntil>=0);
+    const chargeRepress=(rail||stringer||saber)&&this.wasFireHeld&&effectiveHeld&&realPress;
     if (f4 && !f4HumanAllowed) this.clearF4WeaponInputBuffers();
 
     this.fireCooldown = Math.max(-0.5, this.fireCooldown - dt);
@@ -1629,11 +1636,9 @@ export class ProjectileSystem {
       this.updatePlayerWeapon(
         dt,
         profile,
-        // Preserve the already committed Chord windup/volley before the
-        // next hold charges. A later edge cannot extend its six-tick retry.
-        f4InstantRequested&&!rotorRepress&&!stringerSettling&&!stringerRepress,
+        f4InstantRequested&&!rotorRepress&&!chargeSettling&&!chargeRepress,
         risingFire,
-        !stringerSettling&&(fallingFire||rotorRepress||stringerRepress),
+        !chargeSettling&&(fallingFire||rotorRepress||chargeRepress),
         guarding,
         muzzlePosition,
         aimDirection,

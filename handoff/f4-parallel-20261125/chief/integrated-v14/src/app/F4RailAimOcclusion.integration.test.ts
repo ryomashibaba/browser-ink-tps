@@ -145,7 +145,10 @@ it('only displays HIT after real Rail release applies enemy HP damage', () => {
     world.removeCollider(wall,false);
     world.step();
     for (let i=0;i<90;i++) tick(false);
-    fire();
+    for (let i=0;i<90;i++) tick(true,i===0);
+    // Same native sample is still held, but a fresh physical down proves
+    // the old trigger was released. The previously earned beam still hits.
+    tick(true,true);
     expect([bot.hp,stats.humanCpuDirectHits,feedback.beam.mock.calls.length]).toEqual([0,1,2]);
     expect(feedback.confirmedHumanCpuDamage).toHaveBeenCalledTimes(1);
     expect(confirmation).toEqual({hidden:false,textContent:'HIT'});
