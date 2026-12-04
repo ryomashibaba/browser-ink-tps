@@ -104,6 +104,52 @@ function f4CloseThreatNeedsRefresh(origin,candidates,cachedId,reusedPoint,reach,
   f4HasSampleInReach(origin,c,radius));
 }
 
+// A current short-range incumbent is not protection against an even
+// closer exposed rival. Keep negative proof only for unchanged ray
+// endpoints, and only briefly: no cache can grant sight or damage.
+export function chooseF4CachedUrgentHandoff(state,blocked,previous){
+ const {origin,incumbent,incumbentId,candidates,reach,tactics,frame}=state;
+ const empty={selection:null,cover:undefined,rays:0,coverRejects:0};
+ if(!validPoint(origin)||!validPoint(incumbent)||!Number.isFinite(reach)||reach<=0||
+    !Object.hasOwn(tacticalProfiles,tactics?.weaponClass??'')||!Number.isSafeInteger(frame))return empty;
+ const envelope=Math.min(32,reach);
+ const distance=f4Distance(origin,incumbent);
+ const radius=f4UrgentRadius(envelope);
+ if(distance>radius)return empty;
+ // Pass over negligible nearest-point jitter to preserve aim continuity.
+ const admitted=distance-.20;
+ if(admitted<.2)return empty;
+ const seen=[];
+ for(const [i,c] of candidates.entries()){
+  if(!c?.id||c.id===incumbentId||!validPoint(c.body))continue;
+  const y=new Set();
+  for(const [index,point] of [c.body,...(c.alternateHitPoints??[])].entries()){
+   const meters=f4SampleDistance(origin,c.body,point,index,admitted);
+   if(!Number.isFinite(meters)||y.has(point.y))continue;
+   y.add(point.y);
+   seen.push({id:c.id,point,meters,i,index});
+  }
+ }
+ if(!seen.length)return empty;
+ seen.sort((a,b)=>a.meters-b.meters||a.i-b.i||a.index-b.index);
+ const reused=previous&&f4Distance(origin,previous.origin)===0?previous.tested:undefined;
+ const tested=new Map();
+ let rays=0,coverRejects=0;
+ for(const {id,point} of seen){
+  const key=JSON.stringify([id,point.x,point.y,point.z]);
+  const prior=reused?.get(key);
+  if(prior!==undefined&&frame>=prior&&frame-prior<3){tested.set(key,prior);continue;}
+  // Keep the extra work bounded even if every actor moves each tick.
+  // Regular full-sight refresh still uses the entire legal roster.
+  if(rays>=4)continue;
+  rays++;
+  if(!blocked(origin,point))return {selection:{actorId:id,target:point},cover:undefined,rays,coverRejects};
+  coverRejects++;
+  tested.set(key,frame);
+ }
+ return {selection:null,cover:{origin:{...origin},tested},rays,coverRejects};
+}
+
 // F4 terrain is multi-level. A fixed original-source vertical band can
 // exclude a genuinely reachable exposed body. Use a conservative 3D
 // weapon envelope and the caller's actual stage ray, never a hit grant.

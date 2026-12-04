@@ -1,6 +1,6 @@
 import {beforeAll,expect,it} from 'vitest';
 import RAPIER from '@dimforge/rapier3d-compat';
-import {chooseF4PhysicalSight,reuseF4PhysicalSight} from './F4CpuAttackPolicy.mjs';
+import {chooseF4PhysicalSight,reuseF4PhysicalSight,chooseF4CachedUrgentHandoff} from './F4CpuAttackPolicy.mjs';
 
 beforeAll(async()=>{await RAPIER.init();});
 
@@ -65,4 +65,59 @@ it('tries the closest exposed hit-volume point, not a covered center’s worse a
   expect(chooseF4PhysicalSight(origin,[a,b],hits,b.id,16,16,tactics))
    .toEqual({actorId:a.id,target:exposedShoulder,rays:3,coverRejects:2});
  }finally{world.free();}
+});
+
+it('switches a cached close incumbent to a much nearer exposed enemy without rescanning stable cover every frame',()=>{
+ const world=new RAPIER.World({x:0,y:0,z:0});
+ try{
+  const origin={x:0,y:0,z:0};
+  const incumbent={x:0,y:0,z:2.1};
+  const nearby={id:'rival',body:{x:.8,y:0,z:0}};
+  const same={id:'incumbent',body:incumbent};
+  const farther={id:'marginal',body:{x:0,y:0,z:2}};
+  const state={origin,incumbent,incumbentId:same.id,candidates:[same,nearby,farther],reach:16,
+    tactics:{weaponClass:'CHARGER'},frame:101};
+  let stageRays=0;
+  const hits=(from:typeof origin,to:typeof origin)=>{
+   stageRays++;
+   const x=to.x-from.x,y=to.y-from.y,z=to.z-from.z,d=Math.hypot(x,y,z);
+   return world.castRay(new RAPIER.Ray(from,{x:x/d,y:y/d,z:z/d}),d,true)!==null;
+  };
+  const wall=world.createCollider(RAPIER.ColliderDesc.cuboid(.02,.3,.15).setTranslation(.4,0,0));
+  world.step();
+  const first=chooseF4CachedUrgentHandoff(state,hits);
+  expect(first.selection).toBeNull();
+  expect(stageRays).toBe(1);
+  const reused=chooseF4CachedUrgentHandoff({...state,frame:102},hits,first.cover);
+  expect(reused.selection).toBeNull();
+  expect(stageRays).toBe(1);
+  const moved={...nearby,body:{...nearby.body,z:.4}};
+  const spotted=chooseF4CachedUrgentHandoff({...state,frame:102,candidates:[same,moved,farther]},hits,reused.cover);
+  expect(spotted.selection).toEqual({actorId:nearby.id,target:moved.body});
+  expect(stageRays).toBe(2);
+  world.removeCollider(wall,true);
+  world.step();
+  const reconsidered=chooseF4CachedUrgentHandoff({...state,frame:104},hits,first.cover);
+  expect(reconsidered.selection).toEqual({actorId:nearby.id,target:nearby.body});
+  expect(stageRays).toBe(3);
+ }finally{world.free();}
+});
+
+it('caps extra cached-urgency casts against moving cover while checking later candidates when proof can be reused',()=>{
+ const origin={x:0,y:0,z:0}, incumbent={x:0,y:0,z:2.1};
+ const rivals=Array.from({length:7},(_,idx)=>({id:'r'+idx,body:{x:.5+.1*idx,y:0,z:0}}));
+ const state={origin,incumbent,incumbentId:'old',candidates:rivals,reach:16,
+   tactics:{weaponClass:'CHARGER'},frame:200};
+ const last=rivals.at(-1)!;
+ const blocked=(_from:typeof origin,to:typeof origin)=>to!==last.body;
+ const first=chooseF4CachedUrgentHandoff(state,blocked);
+ expect(first.rays).toBe(4);
+ expect(first.selection).toBeNull();
+ const same=chooseF4CachedUrgentHandoff({...state,frame:201},blocked,first.cover);
+ expect(same.rays).toBe(3);
+ expect(same.selection?.actorId).toBe(last.id);
+ const moved=rivals.map(c=>({...c, body:{...c.body,z:.0001}}));
+ const allCovered=chooseF4CachedUrgentHandoff({...state,frame:201,candidates:moved},()=>true,first.cover);
+ expect(allCovered.rays).toBe(4);
+ expect(allCovered.selection).toBeNull();
 });
