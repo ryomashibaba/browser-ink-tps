@@ -66,7 +66,7 @@ export class F4ProvisionalTurf {
   return w
  }
  read(){
-  if(this.#final)return {...this.#final};
+  if(this.#final)return {...this.#final,extraFloor:{...this.#final.extraFloor}};
   const progress=this.#count?this.#scanned/this.#count:0;
   const extraFloor={registeredTiles:this.#extraTiles,backedProjectedM2:this.#extraTotal,areaA:this.#extraA,areaB:this.#extraB};
   if(this.#scanned!==this.#count)return {status:'BUILDING',winner:'NONE',progress,extraFloor};

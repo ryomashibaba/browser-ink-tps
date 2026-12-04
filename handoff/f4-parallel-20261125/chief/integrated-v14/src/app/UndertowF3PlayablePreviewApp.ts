@@ -164,6 +164,7 @@ import {f4FloorPaintEvidence} from './F4FloorRadarSamples.mjs';
 import {installCompactF4Hud} from './CompactF4Hud.mjs';
 import {f4HumanDeathRecap} from './F4DeathRecap';
 import {installF4MatchFlowExtras as installF4PlayerPresentation} from './F4MatchFlowExtras.mjs';
+import {f4TurfHoldDetail} from './F4PlayerPresentation.mjs';
 import {f4SpecialName} from '../special/F4SpecialNames';
 import {F4SpecialRuntime} from '../special/F4SpecialRuntime';
 import {createF3PlayableHud,sourceF3RealAimLineCue,sourceFullHudRefreshDue} from './UndertowF3PlayableHud';
@@ -6163,6 +6164,8 @@ export class UndertowF3PlayablePreviewApp{
  }
  private f4FloorRegistrationNotice():string{
   if(!this.f4ProvisionalTurfEnabled||this.f4SpecialProbe||!this.f4WholeTrimeshInstalled)return '';
+  const score=this.ink.readF4ProvisionalTurf();
+  if(score?.status==='HOLD')return '制限付き試合（勝敗なし） · '+f4TurfHoldDetail(score.reason);
   const count=this.canvas.dataset.t21F4ProvisionalFloors;
   return count&&/^\d+$/.test(count)&&Number(count)>0?'':'追加床の塗装準備失敗 · 制限付き試合';
  }
@@ -6187,7 +6190,7 @@ export class UndertowF3PlayablePreviewApp{
    first&&!score?'得点集計の初期化待ち（まだ開始できません）':
    score?.status==='BUILDING'?'床の物理支持と得点面を集計中 · '+pct+'%':
    score?.status==='LIVE'?'暫定得点の準備完了':
-   score?.status==='HOLD'?'暫定得点 HOLD · '+(score.reason??'UNKNOWN'):'';
+   score?.status==='HOLD'?'勝敗なし · '+f4TurfHoldDetail(score.reason):'';
   const text=[message,enabled?this.f4PointerLockIssue:''].filter(Boolean).join(' / ');
   if(node.textContent!==text)node.textContent=text;
   node.hidden=!text;
@@ -8834,13 +8837,15 @@ export class UndertowF3PlayablePreviewApp{
   const f4ScorePending=ready&&!f4Pending&&this.f4InitialScorePending();
   stopResume.disabled=stoppedMenuOnly||f4Pending||f4ScorePending;
   const floorWarning=ready?this.f4FloorRegistrationNotice():'';
+  const unscoredReady=ready&&this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe&&
+   this.ink.readF4ProvisionalTurf()?.status==='HOLD';
   stopResume.textContent=f4Pending?
    (this.texturedF3lStatus==='ERROR'?'ステージ準備失敗 · 再読み込みしてください':'ステージ・CPU準備中…'):
    f4ScorePending?'得点集計中 · 準備完了をお待ちください':
    sourceFallRecovery?
    'RESTART SOURCE · NEW WORLD (NO IN-PLACE RESET)':
    stoppedMenuOnly?'STOPPED · RETURN VIA SOURCE MENU BELOW':
-   ready?(floorWarning?'制限付き試合を開始（追加床未準備）':'START 180s ROUND'):'RESUME THIS ROUND · SAME REAL WORLD';
+   ready?(unscoredReady?'勝敗なしの180秒試合を開始':floorWarning?'制限付き試合を開始（追加床未準備）':'START 180s ROUND'):'RESUME THIS ROUND · SAME REAL WORLD';
   if(floorWarning&&!f4Pending)stopResume.title=floorWarning;
   else stopResume.removeAttribute('title');
   if(this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe&&ordinaryPause&&!stopResume.disabled&&

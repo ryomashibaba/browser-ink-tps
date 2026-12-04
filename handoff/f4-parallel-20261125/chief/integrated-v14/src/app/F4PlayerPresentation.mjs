@@ -1,11 +1,20 @@
 // V28 F4 player presentation only. Never writes simulation or official score.
+export function f4TurfHoldDetail(reason) {
+ switch(reason){
+  case 'NO_BACKED_ADDITIONAL_FLOOR':return '追加の得点床に物理支持がありません';
+  case 'NO_BACKED_FLOOR':return '物理支持のある得点床がありません';
+  case 'MASK_INCOMPLETE':return '得点面の準備が完了していません';
+  case 'OWNERSHIP_AREA_INCONSISTENT':return '塗装面積の整合性を確認できません';
+  default:return '有効な得点面を確認できていません';
+ }
+}
 export function f4TurfPresentation(score, phase, stopped=false) {
  const unavailable=(title,detail)=>({kind:'HOLD',title,detail,a:null,b:null,neutral:null});
  if(stopped)return unavailable('試合停止','停止した試合の勝敗は表示しません');
  if(!score)return unavailable('暫定得点準備','実塗装面の集計待ち');
  if(score.status==='BUILDING'&&phase==='TIME_UP')return unavailable('結果集計保留','得点面の準備が完了していません');
  if(score.status==='BUILDING')return {kind:'BUILDING',title:'得点面を準備中',detail:Number.isFinite(score.progress)&&score.progress>=0&&score.progress<=1?`${Math.floor(score.progress*100)}% 完了`:'集計待ち',a:null,b:null,neutral:null};
- if(score.status==='HOLD')return unavailable('得点集計保留','有効な得点面を確認できていません');
+ if(score.status==='HOLD')return unavailable(phase==='TIME_UP'?'結果集計保留':'得点集計保留',f4TurfHoldDetail(score.reason));
  if(!['LIVE','FINAL'].includes(score.status))return unavailable('得点不明','有効な得点情報がありません');
  const {percentA:a,percentB:b,neutralArea,totalProjectedM2}=score;
  if(![a,b].every(x=>typeof x==='number'&&Number.isFinite(x)&&x>=0&&x<=100)||a+b>100.000001)

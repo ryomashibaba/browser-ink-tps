@@ -112,3 +112,21 @@ it('attributes actual last-30s margin changes on the native round boundary, inde
  expect(ledger.readClosingLead()).toEqual({human:0,A1:0,A2:0,A3:0,B1:0,B2:0,B3:0,B4:0});
  expect(closing.B1).toBe(2*cell);
 });
+
+it('keeps the frozen scoreboard and additional-floor evidence unchanged when a read result is edited',()=>{
+ const ink=new GameplayInkSystem();
+ const id='F4ProvisionalFloor:recapture';
+ ink.registerSurface(new PaintSurface(id,new Vec3(),new Vec3(1,0,0),new Vec3(0,0,-1),
+  .125,.125,.125,SurfaceFlags.Floor|SurfaceFlags.Paintable,4));
+ ink.setPhysicalPaintBacking(()=>true);
+ ink.enableF4ProvisionalTurf(true);
+ ink.scanF4ProvisionalTurf(8,()=>true);
+ expect(ink.apply({...human,surfaceId:id}).changedCells).toBe(1);
+ const score=ink.finishF4ProvisionalTurf(10800)!;
+ expect(score).toMatchObject({status:'FINAL',winner:'A',extraFloor:{registeredTiles:1,areaA:cell}});
+ const exported=ink.readF4ProvisionalTurf()!;
+ exported.extraFloor!.areaA=0;
+ exported.extraFloor!.registeredTiles=0;
+ expect(ink.readF4ProvisionalTurf()).toMatchObject({status:'FINAL',winner:'A',
+  extraFloor:{registeredTiles:1,areaA:cell}});
+});
