@@ -609,3 +609,20 @@ describe('registered SOURCE player floor + real KCC camera line of sight',()=>{
   kcc.free();
  });
 });
+
+it('does not change the F4 view after browser lock until round input is admitted',()=>{
+ const h=harness();
+ h.camera.enableSourcePracticeControls();
+ let ready=false;
+ h.camera.useSourcePointerLockGesture(vi.fn(),()=>ready);
+ const before=h.camera.sourcePracticeViewSnapshot();
+ h.mouse(12);
+ expect(h.key('KeyQ')).toBe(false);
+ expect(h.wheel(40)).toBe(false);
+ expect(h.camera.sourcePracticeViewSnapshot()).toEqual(before);
+ ready=true;
+ h.mouse(12);
+ expect(h.key('KeyQ')).toBe(true);
+ expect(h.wheel(40)).toBe(true);
+ expect(h.camera.sourcePracticeViewSnapshot()).not.toEqual(before);
+});

@@ -2,6 +2,7 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {UndertowF3PlayablePreviewApp} from './UndertowF3PlayablePreviewApp';
 import {F4PointerLockRequest} from './F4PointerLockRequest';
 import {NativeSourceRoundClock} from './NativeSourceRoundClock';
+import {PlayerInput} from '../input/PlayerInput';
 
 const setup=(started=true)=>{
  const canvas={dataset:{} as Record<string,string>}, exit=vi.fn();
@@ -35,7 +36,7 @@ const setup=(started=true)=>{
   expect(request.begin(focused,()=>pending,()=>{canvas.dataset.t21F4PointerLockRequest='REQUESTED';},rejected)).toBe(true);
   return resolve;
  };
- return {app,canvas,doc,exit,blur,grant,ok,focus:()=>{focused=true;},
+ return {app,canvas,doc,exit,blur,grant,ok,request,focus:()=>{focused=true;},
   accepted,rejected,score,scene};
 };
 afterEach(()=>vi.unstubAllGlobals());
@@ -80,4 +81,51 @@ it('does not start a new round if initialization or the round phase changed duri
  expect(h.app.paused).toBe(true);
  expect(h.exit).toHaveBeenCalledTimes(2);
  expect(h.accepted).not.toHaveBeenCalled();
+});
+
+it.each(['pagehide','manual-pause','grant-gap'] as const)('clears pre-resume physical actions for %s and preserves fresh inputs',async operation=>{
+ const h=setup();
+ const target=()=>{const handlers=new Map<string,((ev:object)=>void)[]>();return {
+  addEventListener:(key:string,fn:(ev:object)=>void)=>handlers.set(key,[...(handlers.get(key)??[]),fn]),
+  emit:(key:string,ev:object)=>{for(const fn of handlers.get(key)??[])fn({preventDefault(){},...ev});}
+ };};
+ const win=target(),pointer=target();
+ vi.stubGlobal('window',win);Object.assign(h.doc,target());Object.assign(h.canvas,pointer);
+ const input=new PlayerInput(h.canvas as unknown as HTMLCanvasElement,false,true);
+ input.enableF4ProvisionalControls();
+ Object.assign(h.app,{input,f4ProvisionalTurfRequested:true,f4SpecialProbe:false});
+ const tap=()=>{win.emit('keydown',{code:'KeyW'});win.emit('keydown',{code:'KeyF'});
+  pointer.emit('pointerdown',{button:0});pointer.emit('pointerup',{button:0});};
+ const pending=()=>[input.moveY,input.consumeSubPressed(),input.consumePrimaryPressed()];
+ if(operation==='grant-gap'){
+  h.app.paused=true;
+  const granted=h.ok();h.grant();tap();granted();await Promise.resolve();
+ }else{
+  h.doc.pointerLockElement=h.canvas;tap();
+  if(operation==='manual-pause')(h.app as unknown as {togglePause():void}).togglePause();
+  else h.app.handleRoundFocusLoss(new F4PointerLockRequest());
+  // The fake document intentionally has not dispatched pointerlockchange yet.
+  expect(h.app.paused).toBe(true);expect(pending()).toEqual([0,false,false]);
+  h.doc.pointerLockElement=null;
+  const granted=h.ok();h.grant();granted();await Promise.resolve();
+ }
+ expect(h.app.paused).toBe(false);expect(pending()).toEqual([0,false,false]);
+ tap();expect(pending()).toEqual([1,true,true]);
+ expect(h.app.remainingSeconds).toBe(165);expect(h.app.score).toBe(h.score);
+});
+
+it('Escape can cancel the first click before browser lock and requires a new physical gesture',async()=>{
+ const h=setup(false);
+ const stale=h.ok();
+ const handle=(h.app as unknown as {handleNativeRoundEscape(r:F4PointerLockRequest):void});
+ handle.handleNativeRoundEscape(h.request);
+ stale();await Promise.resolve();h.grant();
+ expect(h.accepted).not.toHaveBeenCalled();
+ expect(h.exit).toHaveBeenCalledOnce();
+ expect(h.app.b203EverLockedRealPointer).toBe(false);
+ expect(h.app.remainingSeconds).toBe(180);
+ h.doc.pointerLockElement=null;
+ const fresh=h.ok();fresh();await Promise.resolve();h.grant();
+ expect(h.accepted).toHaveBeenCalledOnce();
+ expect(h.app.b203EverLockedRealPointer).toBe(true);
 });

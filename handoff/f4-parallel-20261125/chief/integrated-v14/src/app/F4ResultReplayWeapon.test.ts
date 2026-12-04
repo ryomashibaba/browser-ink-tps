@@ -198,7 +198,7 @@ describe('F4 end-of-match choose a new weapon',()=>{
    f4ProvisionalTurfRequested:true,f4SpecialProbe:false,f4SharedBombsEnabled:true,
    canvas,stats,projectiles:{setPlayerWeapon:choose},survey:{snapshot:()=>({active:false})},
    galleryIndex:-1,ink:{readF4ProvisionalTurf:()=>({status:'LIVE'})},refresh:vi.fn(),
-   refreshB25PaintRun:vi.fn()});
+   refreshB25PaintRun:vi.fn(),input:{cancelF4FocusInput:vi.fn()}});
   const doc={pointerLockElement:null as typeof canvas|null,hidden:false,
    hasFocus:()=>true,exitPointerLock:vi.fn()};
   vi.stubGlobal('document',doc);

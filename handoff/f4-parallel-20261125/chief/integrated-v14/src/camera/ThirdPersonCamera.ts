@@ -77,14 +77,16 @@ export class ThirdPersonCamera {
   private sourceToastVisibleWhileUnlocked=false;
   private sourceLockRequestPending=false;
   private sourceLockGesture:(()=>void)|null=null;
+  private sourceLockInputReady:(()=>boolean)|null=null;
   // Ignore late Promise failures from a superseded/recovered mouse-lock
   // request. A stale denial must not overwrite a successful camera recapture.
   private sourceLockRequestToken=0;
   /** The provisional round owns its own gesture and readiness gates.
    * Leave other SOURCE modes and T20 on their existing camera behavior. */
-  public useSourcePointerLockGesture(request:()=>void):void{
+  public useSourcePointerLockGesture(request:()=>void,canDrive?:()=>boolean):void{
     if(!this.sourcePracticeControls)throw Error('SOURCE_PRACTICE_REQUIRED');
     this.sourceLockGesture=request;
+    this.sourceLockInputReady=canDrive??null;
   }
   // Pointer Lock recapture can deliver synthetic large relative deltas.
   // Only the first two SOURCE events get a tighter cap.
@@ -620,7 +622,7 @@ export class ThirdPersonCamera {
     // The Q shoulder button is a VIEW option, never a movement, aim-assist
     // or collision bypass. It is disabled for all non-F3 routes.
     window.addEventListener('keydown', event=>{
-      if(!this.sourcePracticeControls||
+      if(!this.sourcePracticeControls||this.sourceLockInputReady?.()===false||
          event.repeat||event.altKey||event.ctrlKey||event.metaKey||
          sourceNativeEditingHotkeyTarget(event.target)||
          document.pointerLockElement!==this.canvas)return;
@@ -708,7 +710,7 @@ export class ThirdPersonCamera {
     });
 
     document.addEventListener('mousemove', (event) => {
-      if (document.pointerLockElement !== this.canvas) return;
+      if (document.pointerLockElement !== this.canvas||this.sourceLockInputReady?.()===false) return;
       // Zero-motion mouse events must not consume recapture protection.
       // During focus-loss event ordering, ignore untrusted view intent.
       if(this.f4StableAimEnabled&&(document.hidden||!document.hasFocus()||
@@ -742,7 +744,7 @@ export class ThirdPersonCamera {
       // change the player's view or hijack scrolling the visible menu/page.
       // The frozen default T20 camera retains its original wheel behavior.
       if (this.sourcePracticeControls &&
-          (document.pointerLockElement !== this.canvas ||
+          (document.pointerLockElement !== this.canvas ||this.sourceLockInputReady?.()===false||
            !Number.isFinite(event.deltaY))) return;
       event.preventDefault();
       // Modern browsers deliver wheel deltas in pixels, lines or pages.

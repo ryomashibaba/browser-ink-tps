@@ -8,6 +8,7 @@ type LockAttempt={
 };
 export class F4PointerLockRequest {
  private pending: LockAttempt|null=null;
+ get hasPending():boolean{return this.pending!==null;}
 
  begin(focused:boolean,request:()=>void|Promise<void>,onRequested:()=>void,
        onRejected:()=>void):boolean{

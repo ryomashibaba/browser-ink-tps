@@ -19,7 +19,7 @@ it('offers a clearly unscored round when registered extra floors have no physica
   f4PointerLockIssue:'',b203EverLockedRealPointer:false,b203FullRound:true,
   f4WholeTrimeshRequested:true,survey:{snapshot:()=>({active:false})},galleryIndex:-1,
   ink:{readF4ProvisionalTurf:()=>tally.read()},canvas,roundClock,
-  b202PauseOverlay:{querySelector:()=>node},refresh:vi.fn(),refreshB25PaintRun:vi.fn()
+  b202PauseOverlay:{querySelector:()=>node},refresh:vi.fn(),refreshB25PaintRun:vi.fn(),input:{cancelF4FocusInput:vi.fn()}
  }) as {
   f4InitialScorePending():boolean; refreshF4ReadyStatus():void;
   f4FloorRegistrationNotice():string; acceptNativeCanvasLock():boolean; paused:boolean;

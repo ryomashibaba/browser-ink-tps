@@ -2341,7 +2341,8 @@ export class UndertowF3PlayablePreviewApp{
     },showF4LockRejection);
   };
   if(this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe)
-   this.camera.useSourcePointerLockGesture(requestRoundPointerLock);
+   this.camera.useSourcePointerLockGesture(requestRoundPointerLock,()=>
+    !this.paused&&!this.stopReason&&this.matchState!=='TIME_UP'&&!document.hidden&&document.hasFocus());
   resumeButton.addEventListener('click',()=>{
    if(this.stopReason){
     // Exact source-fall STOP never resumes the old native physics.
@@ -3134,14 +3135,7 @@ export class UndertowF3PlayablePreviewApp{
    if(ev.repeat||ev.altKey||ev.ctrlKey||ev.metaKey||
       sourceNativeEditingHotkeyTarget(ev.target))return;
    if(ev.code==='KeyP')this.togglePause();
-   if(ev.code==='Escape'&&document.pointerLockElement===this.canvas&&
-      (this.b203FullRound&&this.matchState!=='TIME_UP'||
-       this.b25Run.snapshot().status==='RUNNING'&&this.matchState==='PLAYING')&&
-      !this.stopReason){
-    // Freeze synchronously before the browser releases pointer lock.
-    this.paused=true;this.resumeAfterRealPointerLock=true;
-    this.refreshB25PaintRun();
-   }
+   if(ev.code==='Escape')this.handleNativeRoundEscape(coordinatedF4Lock?f4LockRequest:null);
    // Real full-round SOURCE R is an end-screen replay command only.
    // Never reset live CPU, paint, physics or clock from a keypress.
    if(ev.code==='KeyR'){
@@ -6240,10 +6234,27 @@ export class UndertowF3PlayablePreviewApp{
   if(this.f4WholeTrimeshRequested&&!this.f4WholeTrimeshInstalled){this.paused=true;return false;}
   if(this.f4WholeTrimeshRequested||(firstStart||this.resumeAfterRealPointerLock)&&
      (this.matchState==='PLAYING'||this.b203FullRound)){
+   if(this.paused&&this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe)
+    this.input.cancelF4FocusInput();
    this.resumeAfterRealPointerLock=false;this.paused=false;
    this.refreshB25PaintRun();this.refresh();
   }
   return true;
+ }
+ private handleNativeRoundEscape(request:F4PointerLockRequest|null):void{
+  // A real Escape can arrive before the browser reports ownership. In F4,
+  // cancel the exact pending gesture instead of starting after Escape.
+  if(request&&this.b203FullRound&&!this.stopReason&&this.matchState!=='TIME_UP'&&
+     (document.pointerLockElement===this.canvas||request.hasPending)){
+   this.handleRoundFocusLoss(request);return;
+  }
+  if(document.pointerLockElement===this.canvas&&
+     (this.b203FullRound&&this.matchState!=='TIME_UP'||
+      this.b25Run.snapshot().status==='RUNNING'&&this.matchState==='PLAYING')&&
+     !this.stopReason){
+   this.paused=true;this.resumeAfterRealPointerLock=true;
+   this.refreshB25PaintRun();
+  }
  }
  private handleRoundFocusLoss(request:F4PointerLockRequest|null):void{
   const cancelled=request?.cancel()===true, hadStarted=this.b203EverLockedRealPointer;
@@ -6259,6 +6270,7 @@ export class UndertowF3PlayablePreviewApp{
      !(this.b203FullRound&&this.b203EverLockedRealPointer||
        this.b25Run.snapshot().status==='RUNNING'&&this.matchState==='PLAYING'))return;
   this.paused=true;this.resumeAfterRealPointerLock=true;
+  if(this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe)this.input.cancelF4FocusInput();
   this.cpu.clearF4LeadHistory();
   this.f4CurlingHeldFrames=null;
   // Pointer lock loss must not become an implicit charged-weapon mouseup.
@@ -8066,7 +8078,6 @@ export class UndertowF3PlayablePreviewApp{
   if(!this.paused&&!this.stopReason&&this.matchState!=='TIME_UP'&&
      this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe&&
      this.b203EverLockedRealPointer&&this.input.f4LiveFocusLost){
-   this.input.cancelF4FocusInput();
    this.pauseSourceRoundOnFocusLoss();
   }
   if(this.paused||this.stopReason){
