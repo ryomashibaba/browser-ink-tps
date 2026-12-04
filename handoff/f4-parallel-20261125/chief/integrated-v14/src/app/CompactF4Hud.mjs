@@ -43,6 +43,8 @@ export function f4CompactAction(frame,kit,special){
  }
  if(ink===null)return {status:'インク未確認',hint:'',sub};
  if(ink===0)return {status:'インク切れ',hint:'Shift イカ · 自チームの塗りで回復',sub};
+ if(live.mainAffordable===false)return {status:'インク不足',hint:live.recovery==='HUMAN'?
+  'インク回復中 ・ Shift イカ':'Shift イカ ・ 自チームの塗りで回復',sub};
  let main='左クリック メイン';
  const weaponClass=live.weaponClass;
  if(['CHARGER','SPLATLING','STRINGER','SPLATANA'].includes(weaponClass))

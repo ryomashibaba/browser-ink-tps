@@ -85,9 +85,14 @@ export class PlayerResources {
     return true;
   }
 
+  /** Read-only check using the same tolerance as live shot/contact payment. */
+  public canAffordShotInk(cost: number): boolean {
+    return Number.isFinite(cost) && cost > 0 && this.ink + 1e-6 >= cost;
+  }
+
   public tryConsumeContactInk(cost: number, lockSeconds: number): boolean {
     if (!Number.isFinite(cost) || cost <= 0 || !Number.isFinite(lockSeconds) || lockSeconds < 0) return false;
-    if (this.ink + 1e-6 < cost) {
+    if (!this.canAffordShotInk(cost)) {
       this.stats.inkDryFireAttempts += 1;
       return false;
     }

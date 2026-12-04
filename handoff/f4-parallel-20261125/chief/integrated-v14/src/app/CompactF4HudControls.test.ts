@@ -17,6 +17,17 @@ describe('F4 native equipped controls during combat',()=>{
   expect(action('BRELLA')?.hint).toContain('右クリック長押しで防御');
   expect(action('SHOOTER')?.hint).toContain('左クリック メイン');
  });
+ it('reports fractional dry ink for an equipped fixed-cost shot without mislabeling an available shot',()=>{
+  const shoot=(ink:number, mainAffordable:boolean|undefined,recovery='LOCKED')=>
+   f4CompactAction({hp:100,ink,inkRelation:'OWN'}, {probe:false,subCost:35,subUsable:true,
+    live:{mode:'HUMAN',canShoot:true,action:'READY',charge:0,recovery,weaponClass:'SHOOTER',mainAffordable}},null);
+  expect(shoot(.32,false)?.status).toBe('インク不足');
+  expect(shoot(.32,false)?.hint).toContain('Shift');
+  expect(shoot(.32,false)?.hint).not.toContain('左クリック');
+  expect(shoot(.56,true)?.hint).toContain('左クリック');
+  expect(shoot(.32,undefined)?.hint).toContain('左クリック');
+  expect(shoot(0,false)?.status).toBe('インク切れ');
+ });
  it('suppresses new shot hints at zero and unconfirmed ink, not paid active action',()=>{
   expect(action('CHARGER',0)?.status).toBe('インク切れ');
   expect(action('CHARGER',NaN)).toEqual({status:'インク未確認',hint:'',sub:''});

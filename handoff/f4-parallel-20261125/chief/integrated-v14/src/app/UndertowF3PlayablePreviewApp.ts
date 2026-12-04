@@ -2223,6 +2223,9 @@ export class UndertowF3PlayablePreviewApp{
       live:this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe?{
        mode:this.player.currentMode,canShoot:this.player.canShoot,
        weaponClass:weapon.weaponClass,dodgeCharges:this.stats.playerWeaponDodgeCharges,
+       // Only fixed-cost normal shooter fire; charge/dodge/contact/special have separate gates.
+       mainAffordable:weapon.weaponClass==='SHOOTER'?
+        this.resources.canAffordShotInk(weapon.inkCost):undefined,
        action:this.stats.playerWeaponAction,charge:this.stats.playerWeaponChargePercent,
        recovery:this.stats.playerInkRecoveryState}:undefined,
       turfLabel:this.f4ProvisionalTurfEnabled?this.f4FloorRegistrationNotice()||f4ProvisionalTurfLabel(this.ink.readF4ProvisionalTurf())||'暫定得点準備':'',

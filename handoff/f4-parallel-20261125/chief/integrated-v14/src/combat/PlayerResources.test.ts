@@ -23,6 +23,22 @@ describe('physical ink resource and HP behavior', () => {
     expect(resources.currentHp).toBeGreaterThan(floor);
   });
 
+  it('projects fractional affordability without spending ink, reserving a shot or counting a dry fire', () => {
+    const stats = new PerformanceStats();
+    const resources = new PlayerResources(stats);
+    expect(resources.tryConsumeShotInk(99.8)).toBe(true);
+    expect(resources.canAffordShotInk(.2000005)).toBe(true);
+    expect(resources.canAffordShotInk(.200002)).toBe(false);
+    expect(resources.canAffordShotInk(Number.NaN)).toBe(false);
+    expect(resources.canAffordShotInk(0)).toBe(false);
+    expect(stats.playerInk).toBeCloseTo(.2, 8);
+    expect(stats.shotsFired).toBe(1);
+    expect(stats.inkDryFireAttempts).toBe(0);
+    expect(resources.tryConsumeShotInk(.200002)).toBe(false);
+    expect(resources.tryConsumeShotInk(.2000005)).toBe(true);
+    expect(stats.inkDryFireAttempts).toBe(1);
+  });
+
   it('preserves real shot ink spending, OWN squid refilling and HUMAN re-shoot', () => {
     const stats = new PerformanceStats();
     const resources = new PlayerResources(stats);
