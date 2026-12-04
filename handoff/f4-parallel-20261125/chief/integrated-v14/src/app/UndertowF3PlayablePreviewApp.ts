@@ -729,6 +729,10 @@ export class UndertowF3PlayablePreviewApp{
  private readonly crosshair:HTMLElement;
  private readonly f4PredictedStageMarker:HTMLElement|null;
  private f4AimLastSampleTick=-Infinity;
+ private f4ShooterCoverTick=-Infinity;
+ private f4ShooterCoverSample:{
+  pose:Parameters<typeof f4AimSampleUsable>[1];actorId:string;blocked:boolean;
+ }|null=null;
  private f4AimSample:{pose:Parameters<typeof f4AimSampleUsable>[1];point:Vec3|null}|null=null;
  private readonly f4CombatConfirmation:HTMLElement|null;
  private readonly twinCometsReticles:readonly HTMLElement[];
@@ -9216,7 +9220,8 @@ export class UndertowF3PlayablePreviewApp{
   if(!active)this.b167CombatNotice.hidden=true;
   if(!active){
    if(this.f4PredictedStageMarker)this.f4PredictedStageMarker.hidden=true;
-   this.f4AimSample=null;this.f4AimLastSampleTick=-Infinity;return;
+   this.f4AimSample=null;this.f4AimLastSampleTick=-Infinity;
+   this.f4ShooterCoverSample=null;this.f4ShooterCoverTick=-Infinity;return;
   }
   // Special runtime uses round-relative ticks, not the cumulative clock.
   const roundTick=this.roundClock.tick;
@@ -9234,7 +9239,12 @@ export class UndertowF3PlayablePreviewApp{
   const originalMuzzle=muzzle.clone();
   const nearBarrelBlocked=playableAim&&!lowInk&&!!this.projectiles.clipF4PlayerShooterMuzzle(body,muzzle);
   const envelope=playableAim&&!lowInk?this.projectiles.f4MainAimEnvelope():null;
-  const barrelBlocked=nearBarrelBlocked||!!(envelope?.exactRange&&target&&aimPoint&&
+  const shooterCover=!!(target&&aimPoint&&envelope&&!nearBarrelBlocked&&
+   profile.weaponClass==='SHOOTER'&&profile.shooter&&!twin);
+  if(!shooterCover)this.f4ShooterCoverSample=null;
+  const trajectoryBlocked=shooterCover&&!!envelope&&!!aimPoint&&!!target&&
+   this.f4ShooterCameraCover(tick,body,originalMuzzle,aimPoint,forward,envelope,target.id);
+  const barrelBlocked=nearBarrelBlocked||trajectoryBlocked||!!(envelope?.exactRange&&target&&aimPoint&&
    this.projectiles.f4RailAimStageBlocked(muzzle,aimPoint,forward));
   const visibleForCue=!!target&&!twinSpecialAim&&(!this.f4ProvisionalTurfEnabled||this.f4SpecialProbe||playableAim);
   const cue=f4AimCue({splat:tick-this.f4ReticleSplatTick<18,hit:tick-this.f4ReticleHitTick<8,
@@ -9251,6 +9261,21 @@ export class UndertowF3PlayablePreviewApp{
    cue==='OUT_OF_RANGE'||cue==='DISTANT_TARGET'?'○':cue==='GUARDED_TARGET'?'◇':cue==='CHARGING'?'◌':cue==='ON_TARGET'?'⊙':'+';
   cross.style.color=cue==='LOW_INK'||cue==='SPLAT'||cue==='BARREL_BLOCKED'||cue==='GUARDED_TARGET'?'#ffce63':
    cue==='OUT_OF_RANGE'||cue==='DISTANT_TARGET'||cue==='CHARGING'?'#a7b6c2':cue==='HIT'?'#fff':'#e9fdff';
+ }
+ private f4ShooterCameraCover(tick:number,body:Vec3,muzzle:Vec3,target:Vec3,forward:Vec3,
+  envelope:ReturnType<ProjectileSystem['f4MainAimEnvelope']>,actorId:string):boolean{
+  const pose={tick,weapon:this.projectiles.currentPlayerWeapon.id,ordinal:envelope.ordinal,
+   grounded:this.stats.playerGrounded,origin:muzzle.toArray(),target:target.toArray(),
+   forward:forward.toArray(),charge:envelope.charge};
+  // At most one extra trajectory per six fixed ticks for a rendered
+  // shooter contact, and a changed view never reuses an old cover veto.
+  if(f4AimSampleDue(this.f4ShooterCoverTick,tick)){
+   this.f4ShooterCoverTick=tick;
+   this.f4ShooterCoverSample={pose,actorId,
+    blocked:this.projectiles.f4ShooterAimStageBlocked(body,muzzle,target,forward)};
+  }
+  const seen=this.f4ShooterCoverSample;
+  return !!seen&&seen.actorId===actorId&&seen.blocked&&f4AimSampleUsable(seen.pose,pose);
  }
  private refreshF4PredictedStageMarker(enabled:boolean,tick:number,body:Vec3,muzzle:Vec3,
   aim:Vec3|null,forward:Vec3,envelope:ReturnType<ProjectileSystem['f4MainAimEnvelope']>|null):void{

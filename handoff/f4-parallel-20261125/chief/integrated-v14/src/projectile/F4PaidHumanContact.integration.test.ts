@@ -14,12 +14,12 @@ import { undertowT21dConnectivityQaStage } from '../stage/undertow/UndertowSpill
 
 beforeAll(async()=>{await RAPIER.init();});
 
-it.each(['clear','covered','unrejoined','ally','dry'] as const)(
+it.each(['clear','covered','behind','unrejoined','ally','dry'] as const)(
  'paid human Pulse resolves real current-life combat in a %s fixture',kind=>{
  const world=new RAPIER.World({x:0,y:0,z:0});
  try {
-  if(kind==='covered')
-   world.createCollider(RAPIER.ColliderDesc.cuboid(1,2,.1).setTranslation(0,1,1.8));
+  if(kind==='covered'||kind==='behind')
+   world.createCollider(RAPIER.ColliderDesc.cuboid(1,2,.1).setTranslation(0,1,kind==='covered'?1.8:4.3));
   world.step();
   const castStageSegment=(start:Vec3,end:Vec3)=>{
    const dir=end.clone().sub(start),length=dir.length();
@@ -53,6 +53,13 @@ it.each(['clear','covered','unrejoined','ally','dry'] as const)(
   projectiles.enableF4RealPhysicalHitFeedback(stage);
   projectiles.setPlayerWeapon('pulse-sprayer');
   const body=new Vec3(0,.58,0),raw=new Vec3(0,1,.58),target=new Vec3(0,.8,3.2);
+  // The aim preview must veto a wall before the opponent, but not a rear
+  // wall after an actual eligible opponent interception; it spends no ink.
+  const aimBlocked=projectiles.f4ShooterAimStageBlocked(body,raw,target,new Vec3(0,0,1));
+  expect(aimBlocked).toBe(kind==='covered');
+  expect(stats.shotsFired).toBe(0);
+  if(kind==='behind')
+   expect(projectiles.f4ShooterAimStageBlocked(body,raw,new Vec3(0,.8,6),new Vec3(0,0,1))).toBe(false);
   if(kind==='dry'){
    expect(resources.tryConsumeContactInk(100,0)).toBe(true);
    expect(resources.canAffordShotInk(projectiles.currentPlayerWeapon.inkCost)).toBe(false);
@@ -64,9 +71,10 @@ it.each(['clear','covered','unrejoined','ally','dry'] as const)(
   }
   expect(stats.shotsFired).toBe(kind==='dry'?0:1);
   expect(feedback.shot).toHaveBeenCalledTimes(kind==='dry'?0:1);
-  expect(stats.humanCpuDirectHits).toBe(kind==='clear'?1:0);
-  expect(feedback.confirmedHumanCpuDamage).toHaveBeenCalledTimes(kind==='clear'?1:0);
-  if(kind==='clear')expect(bot.hp).toBeLessThan(100);
+  const didHit=kind==='clear'||kind==='behind';
+  expect(stats.humanCpuDirectHits).toBe(didHit?1:0);
+  expect(feedback.confirmedHumanCpuDamage).toHaveBeenCalledTimes(didHit?1:0);
+  if(didHit)expect(bot.hp).toBeLessThan(100);
   else expect(bot.hp).toBe(100);
   if(kind==='covered')expect(feedback.impact).toHaveBeenCalledTimes(1);
   expect(projectiles.f4RealPhysicalHitFeedbackSnapshot().scoreablePromotions).toBe(0);

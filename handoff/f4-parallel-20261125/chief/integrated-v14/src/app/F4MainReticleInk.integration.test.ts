@@ -9,10 +9,11 @@ it('ordinary shooter sight and stage prediction follow real fractional ink payme
  const canvas={};
  const crosshair={hidden:false,style:{},textContent:'',dataset:{combatCue:''}};
  const prediction=vi.fn();
+ const trajectory=vi.fn(()=>wouldBlock);
  const stats={humanCpuDirectHits:0,humanCpuDirectSplats:0,shotsFired:0,inkDryFireAttempts:0} as PerformanceStats;
  const resources=new PlayerResources(stats);
  const profile=weaponProfile('pulse-sprayer',true);
- let enemy=true;
+ let enemy=true, wouldBlock=false, aimZ=4, actorId='B1';
  const clock={tick:20};
  const hud=Object.assign(Object.create(UndertowF3PlayablePreviewApp.prototype) as {
   refreshF4CombatReticle():void;
@@ -24,10 +25,10 @@ it('ordinary shooter sight and stage prediction follow real fractional ink payme
   b243AimLineNotice:{style:{}},b167CombatNotice:{},twinCometsReticles:[],
   playerCameraEntity:{camera:null},cpu:{f4HumanAttributedSplatCount:()=>0},
   player:{canShoot:true,getPosition:()=>new Vec3(),getMuzzlePosition:()=>new Vec3(0,1,0)},
-  camera:{getAimDirection:()=>new Vec3(0,0,1),getAimTarget:()=>new Vec3(0,1,4),
-   sourceCombatAimSnapshot:()=>enemy?{id:'B1',guarded:false}:null},
+  camera:{getAimDirection:()=>new Vec3(0,0,1),getAimTarget:()=>new Vec3(0,1,aimZ),
+   sourceCombatAimSnapshot:()=>enemy?{id:actorId,guarded:false}:null},
   projectiles:{currentPlayerWeapon:profile,f4HumanAreaHitCount:()=>0,
-    clipF4PlayerShooterMuzzle:()=>null,
+    clipF4PlayerShooterMuzzle:()=>null,f4ShooterAimStageBlocked:trajectory,
     f4MainAimEnvelope:()=>({range:20,exactRange:false,ordinal:1,charge:0,charging:false})},
   refreshF4PredictedStageMarker:prediction
  });
@@ -52,6 +53,21 @@ it('ordinary shooter sight and stage prediction follow real fractional ink payme
   enemy=true;
   hud.refreshF4CombatReticle();
   expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
+  expect(trajectory).toHaveBeenCalledOnce();
+  clock.tick+=6;
+  wouldBlock=true;
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('BARREL_BLOCKED');
+  expect(trajectory).toHaveBeenCalledTimes(2);
+  actorId='B2';
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
+  expect(trajectory).toHaveBeenCalledTimes(2);
+  actorId='B1';
+  aimZ=6;
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
+  expect(trajectory).toHaveBeenCalledTimes(2);
   expect([stats.shotsFired,stats.inkDryFireAttempts]).toEqual([shots,dry]);
  }finally{vi.unstubAllGlobals();}
 });

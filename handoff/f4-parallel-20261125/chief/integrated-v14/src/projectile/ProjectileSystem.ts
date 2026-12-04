@@ -1134,7 +1134,7 @@ export class ProjectileSystem {
   /** Predict the next ordinary human shooter stage contact without firing.
    * Same muzzle/aim/cadence and discrete flight as actual launch; actor,
    * shield, device and changes before the next accepted shot are excluded. */
-  public previewF4ShooterStageContact(body:Vec3,desiredMuzzle:Vec3,target:Vec3,forward:Vec3){
+  public previewF4ShooterStageContact(body:Vec3,desiredMuzzle:Vec3,target:Vec3,forward:Vec3,stopAtOpponent=false){
     const profile=this.currentPlayerWeapon,shooter=profile.shooter;
     if(!this.f4PlayableShooterControls||!this.physics.hasF4WholeResearchTrimesh||
        profile.weaponClass!=='SHOOTER'||!shooter)return null;
@@ -1167,10 +1167,29 @@ export class ProjectileSystem {
       const end=pos.clone().add(velocity.clone().mulScalar(dt));
       steps++;
       const hit=this.physics.castStageSegment(pos,end,'ink-projectile');
+      if(stopAtOpponent){
+        const actor=this.cpuAgents.findNearestCombatHit(pos,end,this.currentHumanTeam);
+        const cover=this.findF4CanopyHit(pos,end,this.currentHumanTeam);
+        const first=Math.min(actor?.distance??Infinity,cover?.distance??Infinity);
+        // Same near-tie rule as live projectiles; a wall behind a genuine
+        // current actor/guard cannot veto the cue for the nearer contact.
+        if(first+GAME_CONFIG.combat.hitPriorityEpsilonMeters<(hit?.distance??Infinity))
+          return {...result(null),status:'ACTOR_OR_GUARD_FIRST'};
+      }
       if(hit){traveled+=hit.distance;return result(hit);}
       traveled+=pos.distance(end);pos.copy(end);
     }
     return result(null);
+  }
+
+  /** A visible camera contact is not enough when the actual next fixed
+   * shooter trajectory reaches genuine terrain first. A conservative veto
+   * only: a clear prediction still grants neither contact nor damage. */
+  public f4ShooterAimStageBlocked(body:Vec3,muzzle:Vec3,target:Vec3,forward:Vec3):boolean{
+    if(!f4ForwardAimTarget(muzzle,target,forward))return false;
+    const path=this.previewF4ShooterStageContact(body,muzzle,target,forward,true);
+    return path?.status==='STAGE_CONTACT'&&path.traveled<=
+      target.distance(new Vec3(...path.origin))+GAME_CONFIG.combat.hitPriorityEpsilonMeters;
   }
 
   /** Presentation only, after the ordinary muzzle sweep finds no cover.
