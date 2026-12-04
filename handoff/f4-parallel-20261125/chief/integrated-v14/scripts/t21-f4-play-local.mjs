@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { F4_LOCAL_PORT, F4_LOCAL_PLAY_PATH, readPinnedF4LocalTerrain } from './t21-f4-local-terrain.mjs';
+import { F4_LOCAL_PORT, F4_LOCAL_PLAY_PATH, readPinnedF4LocalTerrain, requireF4LocalVisualPack } from './t21-f4-local-terrain.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const host='127.0.0.1';
@@ -33,6 +33,7 @@ try {
   if(process.platform==='win32'&&seed.startsWith('\\\\'))throw Error('select-pinned-terrain');
   try{await readPinnedF4LocalTerrain(seed);}catch{throw Error('select-pinned-terrain');}
 
+  await requireF4LocalVisualPack(root);
   process.env.T21_F4_LOCAL_TERRAIN=seed;
   process.env.T21_F4_HOME_TARGET=F4_LOCAL_PLAY_PATH;
   const { createServer }=await import('vite');
@@ -54,6 +55,8 @@ try {
   if(error?.message==='select-pinned-terrain'){
     console.error('F4 HOLD: このPCの検証済み地形JSONを指定してください。');
     console.error(usage);
+  }else if(error?.message==='F4_LOCAL_VISUAL_PACK_REQUIRED'){
+    console.error('F4 HOLD: F4_LOCAL_VISUAL_PACK_REQUIRED. 検証済みのローカルファイルを public/t21-f3g-source/ に準備してください。');
   }else{
     console.error('F4 HOLD: 127.0.0.1:4176 で起動できません。使用中のポートまたは既存の依存関係を確認してください。');
   }

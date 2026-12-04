@@ -1,5 +1,7 @@
-import { open } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { access, open, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { join } from 'node:path';
 
 export const F4_LOCAL_PORT = 4176;
 export const F4_LOCAL_PLAY_PATH = '/play-f4.html';
@@ -14,6 +16,17 @@ const digests = new Set([
   '6cf07d15c26501a37dc2b1482e69ba0675c5c93d3bddee6a7c41a82e126046d5',
   '6ec414cf162fe4a2b5aafeca6c1625e129dadc8bb18b47c55fddf68ff6cb6fa3'
 ]);
+
+// The native match cannot leave staging without the locally provisioned
+// source geometry. Verify presence here; the browser still verifies its contents.
+export async function requireF4LocalVisualPack(root) {
+  try {
+    const manifest=join(root,'public','t21-f3g-source','f3l-original-textured.json');
+    const info=await stat(manifest);
+    if(!info.isFile()||info.size<1)throw Error('empty-or-not-file');
+    await access(manifest,constants.R_OK);
+  } catch { throw Error('F4_LOCAL_VISUAL_PACK_REQUIRED'); }
+}
 
 export async function readPinnedF4LocalTerrain(seedPath) {
   if(typeof seedPath!=='string'||seedPath.length===0)throw Error('F4_TERRAIN_NOT_SELECTED');
