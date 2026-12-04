@@ -36,7 +36,7 @@ export class PlayerInput {
     this.fire=false;this.secondary=false;
     this.primaryPressedQueued=false;this.secondaryPressedQueued=false;
     this.jumpQueued=false;this.sourceSquidTapQueued=false;
-    this.sourceMovementTapCodes.clear();this.subPressedQueued=false;
+    this.sourceMovementTapCodes.clear();this.subPressedQueued=false;this.f4SubReleasedQueued=false;
     // Focus loss discards all held keys; a fresh non-repeat press can
     // rearm jump, while an OS repeat is still rejected by keydown.
     this.specialPressedQueued=false;this.jumpRequiresRelease=false;
@@ -77,6 +77,7 @@ export class PlayerInput {
   private secondaryPressedQueued = false;
   private jumpQueued = false;
   private subPressedQueued = false;
+  private f4SubReleasedQueued=false;
   private specialPressedQueued = false;
 
   /** SOURCE only: a modifier pressed AFTER actual gameplay inputs must also
@@ -97,7 +98,7 @@ export class PlayerInput {
     this.sourceMovementTapCodes.clear();
     this.sourceSquidTapQueued=false;
     this.jumpQueued=false;
-    this.subPressedQueued=false;
+    this.subPressedQueued=false;this.f4SubReleasedQueued=false;
     this.specialPressedQueued=false;
     this.fire=false;
     this.primaryPressedQueued=false;
@@ -188,6 +189,8 @@ export class PlayerInput {
       }
     });
     window.addEventListener('keyup', (event) => {
+      if(this.f4ProvisionalControls&&this.combatInputActive&&event.code==='KeyF'&&
+         this.sourceLiveInputAvailable&&this.keys.has('KeyF'))this.f4SubReleasedQueued=true;
       this.keys.delete(event.code);
       this.sourcePrestartHeldKeys.delete(event.code);
       if(event.code==='Space')this.jumpRequiresRelease=false;
@@ -210,6 +213,7 @@ export class PlayerInput {
       this.sourceSquidTapQueued = false;
       this.sourceMovementTapCodes.clear();
       this.subPressedQueued = false;
+      this.f4SubReleasedQueued=false;
       this.specialPressedQueued = false;
       this.jumpRequiresRelease = !this.f4ProvisionalControls&&!this.combatInputActive;
     };
@@ -299,7 +303,7 @@ export class PlayerInput {
     }
     this.fire=false;this.secondary=false;
     this.primaryPressedQueued=false;this.secondaryPressedQueued=false;
-    this.jumpQueued=false;this.subPressedQueued=false;
+    this.jumpQueued=false;this.subPressedQueued=false;this.f4SubReleasedQueued=false;
     this.specialPressedQueued=false;
   }
 
@@ -314,7 +318,7 @@ export class PlayerInput {
     this.primaryPressedQueued=false;
     this.secondary=false;
     this.secondaryPressedQueued=false;
-    this.subPressedQueued=false;
+    this.subPressedQueued=false;this.f4SubReleasedQueued=false;
     this.specialPressedQueued=false;
     this.primaryPressAtMs=Number.NaN;
     this.jumpQueued=false;
@@ -437,6 +441,12 @@ export class PlayerInput {
     const queued = this.subPressedQueued;
     this.subPressedQueued = false;
     return this.sourceLiveInputAvailable&&queued;
+  }
+
+  public consumeF4SubReleased():boolean {
+    const queued=this.f4SubReleasedQueued;
+    this.f4SubReleasedQueued=false;
+    return this.sourceLiveInputAvailable&&this.combatInputActive&&queued;
   }
 
   public consumeSpecialPressed(): boolean {

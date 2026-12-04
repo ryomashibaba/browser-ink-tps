@@ -39,3 +39,16 @@ export function f4SubRecovery(id: SubWeaponId): number {
   if (id === 'torpedo') return 88/60;
   return id === 'curling-bomb' ? curlingPlan(0).recovery : F4_SUB_RECOVERY;
 }
+
+/** A release from the earlier charge owns this tick, even if a new F down
+ * already arrived. It may propose one throw only; ink/cooldown remain in
+ * SubWeaponSystem, and the later held key cannot auto-start another charge. */
+export function stepF4CurlingInput(
+  previous:number|null,canStart:boolean,pressed:boolean,released:boolean,held:boolean
+):{charge:number|null;release:number|null} {
+  if(!canStart)return {charge:null,release:null};
+  if(released&&(previous!==null||pressed))return {charge:null,release:previous??0};
+  const charge=pressed?0:previous;
+  if(charge===null)return {charge:null,release:null};
+  return held?{charge:Math.min(60,charge+1),release:null}:{charge:null,release:charge};
+}

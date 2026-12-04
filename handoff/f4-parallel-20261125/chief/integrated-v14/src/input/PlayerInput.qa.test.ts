@@ -1,5 +1,11 @@
 import {afterEach,expect,test,vi} from 'vitest';
 import {PlayerInput} from './PlayerInput';
+import {stepF4CurlingInput} from '../subweapon/F4SubRules';
+import {Entity,Vec3} from 'playcanvas';
+import {SubWeaponSystem} from '../subweapon/SubWeaponSystem';
+import {PlayerResources} from '../combat/PlayerResources';
+import type {PerformanceStats} from '../core/PerformanceStats';
+import {Team} from '../ink/types';
 import {applyB379NativePlayerWeaponMobility}
  from '../app/B379NativePlayerWeaponMobility';
 
@@ -683,4 +689,82 @@ test('genuine SOURCE shortcut-modified mouse clicks never fire or arm a right-cl
  expect([input.consumePrimaryPressed(),input.consumeSecondaryPressed()])
   .toEqual([false,false]);
  expect(input.primaryPressSequence).toBe(initialPrimarySequence+1);
+});
+
+test('native F4 curling spends the earlier charge once across same-tick release and repress',()=>{
+  const {input,emit}=lockedInput();
+  Object.defineProperty(document,'hasFocus',{value:()=>true});
+  input.enableF4ProvisionalControls();
+  const down=()=>emit('window','keydown',{code:'KeyF'});
+  const up=()=>emit('window','keyup',{code:'KeyF'});
+  let charge:number|null=null;
+  const tick=(available=true)=>{
+    const r=stepF4CurlingInput(charge,available,input.consumeSubPressed(),input.consumeF4SubReleased(),input.subHeld);
+    charge=r.charge;
+    return r;
+  };
+  down();
+  for(let i=1;i<=28;i++)expect(tick()).toEqual({charge:i,release:null});
+  up();down();
+  expect(tick()).toEqual({charge:null,release:28});
+  expect(tick(false).release).toBeNull();
+  expect(tick()).toEqual({charge:null,release:null});
+  up();
+  expect(tick().release).toBeNull();
+  down();up();
+  expect(tick()).toEqual({charge:null,release:0});
+  expect(tick().release).toBeNull();
+});
+
+test('F4 curling release requires a physical key and does not survive focus or life change',()=>{
+  const {input,emit}=lockedInput();
+  Object.defineProperty(document,'hasFocus',{value:()=>true});
+  input.enableF4ProvisionalControls();
+  const key=(n:string)=>emit('window',n,{code:'KeyF'});
+  key('keyup');
+  expect(input.consumeF4SubReleased()).toBe(false);
+  key('keydown');key('keyup');emit('window','blur');
+  expect([input.consumeSubPressed(),input.consumeF4SubReleased()]).toEqual([false,false]);
+  key('keydown');key('keyup');input.setCombatInputActive(false);input.setCombatInputActive(true);
+  expect([input.consumeSubPressed(),input.consumeF4SubReleased()]).toEqual([false,false]);
+});
+
+test('recovered Curling edge reaches one real paid launch with its original charge',()=>{
+  const {input,emit}=lockedInput();
+  Object.defineProperty(document,'hasFocus',{value:()=>true});
+  input.enableF4ProvisionalControls();
+  const stats={playerSubThrows:0} as PerformanceStats;
+  const entity=new Entity();
+  const slot={active:false,launchPoint:new Vec3(),position:new Vec3(),previousPosition:new Vec3(),
+    velocity:new Vec3(),entity,curling:undefined as {plan:{fuse:number}}|undefined};
+  // Real throw, kit and resource logic; a fixture slot deliberately does no
+  // post-launch movement/raycasting. Those belong to physics/native tests.
+  const sub=Object.assign(Object.create(SubWeaponSystem.prototype),{
+    stats,resources:new PlayerResources(stats),f4Runtime:{},physics:{hasF4WholeResearchTrimesh:true},
+    bombs:[slot],f4HumanRepeat:0,nextLaunchId:0,feedback:{subThrow:()=>{}}
+  }) as SubWeaponSystem;
+  let charge:number|null=null;
+  function sample(){
+    const r=stepF4CurlingInput(charge,sub.canStartF4HumanSub('curling-bomb'),
+      input.consumeSubPressed(),input.consumeF4SubReleased(),input.subHeld);
+    charge=r.charge;return r.release;
+  }
+  const key=(name:string)=>emit('window',name,{code:'KeyF'});
+  try{
+    expect(stats.playerInk).toBe(100);
+    key('keydown');
+    for(let frame=0;frame<28;frame++)expect(sample()).toBeNull();
+    key('keyup');key('keydown');
+    const released=sample();
+    expect(released).toBe(28);
+    expect(sub.tryThrow('curling-bomb',Team.A,new Vec3(1,2,3),new Vec3(4,1,0),undefined,released??0)).toBe(true);
+    expect(stats.playerInk).toBe(35);
+    expect(stats.playerSubThrows).toBe(1);
+    expect(slot.curling?.plan.fuse).toBe(154);
+    expect([slot.velocity.x,slot.velocity.y,slot.velocity.z]).toEqual([8,-2,0]);
+    expect(sample()).toBeNull();
+    expect(sub.tryThrow('curling-bomb',Team.A,new Vec3(),new Vec3(1,0,0),undefined,0)).toBe(false);
+    expect(stats.playerInk).toBe(35);
+    expect(stats.playerSubThrows).toBe(1);
+  }finally{entity.destroy();}
 });

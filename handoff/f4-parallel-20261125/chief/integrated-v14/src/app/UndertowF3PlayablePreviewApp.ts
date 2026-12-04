@@ -118,6 +118,7 @@ import {PLAYER_CHARACTER_PHYSICS} from '../player/PlayerCharacterPhysics';
 import {ProjectileSystem} from '../projectile/ProjectileSystem';
 import {SubWeaponSystem,type SubWeaponNativeExplosionWitness}
  from '../subweapon/SubWeaponSystem';
+import {stepF4CurlingInput} from '../subweapon/F4SubRules';
 import {weaponKit,subWeaponProfile} from '../weapons/WeaponKitCatalog';
 import {WEAPON_ORDER,weaponProfile} from '../weapons/WeaponCatalog';
 import {eligibleB378SourcePracticeWeapon} from './B378SourcePracticeWeaponSelection';
@@ -6878,6 +6879,7 @@ export class UndertowF3PlayablePreviewApp{
      this.f4Special.syncNaturalActor({actorId:'human',lifeId:String(this.f4SpecialLife),team:Team.A,weapon:profile.id},alive);
     }
     const subTap=this.input.consumeSubPressed();
+    const f4SubReleased=naturalSpecial&&this.input.consumeF4SubReleased();
     const naturalZipKit=naturalSpecial&&profile.id==='arc-blaster';
     const naturalZipOpen=naturalZipKit&&this.f4WholeTrimeshInstalled&&alive&&
      this.matchState==='PLAYING'&&!this.stopReason&&document.pointerLockElement===this.canvas;
@@ -7227,12 +7229,14 @@ export class UndertowF3PlayablePreviewApp{
     this.f4HumanSubActionOpen=canUseSub;
     let throwSub=canUseSub&&subTap;
     let heldFrames=0;
-    if(canUseSub&&humanSubId==='curling-bomb'){
-     if(subTap&&(!naturalSpecial||this.humanSub.canStartF4HumanSub(humanSubId)))this.f4CurlingHeldFrames=0;
-     if(naturalSpecial&&!this.humanSub.canStartF4HumanSub(humanSubId)){
-      this.f4CurlingHeldFrames=null;throwSub=false;
-     }
-     if(naturalSpecial&&this.f4CurlingHeldFrames===null)throwSub=false;
+    if(canUseSub&&humanSubId==='curling-bomb'&&naturalSpecial){
+     const curl=stepF4CurlingInput(this.f4CurlingHeldFrames,this.humanSub.canStartF4HumanSub(humanSubId),
+      subTap,f4SubReleased,this.input.subHeld);
+     this.f4CurlingHeldFrames=curl.charge;
+     throwSub=curl.release!==null;
+     heldFrames=curl.release??0;
+    }else if(canUseSub&&humanSubId==='curling-bomb'){
+     if(subTap)this.f4CurlingHeldFrames=0;
      if(this.f4CurlingHeldFrames!==null){
       if(this.input.subHeld){
        this.f4CurlingHeldFrames=Math.min(60,this.f4CurlingHeldFrames+1);
