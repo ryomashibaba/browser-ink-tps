@@ -1,5 +1,6 @@
 // F4 provisional research scoring only. Neither source flags nor owner grids are written here.
 const PAINT=1,WALL=8,FLOOR=16,RAMP=32;
+const isTurfCell=flags=>(flags&PAINT)!==0&&(flags&WALL)===0;
 export class F4ProvisionalTurf {
  #rows=new Map();#queue=[];#row=0;#cursor=0;#backed;#total=0;#a=0;#b=0;#scanned=0;#count=0;#final=null;#extraTotal=0;#extraA=0;#extraB=0;#extraTiles=0;#requireExtra;
  constructor(surfaces,backed,requireExtra=false){
@@ -10,10 +11,10 @@ export class F4ProvisionalTurf {
    const n=s.widthCells*s.heightCells;
    if(!Number.isSafeInteger(n)||n<=0||s.ownerGrid.length!==n||s.flagsGrid.length!==n)throw Error('invalid provisional raster');
    let activeCount=0;
-   for(let i=0;i<n;i++)if((s.flagsGrid[i]&PAINT)&&!(s.flagsGrid[i]&WALL))activeCount++;
+   for(let i=0;i<n;i++)if(isTurfCell(s.flagsGrid[i]))activeCount++;
    if(!activeCount)continue;
    const activeIndices=new Uint32Array(activeCount);
-   for(let i=0,j=0;i<n;i++)if((s.flagsGrid[i]&PAINT)&&!(s.flagsGrid[i]&WALL))activeIndices[j++]=i;
+   for(let i=0,j=0;i<n;i++)if(isTurfCell(s.flagsGrid[i]))activeIndices[j++]=i;
    // 0 = unvisited, 1 = zero weight, 2 = positive weight. Dimensions
    // and normal are immutable for the registered PaintSurface lifetime.
    // Keep random-access cell state for paint deltas, but scan only active
@@ -33,11 +34,14 @@ export class F4ProvisionalTurf {
   if(status===1)return 0;
   const x=index%s.widthCells,y=Math.floor(index/s.widthCells);
   if(status===2)return u[x]*v[y]*normalY;
+  // The paint raster can still paint a wall cell on a registered floor
+  // tile. It did not enter the scan denominator and cannot advance it.
+  if(!isTurfCell(s.flagsGrid[index]))return 0;
   let w=0;
   // flagsGrid is initialized to zero outside PaintSurface's immutable active
   // mask, so this paintability gate already excludes inactive cells. Avoid
   // re-indexing that same mask through isCellActive for every startup cell.
-  if((s.flagsGrid[index]&PAINT)&&!(s.flagsGrid[index]&WALL)&&this.#backed(s,x,y,index)){
+  if(this.#backed(s,x,y,index)){
    w=u[x]*v[y]*normalY;
    if(!Number.isFinite(w)||w<0)throw Error('invalid projected weight');
   }
