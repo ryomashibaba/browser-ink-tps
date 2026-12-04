@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Vec3 } from 'playcanvas';
+import RAPIER from '@dimforge/rapier3d-compat';
 import { GAME_CONFIG } from '../config/game/gameConfig';
 import {specialWeaponProfile,subWeaponProfile,weaponKit} from '../weapons/WeaponKitCatalog';
 import { PaintEventType, PaintSource, SurfaceFlags, Team } from '../ink/types';
@@ -3069,7 +3070,7 @@ describe('F4 nearby turf fallback uses actual adjacent backed cells',()=>{
   expect(choose()?.distance(direct!)).toBeLessThan(1e-6);
  });
  it('separates same-tick paid teammate paint only when another legal cell is available',()=>{
-  const {system,bot,direct,choose}=setup(true,false,true);
+  const {system,bot,direct,target,choose}=setup(true,false,true);
   const ink=system.gameplayInk as GameplayInkSystem;
   const angle=Math.PI/32+Math.PI*1.5;
   const distinct=new Vec3(1.7*Math.cos(angle),0,1.7*Math.sin(angle));
@@ -3111,8 +3112,50 @@ describe('F4 nearby turf fallback uses actual adjacent backed cells',()=>{
   ally.lifeState='SPLATTED';
   expect(choose()?.distance(first)).toBeLessThan(1e-6);
   ally.lifeState='ACTIVE';
-  system.f4ResearchCombatStageRay=vi.fn((_:unknown,to:Vec3)=>to.distance(distinct)<.10);
+  system.f4ResearchCombatStageRay=vi.fn((_:unknown,to:Vec3)=>to.distance(distinct)<.10||to.distance(target)<.10);
   expect(choose()?.distance(first)).toBeLessThan(1e-6); // overlap is better than losing the only clear lane.
+ });
+ it('takes a distinct adjacent capture before repeating an already paid direct lane',async()=>{
+  const {system,bot,direct,target,choose}=setup(true,false,true);
+  const first=choose()!;
+  expect(first.distance(direct!)).toBeLessThan(1e-6);
+  const ally={...bot,id:'B2',ink:100,inkRecoveryLockSeconds:0,position:new Vec3(.5,0,0)};
+  system.bots.push(ally);
+  system.phase14qF2RecoverableSteps=true;
+  system.stats.cpuShots=0;
+  system.qaTurfShotCooldown=new Map();
+  expect(system.queueCpuWeaponRequest(ally,first,0,'PROJECTILE',undefined,true)).toBe(true);
+  const priorInk=ally.ink;
+  await RAPIER.init();
+  const world=new RAPIER.World({x:0,y:0,z:0});
+  try{
+   const ray=vi.fn((from:Vec3,to:Vec3)=>{
+    const delta=to.clone().sub(from),distance=delta.length();
+    return world.castRay(new RAPIER.Ray(from,delta.mulScalar(1/distance)),distance,true)!==null;
+   });
+   system.f4ResearchCombatStageRay=ray;
+   const selected=choose()!;
+   expect(selected.distance(target)).toBeLessThan(1e-6);
+   expect(ray.mock.calls.length).toBeLessThanOrEqual(12);
+   expect(system.pendingShots).toHaveLength(1);
+   expect(bot.ink).toBe(100);
+   expect(ally.ink).toBe(priorInk);
+   // A physical wall on the adjacent ray leaves the paid direct lane
+   // available; coverage is a hard constraint, cooperation is not.
+   const wall=world.createCollider(RAPIER.ColliderDesc.cuboid(.16,.20,.16).setTranslation(
+    target.x*.5,GAME_CONFIG.cpu.muzzleHeightMeters*.5,target.z*.5));
+   world.step();
+   expect(choose()?.distance(first)).toBeLessThan(1e-6);
+   world.removeCollider(wall,false);
+   world.step();
+   const reopened=choose()!;
+   expect(reopened.distance(target)).toBeLessThan(1e-6);
+   bot.inkRecoveryLockSeconds=0;
+   expect(system.queueCpuWeaponRequest(bot,reopened,0,'PROJECTILE',undefined,true)).toBe(true);
+   expect(system.pendingShots).toHaveLength(2);
+   expect(bot.ink).toBeLessThan(100);
+   expect(system.pendingShots[1].target.distance(system.pendingShots[0].target)).toBeGreaterThan(3);
+  }finally{world.free();}
  });
  it('does not enable the new fallback in the non-playable research mode',()=>{
   const {choose}=setup(true,false,false,false);

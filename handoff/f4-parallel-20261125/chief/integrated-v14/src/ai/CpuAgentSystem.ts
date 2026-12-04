@@ -5592,13 +5592,16 @@ export class CpuAgentSystem {
           radius*(closing?.22:.08)});
       }else points.push({target,allyQueued:false,score:(sample.owner===Team.Neutral?2:1)+radius*.12});
     };
-    const firstClear=()=>{
+    let sharedLane:Vec3|null=null;
+    const firstClearUnclaimed=()=>{
       points.sort((x,y)=>y.score-x.score);
-      // Keep the original shortlist and ray budget. Look for a distinct
-      // legal cell first, but retain a queued cell if it's the only clear aim.
-      for(const {target} of points.slice(0,6).sort((x,y)=>Number(x.allyQueued)-Number(y.allyQueued))){
+      // Preserve six candidate slots per search. A shared lane remains
+      // usable, but should not suppress the distinct adjacent search.
+      for(const {target,allyQueued} of points.slice(0,6).sort((x,y)=>Number(x.allyQueued)-Number(y.allyQueued))){
+        if(allyQueued&&sharedLane)break; // every remaining slot is shared
         if(this.b216OriginalSourceTurfSightClear(bot,target)){
-          this.f4FloorAimMissTick.delete(bot.id);return target;
+          if(allyQueued){sharedLane=target;break;}
+          return target;
         }
       }
       return null;
@@ -5620,10 +5623,10 @@ export class CpuAgentSystem {
         addCandidate(sample,radius);
       }
     }
-    const direct=firstClear();
-    if(direct)return direct;
-    // Sparse rings can land on an OWN cell beside useful turf. Only after
-    // direct candidates fail, examine at most four distinct owned centers
+    const direct=firstClearUnclaimed();
+    if(direct){this.f4FloorAimMissTick.delete(bot.id);return direct;}
+    // Sparse rings can land on an OWN cell beside useful turf. Without a
+    // distinct clear direct lane, examine at most four distinct owned centers
     // and four nearby cells each. Every neighbor must be a fresh sample of
     // the same registered surface with real backing, not an ownerGrid guess.
     points.length=0;
@@ -5648,8 +5651,8 @@ export class CpuAgentSystem {
         addCandidate(neighbor,radius);
       }
     }
-    const adjacent=firstClear();
-    if(adjacent)return adjacent;
+    const target=firstClearUnclaimed()??sharedLane;
+    if(target){this.f4FloorAimMissTick.delete(bot.id);return target;}
     this.f4FloorAimMissTick.set(bot.id,tick);
     return null;
   }
