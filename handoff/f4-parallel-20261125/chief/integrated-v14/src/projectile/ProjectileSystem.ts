@@ -2620,6 +2620,12 @@ export class ProjectileSystem {
     const start = motion.from.clone().add(new Vec3(0, 0.32, 0));
     const end = motion.to.clone().add(new Vec3(0, 0.32, 0))
       .add(motion.forward.clone().mulScalar(0.53));
+    type HumanContact = NonNullable<ReturnType<ProjectileSystem['findNativeSourceHumanPhysicalHit']>>;
+    type CpuContact = NonNullable<ReturnType<CpuAgentSystem['findNearestCombatHit']>>;
+    let first: {kind:'HUMAN'; hit:HumanContact} | {kind:'CPU'; hit:CpuContact} | null = null;
+    // The sampled rays are parallel. Compare their TOI from the same
+    // travel front rather than letting central-lane order determine damage.
+    // Ray order only breaks an exact tie; every lane retains its own cover.
     for (const offset of [0, -contactHalfWidth, contactHalfWidth]) {
       const shift = motion.lateral.clone().mulScalar(offset);
       const from = start.clone().add(shift);
@@ -2628,26 +2634,30 @@ export class ProjectileSystem {
       const block = this.physics.castStageSegment(from, to, 'ink-projectile');
       const cpu = this.cpuAgents.findNearestCombatHit(from, to, team);
       const human = actor === 'human' ? null : this.findNativeSourceHumanPhysicalHit(from, to, team);
-      const limit = (block?.distance ?? Infinity) - GAME_CONFIG.combat.hitPriorityEpsilonMeters;
+      const limit = Math.min((block?.distance ?? Infinity) - GAME_CONFIG.combat.hitPriorityEpsilonMeters,
+        first?.hit.distance ?? Infinity);
       if (human && human.distance < Math.min(limit, cpu?.distance ?? Infinity)) {
-        const damage = this.applyAttributedHumanDamage(contactDamage,team,actor,{kind:'main',id:profile.id});
-        this.confirmNativeHumanDamage(damage, human.point, team);
-        this.recordCpuPlayerDamageHit(damage);
-        (this.contactHitFrames ??= new Map()).set(actor, this.b367NativeFrame);
-        return;
-      }
-      if (cpu && cpu.distance < limit) {
-        const resolved = this.cpuAgents.applyProjectileHit(cpu, contactDamage,
-          actor === 'human' ? 'HUMAN' : 'CPU', actor === 'human' ? undefined : actor,{kind:'main',id:profile.id});
-        this.recordB367RealCpuDamage(resolved, profile.id, cpu.botId, actor === 'human' ? 'HUMAN' : 'CPU');
-        if (actor === 'human' && resolved && resolved.realHpLoss > 0 && this.f4PhysicalHitCueOn) {
-          this.f4ConfirmedDamageCues++;
-          this.feedback.confirmedHumanCpuDamage(team, cpu.point, profile);
-        }
-        (this.contactHitFrames ??= new Map()).set(actor, this.b367NativeFrame);
-        return;
+        first = {kind:'HUMAN',hit:human};
+      } else if (cpu && cpu.distance < limit) {
+        first = {kind:'CPU',hit:cpu};
       }
     }
+    if (!first) return;
+    if (first.kind === 'HUMAN') {
+      const damage = this.applyAttributedHumanDamage(contactDamage,team,actor,{kind:'main',id:profile.id});
+      this.confirmNativeHumanDamage(damage, first.hit.point, team);
+      this.recordCpuPlayerDamageHit(damage);
+    } else {
+      const cpu = first.hit;
+      const resolved = this.cpuAgents.applyProjectileHit(cpu, contactDamage,
+        actor === 'human' ? 'HUMAN' : 'CPU', actor === 'human' ? undefined : actor,{kind:'main',id:profile.id});
+      this.recordB367RealCpuDamage(resolved, profile.id, cpu.botId, actor === 'human' ? 'HUMAN' : 'CPU');
+      if (actor === 'human' && resolved && resolved.realHpLoss > 0 && this.f4PhysicalHitCueOn) {
+        this.f4ConfirmedDamageCues++;
+        this.feedback.confirmedHumanCpuDamage(team, cpu.point, profile);
+      }
+    }
+    (this.contactHitFrames ??= new Map()).set(actor, this.b367NativeFrame);
   }
 
   private updateRoller(
