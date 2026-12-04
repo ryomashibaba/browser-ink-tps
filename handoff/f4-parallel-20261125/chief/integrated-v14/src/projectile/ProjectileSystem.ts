@@ -1127,7 +1127,8 @@ export class ProjectileSystem {
     const ordinal=(this.shooterCadence?.get('human')?.weaponId===profile.id?
       this.shooterCadence.get('human')!.shots:0)+1;
     return {range:rail?railCharge(charge).range:cpuWeaponRangeMeters(profile),
-      exactRange:rail,charge,ordinal};
+      exactRange:rail,charge,ordinal,
+      charging:rail&&this.chargeSeconds>0&&this.chargeSeconds+1e-8<profile.minChargeSeconds};
   }
 
   /** Predict the next ordinary human shooter stage contact without firing.

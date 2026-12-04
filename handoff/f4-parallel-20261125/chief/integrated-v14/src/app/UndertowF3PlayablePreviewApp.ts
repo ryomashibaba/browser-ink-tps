@@ -9216,15 +9216,16 @@ export class UndertowF3PlayablePreviewApp{
   const cue=f4AimCue({splat:tick-this.f4ReticleSplatTick<18,hit:tick-this.f4ReticleHitTick<8,
    blocked:barrelBlocked,visible:visibleForCue,guarded:playableAim&&target?.guarded===true,
    distance:target&&aimPoint?muzzle.distance(aimPoint):null,
-   range:envelope?.range??null,exactRange:envelope?.exactRange??false});
+   range:envelope?.range??null,exactRange:envelope?.exactRange??false,
+   charging:envelope?.charging});
   this.refreshF4PredictedStageMarker(playableAim&&!!aimPoint&&!target&&!barrelBlocked,
    tick,body,originalMuzzle,aimPoint,forward,envelope);
   if(cross.dataset.combatCue===cue)return;
   cross.dataset.combatCue=cue;
   cross.textContent=cue==='SPLAT'?'✦':cue==='HIT'?'×':cue==='BARREL_BLOCKED'?'⊘':
-   cue==='OUT_OF_RANGE'||cue==='DISTANT_TARGET'?'○':cue==='GUARDED_TARGET'?'◇':cue==='ON_TARGET'?'⊙':'+';
+   cue==='OUT_OF_RANGE'||cue==='DISTANT_TARGET'?'○':cue==='GUARDED_TARGET'?'◇':cue==='CHARGING'?'◌':cue==='ON_TARGET'?'⊙':'+';
   cross.style.color=cue==='SPLAT'||cue==='BARREL_BLOCKED'||cue==='GUARDED_TARGET'?'#ffce63':
-   cue==='OUT_OF_RANGE'||cue==='DISTANT_TARGET'?'#a7b6c2':cue==='HIT'?'#fff':'#e9fdff';
+   cue==='OUT_OF_RANGE'||cue==='DISTANT_TARGET'||cue==='CHARGING'?'#a7b6c2':cue==='HIT'?'#fff':'#e9fdff';
  }
  private refreshF4PredictedStageMarker(enabled:boolean,tick:number,body:Vec3,muzzle:Vec3,
   aim:Vec3|null,forward:Vec3,envelope:ReturnType<ProjectileSystem['f4MainAimEnvelope']>|null):void{

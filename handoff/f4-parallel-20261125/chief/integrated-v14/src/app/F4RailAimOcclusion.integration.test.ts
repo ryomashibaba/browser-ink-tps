@@ -72,6 +72,15 @@ it('checks Rail cover from the actual muzzle before calling an offset-camera tar
     world.step();
     app.refreshF4CombatReticle();
     expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
+    // With the wall gone and an enemy well within the minimum envelope, a
+    // fresh charge must not claim the ready-to-release target presentation.
+    target.set(0,1,1.5);
+    Object.assign(projectiles,{chargeSeconds:1/60});
+    app.refreshF4CombatReticle();
+    expect(crosshair.dataset.combatCue).toBe('CHARGING');
+    Object.assign(projectiles,{chargeSeconds:projectiles.currentPlayerWeapon.minChargeSeconds});
+    app.refreshF4CombatReticle();
+    expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
   } finally {
     vi.unstubAllGlobals();
     world.free();
@@ -145,7 +154,18 @@ it('only displays HIT after real Rail release applies enemy HP damage', () => {
     world.removeCollider(wall,false);
     world.step();
     for (let i=0;i<90;i++) tick(false);
-    for (let i=0;i<90;i++) tick(true,i===0);
+    tick(true,true);
+    expect([bot.hp,stats.humanCpuDirectHits,feedback.beam.mock.calls.length]).toEqual([100,0,1]);
+    // At this distance the pre-minimum envelope matters. Move the opponent
+    // briefly inside that envelope to verify real first-tick charge feedback,
+    // then restore native encounter distance before completing the release.
+    bot.position.z=1.5;
+    target.z=1.5;
+    hud.refreshF4CombatReticle();
+    expect(crosshair.dataset.combatCue).toBe('CHARGING');
+    bot.position.z=6;
+    target.z=6;
+    for (let i=1;i<90;i++) tick(true);
     // Same native sample is still held, but a fresh physical down proves
     // the old trigger was released. The previously earned beam still hits.
     tick(true,true);
