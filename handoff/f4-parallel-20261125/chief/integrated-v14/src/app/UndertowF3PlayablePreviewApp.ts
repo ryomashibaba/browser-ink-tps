@@ -6801,11 +6801,12 @@ export class UndertowF3PlayablePreviewApp{
   cpuActionsOpen:boolean;
  }):void{
   const {inputOpen,guardTap,specialOwnsInput,natural,alive,contactTravel,primaryTap,twin,cpuActionsOpen}=options;
-  // A latched tap must not keep an open Canopy attached for an extra tick.
-  // Pass both physical states through; other classes and legacy input retain
-  // their original held-or-tap behavior.
-  const holdsCanopy=natural&&this.projectiles.currentPlayerWeapon.canopy;
-  const held=this.input.fireHeld||(!holdsCanopy&&primaryTap);
+  // A latched tap must not keep an open shield attached or make Chord
+  // report another falling edge after a complete intervening click.
+  // The projectile controls preserve short taps independently.
+  const weapon=this.projectiles.currentPlayerWeapon;
+  const needsPhysicalHeld=natural&&(weapon.canopy||weapon.id==='chord-stringer');
+  const held=this.input.fireHeld||(!needsPhysicalHeld&&primaryTap);
   this.projectiles.fixedUpdate(seconds,
    inputOpen&&held&&this.player.canShoot,
    inputOpen&&(this.input.secondaryHeld||guardTap)&&this.player.canShoot,

@@ -1528,6 +1528,10 @@ export class ProjectileSystem {
     // windup first; a still-held new press can start charging after it.
     const rotorRepress=playableEdges!==null&&profile.id==='rotor-splatling'&&
       this.wasFireHeld&&effectiveHeld&&realPress;
+    const playableStringer=playableEdges!==null&&f4HumanAllowed&&profile.id==='chord-stringer';
+    const stringerSettling=playableStringer&&(this.f4StringerTapPending||
+      this.f4ChargeReleaseUntil>=0);
+    const stringerRepress=playableStringer&&this.wasFireHeld&&effectiveHeld&&realPress;
     if (f4 && !f4HumanAllowed) this.clearF4WeaponInputBuffers();
 
     this.fireCooldown = Math.max(-0.5, this.fireCooldown - dt);
@@ -1625,9 +1629,11 @@ export class ProjectileSystem {
       this.updatePlayerWeapon(
         dt,
         profile,
-        f4InstantRequested&&!rotorRepress,
+        // Preserve the already committed Chord windup/volley before the
+        // next hold charges. A later edge cannot extend its six-tick retry.
+        f4InstantRequested&&!rotorRepress&&!stringerSettling&&!stringerRepress,
         risingFire,
-        fallingFire||rotorRepress,
+        !stringerSettling&&(fallingFire||rotorRepress||stringerRepress),
         guarding,
         muzzlePosition,
         aimDirection,
@@ -3209,10 +3215,12 @@ export class ProjectileSystem {
       fallingFire = true;
     }
 
-    if (f4 && (fallingFire || this.f4ChargeReleaseUntil >= 0)) {
+    // A falling edge with no stored windup must not open a cooldown wait.
+    const earnedRelease = fallingFire && (!this.f4PlayableShooterControls || this.chargeSeconds > 0);
+    if (f4 && (earnedRelease || this.f4ChargeReleaseUntil >= 0)) {
       // An actual three-arrow volley is atomic. Preserve the existing
       // six-tick release window when real slots are temporarily occupied.
-      const release = this.f4ResolveChargeRelease(fallingFire,3);
+      const release = this.f4ResolveChargeRelease(earnedRelease,3);
       if (release === 'WAIT') {
         this.stats.playerWeaponChargePercent = chargeFraction(profile, this.chargeSeconds) * 100;
         return;
