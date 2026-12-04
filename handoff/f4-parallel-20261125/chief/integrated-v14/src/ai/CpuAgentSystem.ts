@@ -2586,8 +2586,20 @@ export class CpuAgentSystem {
     if(result.foot){bot.position.set(...result.foot);c.syncRealCpuFoot(bot.id,bot.position);this.b181CachedCombat.delete(bot.id);}
     if(result.phase==='RETURNED'){
       const p=this.navigation.auditNavMeshProjection(bot.position);
-      if(p.success&&p.nearestPoint&&c.canRejoinF4WholeProjection?.(bot.position,p.nearestPoint)){
-        bot.agent=this.navigation.addAgent(bot.position);bot.mobilityState='GROUND';bot.thinkRemaining=0;bot.jumpCooldownSeconds=1.5;
+      const support=c.sourceFootSupport?.(bot.id,bot.position);
+      if(support&&Math.abs(support.point.y-bot.position.y)<=.25&&p.success&&p.nearestPoint&&
+         c.canRejoinF4WholeProjection?.(bot.position,p.nearestPoint)){
+        // End the special now, but quarantine the passive crowd agent until
+        // the same three fresh support/projection checks as a native drop.
+        // A returning fighter is still a physical opponent, not fresh spawn.
+        bot.agent=this.navigation.addAgent(bot.position);
+        bot.agent.resetMoveTarget();
+        bot.mobilityState='FIRST_DROP_REJOIN';
+        this.f4ZipRecovery.add(bot.id);
+        this.f4Drops.set(bot.id,{
+          target:bot.position.clone(),verticalSpeed:0,elapsed:0,center:false,
+          rejoining:true,rejoinStableFrames:0,rejoinFoot:bot.position.clone(),rejoinJumpCooldown:1.5
+        });
         this.f4ZipRuns.delete(bot.id);n.zipEnd(bot.id);return;
       }
     }
@@ -5907,7 +5919,10 @@ export class CpuAgentSystem {
   private liveSourceCombatOpponent(enemy:CpuBot):boolean{
     if(!this.f3dSourceGoals)return true; // frozen T20 behavior
     return enemy.lifeState==='ACTIVE'&&Number.isFinite(enemy.hp)&&enemy.hp>0&&
-      ((this.f4WholeNavigation&&((enemy.mobilityState==='F4_ZIP'&&this.f4ZipRuns.get(enemy.id)?.motion.lifeId===String(enemy.f4LifeSerial))||(enemy.mobilityState==='FIRST_DROP_FALL'&&this.f4ZipRecovery.has(enemy.id))))||
+      ((this.f4WholeNavigation&&(
+         (enemy.mobilityState==='F4_ZIP'&&this.f4ZipRuns.get(enemy.id)?.motion.lifeId===String(enemy.f4LifeSerial))||
+         (this.f4ZipRecovery.has(enemy.id)&&(enemy.mobilityState==='FIRST_DROP_FALL'||
+          enemy.mobilityState==='FIRST_DROP_REJOIN'&&this.f4Drops.get(enemy.id)?.rejoining===true))))||
        (enemy.mobilityState==='GROUND'&&(!this.f3dSourceGoals.isLiveRejoinedSourceCpu||
         this.f3dSourceGoals.isLiveRejoinedSourceCpu(enemy.id))));
   }
