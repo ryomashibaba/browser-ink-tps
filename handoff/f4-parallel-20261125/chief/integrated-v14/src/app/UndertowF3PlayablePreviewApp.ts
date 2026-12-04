@@ -6795,6 +6795,29 @@ export class UndertowF3PlayablePreviewApp{
       peakMs:Number(row.peakMs.toFixed(3)),totalMs:Number(row.totalMs.toFixed(2))}]))
   };
  }
+ private stepF4MainProjectiles(seconds:number, options:{
+  inputOpen:boolean;guardTap:boolean;specialOwnsInput:boolean;natural:boolean;alive:boolean;
+  contactTravel:Parameters<ProjectileSystem['fixedUpdate']>[9];primaryTap:boolean;twin:boolean;
+  cpuActionsOpen:boolean;
+ }):void{
+  const {inputOpen,guardTap,specialOwnsInput,natural,alive,contactTravel,primaryTap,twin,cpuActionsOpen}=options;
+  // A latched tap must not keep an open Canopy attached for an extra tick.
+  // Pass both physical states through; other classes and legacy input retain
+  // their original held-or-tap behavior.
+  const holdsCanopy=natural&&this.projectiles.currentPlayerWeapon.canopy;
+  const held=this.input.fireHeld||(!holdsCanopy&&primaryTap);
+  this.projectiles.fixedUpdate(seconds,
+   inputOpen&&held&&this.player.canShoot,
+   inputOpen&&(this.input.secondaryHeld||guardTap)&&this.player.canShoot,
+   this.muzzle,this.aim,Team.A,this.player.getPosition(this.p),
+   inputOpen,alive,
+   specialOwnsInput||natural&&!alive?undefined:contactTravel,
+   !specialOwnsInput&&(!natural||inputOpen)&&primaryTap,
+   twin&&!specialOwnsInput&&(!natural||alive)?{aimTarget:this.target,phase:this.player.twinCometsPhase,
+    rollTravel:this.player.weaponDodgeTravelActive?contactTravel:undefined}:undefined,
+   cpuActionsOpen,
+   !specialOwnsInput&&(!natural||inputOpen)&&this.input.moveY > 0 && this.input.moveX === 0 && !this.input.squidHeld);
+ }
  private stepFixed(frame:number,seconds:number){
   // Identical 60Hz physical path for live PlayCanvas and explicit QA clock.
   // No synthetic Crowd state, stage geometry or CPU pose is created.
@@ -7176,18 +7199,11 @@ export class UndertowF3PlayablePreviewApp{
      const mainAlive=alive&&(!naturalSpecial||this.resources.currentHp>0);
      const f4MainInputOpen=actionWindow.humanCanStartNewActions&&!f4SpecialOwnsInput&&!naturalSubOwnsInput&&
       (!naturalSpecial||mainAlive&&document.pointerLockElement===this.canvas);
-     this.projectiles.fixedUpdate(seconds,
-      f4MainInputOpen&&realPointerFire&&this.player.canShoot,
-      f4MainInputOpen&&(this.input.secondaryHeld||b379Mobility.realBrellaGuardTap)&&
-       this.player.canShoot,
-      this.muzzle,this.aim,Team.A,this.player.getPosition(this.p),
-      f4MainInputOpen,mainAlive,
-      f4SpecialOwnsInput||naturalSpecial&&!mainAlive?undefined:contactTravel,
-      !f4SpecialOwnsInput&&(!naturalSpecial||f4MainInputOpen)&&primaryTap,
-      twin&&!f4SpecialOwnsInput&&(!naturalSpecial||mainAlive)?{aimTarget:this.target,phase:this.player.twinCometsPhase,
-       rollTravel:this.player.weaponDodgeTravelActive?contactTravel:undefined}:undefined,
-      actionWindow.cpuCanStartNewActions,
-      !f4SpecialOwnsInput&&(!naturalSpecial||f4MainInputOpen)&&this.input.moveY > 0 && this.input.moveX === 0 && !this.input.squidHeld);
+     this.stepF4MainProjectiles(seconds,{
+      inputOpen:f4MainInputOpen,guardTap:b379Mobility.realBrellaGuardTap,
+      specialOwnsInput:f4SpecialOwnsInput,natural:naturalSpecial,alive:mainAlive,
+      contactTravel,primaryTap,twin,cpuActionsOpen:actionWindow.cpuCanStartNewActions
+     });
     }
     if(this.stats.shotsFired>humanShotsBefore&&
        this.input.primaryPressSequence>this.lastRealFirePressMeasured){

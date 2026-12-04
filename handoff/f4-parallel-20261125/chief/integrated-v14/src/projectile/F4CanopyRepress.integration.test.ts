@@ -7,6 +7,7 @@ import { PlayerResources } from '../combat/PlayerResources';
 import { PerformanceStats } from '../core/PerformanceStats';
 import { Team } from '../ink/types';
 import { PlayerInput } from '../input/PlayerInput';
+import { UndertowF3PlayablePreviewApp } from '../app/UndertowF3PlayablePreviewApp';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -24,7 +25,7 @@ function lockedPrimary() {
   return { input, primary };
 }
 
-function create(playable = true) {
+function create(playable = true, kit: 'canopy-guard'|'pulse-sprayer' = 'canopy-guard') {
   const stats = new PerformanceStats();
   const resources = new PlayerResources(stats);
   const payments = vi.spyOn(resources, 'tryConsumeShotInk');
@@ -39,12 +40,25 @@ function create(playable = true) {
   cpu, feedback as never, stats);
   if (playable) p.enableF4PlayableShooterControls();
   p.enableNativeSourceHumanPhysicalContact(() => 'HUMAN');
-  p.setPlayerWeapon('canopy-guard');
+  p.setPlayerWeapon(kit);
+  const throughApp = (input: PlayerInput, natural = true) => {
+    const controller = Object.assign(Object.create(UndertowF3PlayablePreviewApp.prototype), {
+      input, projectiles: p, player: { canShoot: true, getPosition: () => new Vec3(0, .58, 0) },
+      muzzle: new Vec3(0, 1, .45), aim: new Vec3(0, 0, 1), p: new Vec3(),
+    }) as { stepF4MainProjectiles(dt: number, options: {
+      inputOpen: boolean; guardTap: boolean; specialOwnsInput: boolean; natural: boolean;
+      alive: boolean; contactTravel: undefined; primaryTap: boolean; twin: boolean; cpuActionsOpen: boolean;
+    }): void };
+    return (allowed = true) => controller.stepF4MainProjectiles(1 / 60, {
+      inputOpen: allowed, guardTap: false, specialOwnsInput: false, natural, alive: allowed,
+      contactTravel: undefined, primaryTap: input.consumePrimaryPressed(), twin: false, cpuActionsOpen: true,
+    });
+  };
   const tick = (held = false, pressed = false, allowed = true, secondary = false) =>
     p.fixedUpdate(1 / 60, held, secondary, new Vec3(0, 1, .45), new Vec3(0, 0, 1), Team.A,
       new Vec3(0, .58, 0), allowed, true, undefined, pressed);
   const idle = (frames = 70) => { for (let i = 0; i < frames; i++) tick(); };
-  return { stats, feedback, payments, tick, idle };
+  return { stats, feedback, payments, tick, idle, throughApp };
 }
 
 function openAfterRecovery(playable = true) {
@@ -59,7 +73,7 @@ function openAfterRecovery(playable = true) {
 it('closes the open shield, then reserves and emits exactly one paid re-press', () => {
   const f = create();
   const { input, primary } = lockedPrimary();
-  const frame = () => f.tick(input.fireHeld, input.consumePrimaryPressed());
+  const frame = f.throughApp(input);
   primary('pointerdown');
   for (let i = 0; i < 66; i++) frame();
   expect(f.stats.playerWeaponGuarding).toBe(true);
@@ -119,4 +133,25 @@ it('accepts a fresh short press after an earlier closed-canopy press expired in 
   f.idle();
   expect(f.feedback.shot).toHaveBeenCalledTimes(2);
   expect(f.payments).toHaveBeenCalledTimes(2);
+});
+
+it('keeps an ordinary subframe shooter click and the original legacy Canopy path', () => {
+  const shooter = create(true, 'pulse-sprayer');
+  const { input, primary } = lockedPrimary();
+  const frame = shooter.throughApp(input);
+  primary('pointerdown');
+  primary('pointerup');
+  frame();
+  expect(shooter.payments).toHaveBeenCalledOnce();
+  expect(shooter.feedback.shot).toHaveBeenCalledOnce();
+
+  const legacy = create(false);
+  const oldInput = lockedPrimary();
+  oldInput.primary('pointerdown');
+  oldInput.primary('pointerup');
+  legacy.throughApp(oldInput.input, false)();
+  legacy.idle();
+  // Before playable controls, the app folded the tap into its held sample.
+  expect(legacy.payments).toHaveBeenCalledOnce();
+  expect(legacy.feedback.shot).toHaveBeenCalledOnce();
 });
