@@ -119,41 +119,42 @@ export function chooseF4PhysicalSight(origin,candidates,blocked,preferred=null,r
  for(const [i,c] of candidates.entries()){
   if(!c?.id||!validPoint(c.body))continue;
   const d=f4Distance(c.body,origin),points=[],vertical=new Set();
-  let closest=Infinity;
   for(const [index,point] of [c.body,...(c.alternateHitPoints??[])].entries()){
    const distance=f4SampleDistance(origin,c.body,point,index,reach);
    if(!Number.isFinite(distance)||vertical.has(point.y))continue;
-   vertical.add(point.y);points.push({point,distance});
-   closest=Math.min(closest,distance);
+   vertical.add(point.y);points.push({point,distance,index});
   }
-  if(points.length)rows.push({c,i,d,points,closest,retaliating:c.id===preferred&&d<=pref});
+  if(points.length)rows.push({c,i,d,points,retaliating:c.id===preferred&&d<=pref});
  }
  let rays=0,coverRejects=0;
- const probe=(list,phase)=>{
-  for(const {c,points} of list){
-   for(const {point,distance} of points){
-    if(phase!=='all'&&((distance<=urgentRadius)!==(phase==='urgent')))continue;
-    rays++;
-    if(blocked(origin,point)){coverRejects++;continue;}
-    return {actorId:c.id,target:point,rays,coverRejects};
-   }
-  }
-  return null;
+ const check=(id,point)=>{
+  rays++;
+  if(blocked(origin,point)){coverRejects++;return null;}
+  return {actorId:id,target:point,rays,coverRejects};
  };
- // Covered close probes must not promote an actor's farther visible point.
- // Resolve real close lanes first, then rank/probe the untouched longer lanes.
+ // Order urgent *points*, not actors. A blocked chest must not award
+ // its rank to a farther shoulder while another closer point is exposed.
+ // Probe each legal point at most once; normal kit/team lane order remains.
  if(playsF4){
-  const urgent=rows.filter(row=>row.closest<=urgentRadius)
-   .sort((a,b)=>a.closest-b.closest||a.d-b.d||a.i-b.i);
-  const hit=probe(urgent,'urgent');
-  if(hit)return hit;
+  const urgent=[];
+  for(const {c,points,i,d} of rows)for(const sample of points){
+   if(sample.distance<=urgentRadius)urgent.push({...sample,id:c.id,i,d});
+  }
+  urgent.sort((a,b)=>a.distance-b.distance||a.d-b.d||a.i-b.i||a.index-b.index);
+  for(const {id,point} of urgent){
+   const hit=check(id,point);
+   if(hit)return hit;
+  }
  }
  const ordered=rows.map(row=>({...row,
   score:f4LongerTargetScore(row.c.id,row.d,reach,tactics,row.retaliating)
  })).sort((a,b)=>(playsF4?0:Number(b.retaliating)-Number(a.retaliating))||
   a.score-b.score||a.d-b.d||a.i-b.i);
- const hit=probe(ordered,playsF4?'longer':'all');
- if(hit)return hit;
+ for(const {c,points} of ordered)for(const {point,distance} of points){
+  if(playsF4&&distance<=urgentRadius)continue;
+  const hit=check(c.id,point);
+  if(hit)return hit;
+ }
  return {actorId:null,target:null,rays,coverRejects};
 }
 
