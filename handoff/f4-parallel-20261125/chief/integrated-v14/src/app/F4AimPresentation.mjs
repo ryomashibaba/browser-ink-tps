@@ -1,7 +1,8 @@
 // F4 presentation only. No actor or hit, paint, score, input authority.
-export function f4AimCue({splat,hit,blocked,visible,guarded,distance,range,exactRange,charging}){
+export function f4AimCue({splat,hit,blocked,visible,guarded,distance,range,exactRange,charging,lowInk}){
  if(splat===true)return 'SPLAT';
  if(hit===true)return 'HIT';
+ if(lowInk===true)return 'LOW_INK';
  if(blocked===true)return 'BARREL_BLOCKED';
  if(visible!==true)return 'NEUTRAL';
  if(Number.isFinite(distance)&&distance>=0&&Number.isFinite(range)&&range>0&&distance>range+0.05)

@@ -1,0 +1,57 @@
+import {Vec3} from 'playcanvas';
+import {expect,it,vi} from 'vitest';
+import {UndertowF3PlayablePreviewApp} from './UndertowF3PlayablePreviewApp';
+import {PlayerResources} from '../combat/PlayerResources';
+import type {PerformanceStats} from '../core/PerformanceStats';
+import {weaponProfile} from '../weapons/WeaponCatalog';
+
+it('ordinary shooter sight and stage prediction follow real fractional ink payment and recovery',()=>{
+ const canvas={};
+ const crosshair={hidden:false,style:{},textContent:'',dataset:{combatCue:''}};
+ const prediction=vi.fn();
+ const stats={humanCpuDirectHits:0,humanCpuDirectSplats:0,shotsFired:0,inkDryFireAttempts:0} as PerformanceStats;
+ const resources=new PlayerResources(stats);
+ const profile=weaponProfile('pulse-sprayer',true);
+ let enemy=true;
+ const clock={tick:20};
+ const hud=Object.assign(Object.create(UndertowF3PlayablePreviewApp.prototype) as {
+  refreshF4CombatReticle():void;
+ },{
+  canvas,crosshair,stats,resources,clock,roundClock:clock,
+  f4ResearchMode:true,b203FullRound:true,f4ProvisionalTurfRequested:true,
+  f4SpecialProbe:false,matchState:'PLAYING',paused:false,stopReason:null,
+  f4ReticleHits:0,f4ReticleSplats:0,f4ReticleHitTick:-Infinity,f4ReticleSplatTick:-Infinity,
+  b243AimLineNotice:{style:{}},b167CombatNotice:{},twinCometsReticles:[],
+  playerCameraEntity:{camera:null},cpu:{f4HumanAttributedSplatCount:()=>0},
+  player:{canShoot:true,getPosition:()=>new Vec3(),getMuzzlePosition:()=>new Vec3(0,1,0)},
+  camera:{getAimDirection:()=>new Vec3(0,0,1),getAimTarget:()=>new Vec3(0,1,4),
+   sourceCombatAimSnapshot:()=>enemy?{id:'B1',guarded:false}:null},
+  projectiles:{currentPlayerWeapon:profile,f4HumanAreaHitCount:()=>0,
+    clipF4PlayerShooterMuzzle:()=>null,
+    f4MainAimEnvelope:()=>({range:20,exactRange:false,ordinal:1,charge:0,charging:false})},
+  refreshF4PredictedStageMarker:prediction
+ });
+ vi.stubGlobal('document',{pointerLockElement:canvas,getElementById:()=>null});
+ try {
+  while(resources.tryConsumeShotInk(profile.inkCost)){}
+  expect(resources.canAffordShotInk(profile.inkCost)).toBe(false);
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('LOW_INK');
+  stats.humanCpuDirectHits++;
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('HIT');
+  clock.tick+=8;
+  enemy=false;
+  hud.refreshF4CombatReticle();
+  expect(prediction.mock.lastCall?.[0]).toBe(false);
+  const shots=stats.shotsFired, dry=stats.inkDryFireAttempts;
+  resources.fixedUpdate(2,'SQUID','OWN');
+  expect(resources.canAffordShotInk(profile.inkCost)).toBe(true);
+  hud.refreshF4CombatReticle();
+  expect(prediction.mock.lastCall?.[0]).toBe(true);
+  enemy=true;
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
+  expect([stats.shotsFired,stats.inkDryFireAttempts]).toEqual([shots,dry]);
+ }finally{vi.unstubAllGlobals();}
+});

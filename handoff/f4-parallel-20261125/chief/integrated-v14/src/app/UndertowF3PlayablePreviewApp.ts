@@ -9223,12 +9223,17 @@ export class UndertowF3PlayablePreviewApp{
   const playableAim=!!(aimPoint&&this.f4ProvisionalTurfEnabled&&
    !this.f4SpecialProbe&&!twinSpecialAim&&this.player.canShoot&&!this.player.f4ZipNaturalActive&&
    !this.f4Special?.ownsWeaponInput('human',roundTick));
+  const profile=this.projectiles.currentPlayerWeapon;
+  // Only the ordinary fixed-cost shooter uses this affordance. Release
+  // weapons, twin reticles and specials keep their own payment semantics.
+  const lowInk=playableAim&&!twin&&profile.weaponClass==='SHOOTER'&&!!profile.shooter&&
+   !this.resources.canAffordShotInk(profile.inkCost);
   const forward=this.camera.getAimDirection(new Vec3());
   const body=this.player.getPosition(new Vec3());
   const muzzle=this.player.getMuzzlePosition(forward,new Vec3());
   const originalMuzzle=muzzle.clone();
-  const nearBarrelBlocked=playableAim&&!!this.projectiles.clipF4PlayerShooterMuzzle(body,muzzle);
-  const envelope=playableAim?this.projectiles.f4MainAimEnvelope():null;
+  const nearBarrelBlocked=playableAim&&!lowInk&&!!this.projectiles.clipF4PlayerShooterMuzzle(body,muzzle);
+  const envelope=playableAim&&!lowInk?this.projectiles.f4MainAimEnvelope():null;
   const barrelBlocked=nearBarrelBlocked||!!(envelope?.exactRange&&target&&aimPoint&&
    this.projectiles.f4RailAimStageBlocked(muzzle,aimPoint,forward));
   const visibleForCue=!!target&&!twinSpecialAim&&(!this.f4ProvisionalTurfEnabled||this.f4SpecialProbe||playableAim);
@@ -9236,14 +9241,15 @@ export class UndertowF3PlayablePreviewApp{
    blocked:barrelBlocked,visible:visibleForCue,guarded:playableAim&&target?.guarded===true,
    distance:target&&aimPoint?muzzle.distance(aimPoint):null,
    range:envelope?.range??null,exactRange:envelope?.exactRange??false,
-   charging:envelope?.charging});
-  this.refreshF4PredictedStageMarker(playableAim&&!!aimPoint&&!target&&!barrelBlocked,
+   charging:envelope?.charging,lowInk});
+  this.refreshF4PredictedStageMarker(playableAim&&!lowInk&&!!aimPoint&&!target&&!barrelBlocked,
    tick,body,originalMuzzle,aimPoint,forward,envelope);
   if(cross.dataset.combatCue===cue)return;
   cross.dataset.combatCue=cue;
-  cross.textContent=cue==='SPLAT'?'✦':cue==='HIT'?'×':cue==='BARREL_BLOCKED'?'⊘':
+  cross.title=cue==='LOW_INK'?'インク不足':'';
+  cross.textContent=cue==='LOW_INK'?'–':cue==='SPLAT'?'✦':cue==='HIT'?'×':cue==='BARREL_BLOCKED'?'⊘':
    cue==='OUT_OF_RANGE'||cue==='DISTANT_TARGET'?'○':cue==='GUARDED_TARGET'?'◇':cue==='CHARGING'?'◌':cue==='ON_TARGET'?'⊙':'+';
-  cross.style.color=cue==='SPLAT'||cue==='BARREL_BLOCKED'||cue==='GUARDED_TARGET'?'#ffce63':
+  cross.style.color=cue==='LOW_INK'||cue==='SPLAT'||cue==='BARREL_BLOCKED'||cue==='GUARDED_TARGET'?'#ffce63':
    cue==='OUT_OF_RANGE'||cue==='DISTANT_TARGET'||cue==='CHARGING'?'#a7b6c2':cue==='HIT'?'#fff':'#e9fdff';
  }
  private refreshF4PredictedStageMarker(enabled:boolean,tick:number,body:Vec3,muzzle:Vec3,
