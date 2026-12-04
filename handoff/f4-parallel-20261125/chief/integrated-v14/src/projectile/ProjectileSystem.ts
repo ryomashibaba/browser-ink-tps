@@ -1523,6 +1523,11 @@ export class ProjectileSystem {
     const fallingFire=playableEdges?.falling??(!fireHeld&&this.wasFireHeld);
     const effectiveHeld=playableEdges?.held??fireHeld;
     const realPress=playableEdges?.pressed??primaryPressed;
+    // A fresh Rotor press while both samples are held proves that the old
+    // trigger was physically released between samples. Settle the old
+    // windup first; a still-held new press can start charging after it.
+    const rotorRepress=playableEdges!==null&&profile.id==='rotor-splatling'&&
+      this.wasFireHeld&&effectiveHeld&&realPress;
     if (f4 && !f4HumanAllowed) this.clearF4WeaponInputBuffers();
 
     this.fireCooldown = Math.max(-0.5, this.fireCooldown - dt);
@@ -1620,9 +1625,9 @@ export class ProjectileSystem {
       this.updatePlayerWeapon(
         dt,
         profile,
-        f4InstantRequested,
+        f4InstantRequested&&!rotorRepress,
         risingFire,
-        fallingFire,
+        fallingFire||rotorRepress,
         guarding,
         muzzlePosition,
         aimDirection,
