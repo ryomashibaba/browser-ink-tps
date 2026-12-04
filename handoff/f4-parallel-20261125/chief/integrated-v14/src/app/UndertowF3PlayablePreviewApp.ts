@@ -10652,8 +10652,21 @@ export class UndertowF3PlayablePreviewApp{
   this.camera.getAimDirection(this.aim);
   const playerSightMode=document.querySelector<HTMLElement>('#ui-root')?.
    dataset.t21B245Presentation==='PLAYER';
+  const sightCamera=playerSightMode?this.playerCameraEntity.camera:null;
+  const playerView=sightCamera?(()=>{
+   const origin=this.playerCameraEntity.getPosition();
+   const bounds=this.canvas.getBoundingClientRect();
+   return {
+    origin:[origin.x,origin.y,origin.z] as const,
+    onScreen:(point:readonly [number,number,number])=>{
+     const target=new Vec3(...point);
+     return f4AimMarkerVisible(sightCamera.worldToScreen(target),
+      sightCamera.viewMatrix.transformPoint(target).z,bounds.width,bounds.height);
+    }
+   };
+  })():undefined;
   const cue=sourceB167EnemyCombatCue({
-   playerForwardSight:playerSightMode,
+   playerForwardSight:playerSightMode,playerView,
    f4OriginalTerrainResearch:this.f4ResearchMode&&this.f4OriginalCorridorsPresent,
    nativeTick:state.tick,sourceStage:[state.originalSourceSolids,
     state.originalPaintSurfaces,state.originalSourceNavigationLinks??-1,0],

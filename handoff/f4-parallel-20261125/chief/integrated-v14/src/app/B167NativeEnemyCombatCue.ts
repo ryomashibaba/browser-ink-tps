@@ -15,6 +15,7 @@ export interface B167NativeCombatCueInput{
  paused:boolean;stopReason:string|null;
  f4OriginalTerrainResearch?:boolean;
  playerForwardSight?:boolean;
+ playerView?:{origin:Foot;onScreen:(point:Foot)=>boolean};
  human:{body:readonly number[];grounded:boolean;alive:boolean};
  aim:readonly number[];cpu:readonly B167SourceOpponent[];
  stageRayBlocked:(from:Foot,to:Foot)=>boolean;
@@ -29,6 +30,7 @@ export function sourceB167EnemyCombatCue(input:B167NativeCombatCueInput){
   !input.human.alive||!input.human.grounded||
   !Number.isSafeInteger(input.nativeTick)||input.nativeTick<0||
   !finite3(input.human.body)||!finite3(input.aim))return null;
+ if(input.playerForwardSight&&(!input.playerView||!finite3(input.playerView.origin)))return null;
  const footY=input.human.body[1]!-
   PLAYER_CHARACTER_PHYSICS.humanFootOffsetMeters;
  const possible=input.cpu.filter(c=>enemyIds.has(c.id)&&
@@ -58,10 +60,12 @@ export function sourceB167EnemyCombatCue(input:B167NativeCombatCueInput){
   if(input.playerForwardSight&&(direction!=='AHEAD'||gap>1.3))continue;
   let state:B167CombatContactState='DIFFERENT_HEIGHT';
   if(gap<=1.3){
-   const from:Foot=[input.human.body[0]!,
-    input.human.body[1]!+.18,input.human.body[2]!];
+   const view=input.playerForwardSight?input.playerView:undefined;
    const to:Foot=[c.physicalFoot[0]!,
     c.physicalFoot[1]!+.90,c.physicalFoot[2]!];
+   if(view&&!view.onScreen(to))continue;
+   const from:Foot=view?.origin??[input.human.body[0]!,
+    input.human.body[1]!+.18,input.human.body[2]!];
    state=input.stageRayBlocked(from,to)?
     'ORIGINAL_STAGE_COVER':'STAGE_RAY_CLEAR';
   }
