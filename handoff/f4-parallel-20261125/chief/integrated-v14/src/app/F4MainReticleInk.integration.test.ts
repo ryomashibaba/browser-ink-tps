@@ -3,6 +3,7 @@ import {expect,it,vi} from 'vitest';
 import {UndertowF3PlayablePreviewApp} from './UndertowF3PlayablePreviewApp';
 import {PlayerResources} from '../combat/PlayerResources';
 import type {PerformanceStats} from '../core/PerformanceStats';
+import {F4SpecialRuntime} from '../special/F4SpecialRuntime';
 import {weaponProfile} from '../weapons/WeaponCatalog';
 
 it('ordinary shooter sight and stage prediction follow real fractional ink payment and recovery',()=>{
@@ -14,11 +15,14 @@ it('ordinary shooter sight and stage prediction follow real fractional ink payme
  const resources=new PlayerResources(stats);
  const profile=weaponProfile('pulse-sprayer',true);
  let enemy=true, wouldBlock=false, aimZ=4, actorId='B1';
- const clock={tick:20};
+ const clock={tick:20,get nextTick(){return this.tick+1;}};
+ const actorUnlock=new Map<string,number>();
+ const special=Object.assign(Object.create(F4SpecialRuntime.prototype),{active:new Map(),actorUnlock,
+  f4HumanAreaHitCount:()=>0});
  const hud=Object.assign(Object.create(UndertowF3PlayablePreviewApp.prototype) as {
   refreshF4CombatReticle():void;
  },{
-  canvas,crosshair,stats,resources,clock,roundClock:clock,
+  canvas,crosshair,stats,resources,clock,roundClock:clock,f4Special:special,
   f4ResearchMode:true,b203FullRound:true,f4ProvisionalTurfRequested:true,
   f4SpecialProbe:false,matchState:'PLAYING',paused:false,stopReason:null,
   f4ReticleHits:0,f4ReticleSplats:0,f4ReticleHitTick:-Infinity,f4ReticleSplatTick:-Infinity,
@@ -68,6 +72,12 @@ it('ordinary shooter sight and stage prediction follow real fractional ink payme
   hud.refreshF4CombatReticle();
   expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
   expect(trajectory).toHaveBeenCalledTimes(2);
+  actorUnlock.set('human',clock.nextTick+1);
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('NEUTRAL');
+  clock.tick++; // Recovery owns the current rendered tick, not the next shot.
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
   expect([stats.shotsFired,stats.inkDryFireAttempts]).toEqual([shots,dry]);
  }finally{vi.unstubAllGlobals();}
 });

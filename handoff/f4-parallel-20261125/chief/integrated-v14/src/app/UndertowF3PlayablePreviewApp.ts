@@ -2228,6 +2228,7 @@ export class UndertowF3PlayablePreviewApp{
       special:f4SpecialName(weapon.id),probe:this.f4SpecialProbe,
       live:this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe?{
        mode:this.player.currentMode,canShoot:this.player.canShoot,
+       weaponInputLocked:this.f4SpecialLocksNextWeaponInput(),
        weaponClass:weapon.weaponClass,dodgeCharges:this.stats.playerWeaponDodgeCharges,
        // Only fixed-cost normal shooter fire; charge/dodge/contact/special have separate gates.
        mainAffordable:weapon.weaponClass==='SHOOTER'?
@@ -9172,6 +9173,11 @@ export class UndertowF3PlayablePreviewApp{
    run.status==='ABORTED'?'INTERRUPTED · '+run.abortReason+'\n'+progress+qRetryInstruction:
    run.secondsRemaining+'s LEFT · '+progress;
  }
+ private f4SpecialLocksNextWeaponInput():boolean{
+  // Fixed physics checks ownership for the tick that would consume a new
+  // input, not the tick already rendered. Recovery unlocks at that boundary.
+  return this.f4Special?.ownsWeaponInput('human',this.roundClock.nextTick)===true;
+ }
  private refreshF4CombatReticle():void{
   if(!this.f4ResearchMode||!this.b203FullRound)return;
   const liveTurf=this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe;
@@ -9197,7 +9203,8 @@ export class UndertowF3PlayablePreviewApp{
   // A special such as the Crab Tank exclusively owns these input frames.
   // Keep a neutral camera marker, never predict shots for the equipped main
   // weapon until the same gameplay gate releases it.
-  const twinSpecialAim=active&&twin&&!!this.f4Special?.ownsWeaponInput('human',this.roundClock.tick);
+  const specialLocksNextInput=active&&this.f4SpecialLocksNextWeaponInput();
+  const twinSpecialAim=twin&&specialLocksNextInput;
   cross.hidden=!active||(twin&&!twinSpecialAim);
   this.refreshTwinCometsReticles(active&&twin&&!twinSpecialAim);
   // The rendered eye can differ from the last fixed-tick eye. Twin Comets
@@ -9229,11 +9236,9 @@ export class UndertowF3PlayablePreviewApp{
    this.f4AimSample=null;this.f4AimLastSampleTick=-Infinity;
    this.f4ShooterCoverSample=null;this.f4ShooterCoverTick=-Infinity;return;
   }
-  // Special runtime uses round-relative ticks, not the cumulative clock.
-  const roundTick=this.roundClock.tick;
   const playableAim=!!(aimPoint&&this.f4ProvisionalTurfEnabled&&
    !this.f4SpecialProbe&&!twinSpecialAim&&this.player.canShoot&&!this.player.f4ZipNaturalActive&&
-   !this.f4Special?.ownsWeaponInput('human',roundTick));
+   !specialLocksNextInput);
   const profile=this.projectiles.currentPlayerWeapon;
   // Only the ordinary fixed-cost shooter uses this affordance. Release
   // weapons, twin reticles and specials keep their own payment semantics.

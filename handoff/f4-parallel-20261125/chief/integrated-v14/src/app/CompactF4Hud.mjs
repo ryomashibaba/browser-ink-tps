@@ -14,6 +14,7 @@ export function f4CompactAction(frame,kit,special){
  if(!number(frame.hp,0,100))return null;
  if(frame.hp<=0)return {status:'復活待ち',hint:'',sub:''};
  if(special?.active===true)return null; // Existing special-specific controls own this space.
+ if(live.weaponInputLocked===true)return {status:'スペシャル終了動作中',hint:'',sub:'F 待機'};
  if(!['HUMAN','SQUID'].includes(live.mode)||typeof live.canShoot!=='boolean')return null;
  const ink=number(frame.ink,0,100)?frame.ink:null;
  const cost=number(kit.subCost,0,100)?kit.subCost:null;

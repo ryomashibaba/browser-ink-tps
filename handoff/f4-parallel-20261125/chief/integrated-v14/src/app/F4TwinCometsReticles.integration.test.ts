@@ -90,7 +90,7 @@ it('shows no main-weapon prediction until actual special ownership and recovery 
   const preview = vi.fn(() => [{point:new Vec3(0,1,4),path:'CLEAR_PATH'}]);
   const crosshair={hidden:false,dataset:{combatCue:''},textContent:'',style:{}};
   const canvas={getBoundingClientRect:() => ({left:20,top:10,width:200,height:200})};
-  const clock={tick:10_823}, roundClock={tick:20};
+  const clock={tick:10_823}, roundClock={tick:20,get nextTick(){return this.tick+1;}};
   try {
     vi.stubGlobal('document',{pointerLockElement:canvas,getElementById:()=>null});
     const app = Object.assign(Object.create(UndertowF3PlayablePreviewApp.prototype) as {
@@ -124,11 +124,11 @@ it('shows no main-weapon prediction until actual special ownership and recovery 
     expect(preview).toHaveBeenCalledOnce();
     active.delete('human');
     actorUnlock.set('human',22);
-    roundClock.tick=21;
+    roundClock.tick=20;
     draw();
     expect(crosshair.hidden).toBe(false);
     expect(preview).toHaveBeenCalledOnce();
-    roundClock.tick=22;
+    roundClock.tick=21;
     draw();
     expect(crosshair.hidden).toBe(true);
     expect(reticle.hidden).toBe(false);

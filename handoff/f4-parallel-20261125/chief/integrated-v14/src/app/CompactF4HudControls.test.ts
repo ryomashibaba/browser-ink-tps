@@ -28,6 +28,15 @@ describe('F4 native equipped controls during combat',()=>{
   expect(shoot(.32,undefined)?.hint).toContain('左クリック');
   expect(shoot(0,false)?.status).toBe('インク切れ');
  });
+ it('keeps normal weapons unavailable until the actual special recovery gate opens',()=>{
+  const frame={hp:100,ink:100,inkRelation:'OWN'};
+  const live={mode:'HUMAN' as const,canShoot:true,action:'READY',charge:0,recovery:'HUMAN',
+   weaponClass:'SHOOTER' as const};
+  const kit={probe:false,subCost:60,subUsable:true,live:{...live,weaponInputLocked:true}};
+  expect(f4CompactAction(frame,kit,{active:false})).toEqual({status:'スペシャル終了動作中',hint:'',sub:'F 待機'});
+  expect(f4CompactAction(frame,{...kit,live:{...kit.live,weaponInputLocked:false}},{active:false})?.sub).toBe('F 使用可');
+  expect(f4CompactAction(frame,kit,{active:true})).toBeNull();
+ });
  it('suppresses new shot hints at zero and unconfirmed ink, not paid active action',()=>{
   expect(action('CHARGER',0)?.status).toBe('インク切れ');
   expect(action('CHARGER',NaN)).toEqual({status:'インク未確認',hint:'',sub:''});
@@ -50,13 +59,18 @@ it('renders equipped hints and recovery through the actual compact HUD',()=>{
  const section={...node(),querySelectorAll:(s:string)=>s==='[data-v]'?Object.values(values):bars};
  const root={...node(),ownerDocument:{createElement:(s:string)=>s==='section'?section:node(),head:node()}};
  const live={mode:'HUMAN' as const,canShoot:true,action:'READY',charge:0,recovery:'HUMAN',
-  weaponClass:'CHARGER' as const};
+  weaponClass:'CHARGER' as const,weaponInputLocked:false};
  const hud=installCompactF4Hud({root,renderNativeCombat(){}} as never,
   {visible:()=>true,readKit:()=>({weapon:'Rail',sub:'Bomb',subCost:70,subUsable:true,
    special:'Vac',controls:'',live}),readSpecial:()=>null});
  const frame={hp:100,ink:100,inkRelation:'OWN',matchState:'PLAYING',paused:false,stopReason:null,remainingSeconds:110};
  hud.renderNativeCombat(frame as never);
  expect(controls.textContent).toMatch(/長押しでチャージ.*離して発射/);
+ live.weaponInputLocked=true;
+ hud.renderNativeCombat(frame as never);
+ expect(controls.textContent).toBe('スペシャル終了動作中');
+ expect(values.sub?.textContent).toContain('F 待機');
+ live.weaponInputLocked=false;
  hud.renderNativeCombat({...frame,ink:0} as never);
  expect(controls.textContent).toMatch(/インク切れ.*自チーム/);
  expect(controls.textContent).not.toMatch(/左クリック|右クリック/);
