@@ -1,16 +1,6 @@
 import { defineConfig } from 'vite';
 import { fileURLToPath } from 'node:url';
-import { readFile, stat } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
-
-// Only deterministic extractor output is served, and only over same-origin loopback.
-const f4LocalTerrainDigests = new Set([
-  '1be11fc133cabe79c65cf3ff21fd7b4a94ed6170665d930ecc1986e41c6d22bd',
-  '0dc7619966269fd7971684d3e41460bf589e6db084c12d7dc025379500a2cd51',
-  'f1abf5d891b6ba00320eef8f0e7bb8f0596450438023f2f9efeb30ace46268da',
-  '6cf07d15c26501a37dc2b1482e69ba0675c5c93d3bddee6a7c41a82e126046d5',
-  '6ec414cf162fe4a2b5aafeca6c1625e129dadc8bb18b47c55fddf68ff6cb6fa3'
-]);
+import { F4_LOCAL_PORT, F4_LOCAL_PLAY_PATH, readPinnedF4LocalTerrain } from './scripts/t21-f4-local-terrain.mjs';
 
 export default defineConfig({
   plugins: [{
@@ -21,7 +11,7 @@ export default defineConfig({
       // An unconfigured port 4176 must not silently display the old T20 lab.
       server.middlewares.use(async (req, res, next) => {
         if (req.method !== 'GET' || req.url !== '/' ||
-            req.socket.localPort !== 4176) return next();
+            req.socket.localPort !== F4_LOCAL_PORT) return next();
         const localHost = ['127.0.0.1:4176', 'localhost:4176', '[::1]:4176']
           .includes(req.headers.host ?? '');
         const localSocket = ['127.0.0.1', '::1', '::ffff:127.0.0.1']
@@ -42,26 +32,20 @@ export default defineConfig({
         };
         const params = home?.startsWith('/?') && home.length <= 600 &&
           !home.includes('#') ? new URLSearchParams(home.slice(2)) : null;
-        const permitted = params?.size === Object.keys(requiredHome).length &&
+        const permitted = home === F4_LOCAL_PLAY_PATH ||
+          (params?.size === Object.keys(requiredHome).length &&
           Object.entries(requiredHome).every(([key, value]) =>
-            params.getAll(key).length === 1 && params.get(key) === value);
+            params.getAll(key).length === 1 && params.get(key) === value));
         let ready = !!seedPath && !!permitted;
         if (ready) {
-          try {
-            const info = await stat(seedPath!);
-            if (!info.isFile() || info.size > 48 * 1024) throw Error('F4 seed size');
-            const seed = await readFile(seedPath!);
-            ready = f4LocalTerrainDigests.has(
-              createHash('sha256').update(seed).digest('hex'));
-          } catch {
-            ready = false;
-          }
+          try { await readPinnedF4LocalTerrain(seedPath); }
+          catch { ready = false; }
         }
         res.setHeader('Cache-Control', 'no-store');
         if (!ready) {
           res.statusCode = 503;
           res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-          res.end('F4 HOLD: verified local terrain/launcher not configured.\nStart PLAY_F4_ORIGINAL_RETURN_WINDOWS.cmd with a pinned local JSON.\nNo source or game state was changed.');
+          res.end('F4 HOLD: verified local terrain/launcher not configured.\nRun npm run play:f4:local in this checkout with a pinned local JSON.\nNo source or game state was changed.');
           return;
         }
         res.statusCode = 302;
@@ -82,11 +66,7 @@ export default defineConfig({
           return;
         }
         try {
-          const file = await stat(seedPath);
-          if (!file.isFile() || file.size > 48 * 1024) throw Error('Invalid local terrain seed');
-          const seed = await readFile(seedPath);
-          if (!f4LocalTerrainDigests.has(createHash('sha256').update(seed).digest('hex')))
-            throw Error('Invalid local terrain seed');
+          const seed = await readPinnedF4LocalTerrain(seedPath);
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
           res.setHeader('Cache-Control', 'no-store');
           res.end(seed);

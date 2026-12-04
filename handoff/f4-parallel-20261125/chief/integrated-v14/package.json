@@ -5,10 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
+    "play:f4:local": "node scripts/t21-f4-play-local.mjs",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b --pretty false",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "node --test src/special/F4WavePlacementSensor.test.mjs && vitest run --exclude src/special/F4WavePlacementSensor.test.mjs",
+    "test": "node --test src/special/F4WavePlacementSensor.test.mjs scripts/t21-f4-local-launcher-check.mjs && vitest run --exclude src/special/F4WavePlacementSensor.test.mjs",
     "t21:source:prepare": "node scripts/t21-f3g-prepare.mjs"
   },
   "dependencies": {
