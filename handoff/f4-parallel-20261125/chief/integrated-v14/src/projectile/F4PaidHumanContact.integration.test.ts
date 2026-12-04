@@ -1,0 +1,74 @@
+import RAPIER from '@dimforge/rapier3d-compat';
+import { Entity, Vec3 } from 'playcanvas';
+import { beforeAll, expect, it, vi } from 'vitest';
+import { ProjectileSystem } from './ProjectileSystem';
+import { CpuAgentSystem } from '../ai/CpuAgentSystem';
+import { CombatTargetSystem } from '../combat/CombatTargetSystem';
+import { PlayerResources } from '../combat/PlayerResources';
+import { PerformanceStats } from '../core/PerformanceStats';
+import { GameplayInkSystem } from '../ink/GameplayInkSystem';
+import { Team } from '../ink/types';
+import { defineTestSurfaces } from '../stage/TestStage';
+import { buildT21F4ResearchStage } from '../stage/undertow/UndertowT21F4PhotoRouteReconstruction';
+import { undertowT21dConnectivityQaStage } from '../stage/undertow/UndertowSpillwayConnectivityQa';
+
+beforeAll(async()=>{await RAPIER.init();});
+
+it.each(['clear','covered','unrejoined','ally','dry'] as const)(
+ 'paid human Pulse resolves real current-life combat in a %s fixture',kind=>{
+ const world=new RAPIER.World({x:0,y:0,z:0});
+ try {
+  if(kind==='covered')
+   world.createCollider(RAPIER.ColliderDesc.cuboid(1,2,.1).setTranslation(0,1,1.8));
+  world.step();
+  const castStageSegment=(start:Vec3,end:Vec3)=>{
+   const dir=end.clone().sub(start),length=dir.length();
+   if(length<=1e-8)return null;
+   const hit=world.castRayAndGetNormal(new RAPIER.Ray(start,dir.normalize()),length,true);
+   return hit?{distance:hit.timeOfImpact,point:start.clone().add(dir.mulScalar(hit.timeOfImpact)),
+    normal:new Vec3(hit.normal.x,hit.normal.y,hit.normal.z),solidId:'fixture-cover'}:null;
+  };
+  vi.spyOn(Entity.prototype,'addComponent').mockImplementation(()=>null as never);
+  const stage=buildT21F4ResearchStage(undertowT21dConnectivityQaStage());
+  const app={root:new Entity('paid-contact-fixture')},stats=new PerformanceStats();
+  stats.playerGrounded=true;
+  const resources=new PlayerResources(stats);
+  const bot={id:'B1',team:kind==='ally'?Team.A:Team.B,position:new Vec3(0,0,3.2),
+   mobilityState:'GROUND',lifeState:'ACTIVE',hp:100,weaponGuarding:false};
+  const cpu=Object.assign(Object.create(CpuAgentSystem.prototype),{
+   bots:[bot],stats,stage,phase14qF2RecoverableSteps:true,f4WholeNavigation:true,
+   f4ZipRecovery:new Map(),
+   f3dSourceGoals:{isLiveRejoinedSourceCpu:()=>kind!=='unrejoined'}
+  }) as CpuAgentSystem;
+  const feedback={weaponSwitch:vi.fn(),updateChargeVisual:vi.fn(),
+   shot:vi.fn(),impact:vi.fn(),confirmedHumanCpuDamage:vi.fn()};
+  const projectiles=new ProjectileSystem(app as never,
+   defineTestSurfaces(new GameplayInkSystem(),stage),
+   {hasF4WholeResearchTrimesh:true,castStageSegment,
+    f4PaintAtStageHit:()=>null,castCharacterFootSupport:()=>null} as never,
+   {enqueue:vi.fn()} as never,resources,new CombatTargetSystem(app as never,stats),
+   cpu,feedback as never,stats);
+  projectiles.enableF4PlayableShooterControls();
+  projectiles.enableNativeSourceHumanPhysicalContact(()=> 'HUMAN');
+  projectiles.enableF4RealPhysicalHitFeedback(stage);
+  projectiles.setPlayerWeapon('pulse-sprayer');
+  const body=new Vec3(0,.58,0),raw=new Vec3(0,1,.58),target=new Vec3(0,.8,3.2);
+  if(kind==='dry'){
+   expect(resources.tryConsumeContactInk(100,0)).toBe(true);
+   expect(resources.canAffordShotInk(projectiles.currentPlayerWeapon.inkCost)).toBe(false);
+  }
+  for(let tick=0;tick<20;tick++){
+   const muzzle=raw.clone(),forward=new Vec3(0,0,1);
+   projectiles.fixedUpdate(1/60,tick===0,false,muzzle,forward,Team.A,body,true,true,
+    undefined,tick===0,{phase:'NORMAL',aimTarget:target});
+  }
+  expect(stats.shotsFired).toBe(kind==='dry'?0:1);
+  expect(feedback.shot).toHaveBeenCalledTimes(kind==='dry'?0:1);
+  expect(stats.humanCpuDirectHits).toBe(kind==='clear'?1:0);
+  expect(feedback.confirmedHumanCpuDamage).toHaveBeenCalledTimes(kind==='clear'?1:0);
+  if(kind==='clear')expect(bot.hp).toBeLessThan(100);
+  else expect(bot.hp).toBe(100);
+  if(kind==='covered')expect(feedback.impact).toHaveBeenCalledTimes(1);
+  expect(projectiles.f4RealPhysicalHitFeedbackSnapshot().scoreablePromotions).toBe(0);
+ }finally{vi.restoreAllMocks();world.free();}
+});
