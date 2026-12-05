@@ -115,6 +115,7 @@ import {initializeRecastNavigation,RecastStageNavigation}
 import {initializeRapier,RapierStagePhysics} from '../physics/RapierStagePhysics';
 import {PlayerController} from '../player/PlayerController';
 import {PLAYER_CHARACTER_PHYSICS} from '../player/PlayerCharacterPhysics';
+import {createF4PauseCameraOptions} from './F4PauseCameraOptions';
 import {f4ForwardAimTarget,ProjectileSystem} from '../projectile/ProjectileSystem';
 import {SubWeaponSystem,type SubWeaponNativeExplosionWitness}
  from '../subweapon/SubWeaponSystem';
@@ -555,6 +556,7 @@ export class UndertowF3PlayablePreviewApp{
  }
  private f4SpecialSecondaryHeld=false;
  private readonly b202PauseOverlay:HTMLElement;
+ private readonly f4PauseCameraOptions?:ReturnType<typeof createF4PauseCameraOptions>;
  private readonly b167CombatNotice:HTMLElement;
  private readonly b368EnemyFrontierHud:HTMLElement|null;
  private readonly b243AimLineNotice:HTMLElement;
@@ -2429,6 +2431,13 @@ export class UndertowF3PlayablePreviewApp{
   pauseHint.textContent='Esc/P pauses · click game view also resumes · NO OFFICIAL TURF RESULT';
   pauseHint.style.cssText='margin-top:9px;color:#b9d9e4;font:600 10px/1.5 system-ui';
   pauseOverlay.append(pauseTitle,pauseInfo,f4ReadyStatus,resumeButton,pauseHint);
+  if(this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe&&
+     new URLSearchParams(window.location.search).get('t21QaInput')!=='deterministic'){
+   this.f4PauseCameraOptions=createF4PauseCameraOptions(document,this.camera,()=>
+    this.paused&&!this.stopReason&&this.matchState!=='TIME_UP'&&
+    !pauseOverlay.hidden&&document.pointerLockElement===null);
+   pauseOverlay.appendChild(this.f4PauseCameraOptions.root);
+  }
   if(this.nativeLiveSourcePrestart||this.f4WholeTrimeshRequested){
    this.b21QualityButton.style.cssText='width:100%;margin-top:8px;'+
     'padding:8px;border:1px solid #75cbd9;border-radius:8px;'+
@@ -8824,6 +8833,7 @@ export class UndertowF3PlayablePreviewApp{
    !this.survey.snapshot().active&&this.galleryIndex<0;
   this.b202PauseOverlay.hidden=!actuallyPaused;
   this.b202PauseOverlay.style.display=actuallyPaused?'block':'none';
+  this.f4PauseCameraOptions?.sync();
   const nativeStopSave=this.b202PauseOverlay.querySelector<HTMLButtonElement>(
    '#t21-f3-first-native-stop-save');
   if(nativeStopSave){

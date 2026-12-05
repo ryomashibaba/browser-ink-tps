@@ -84,6 +84,29 @@ function harness(storage?:{
 afterEach(()=>vi.unstubAllGlobals());
 
 describe('F3 real SOURCE-only player camera controls',()=>{
+ it('applies the paused F4 control settings on real subsequent mouse input and preserves storage',()=>{
+  const data=new Map<string,string>();
+  const h=harness({getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value)});
+  const pref={version:1,sensitivity:.75,invertY:true,shoulder:'LEFT'} as const;
+  expect(h.camera.applyF4PausedViewOptions(pref)).toBe(false);
+  h.camera.enableSourcePracticeControls();
+  expect(h.camera.applyF4PausedViewOptions(pref)).toBe(false);
+  h.camera.enableF4StableAim();
+  Object.assign(h.documentStub,{hidden:false,hasFocus:()=>true});
+  expect(h.camera.applyF4PausedViewOptions(pref)).toBe(false);
+  h.documentStub.pointerLockElement=null;
+  expect(h.camera.applyF4PausedViewOptions({...pref,sensitivity:999})).toBe(false);
+  expect(h.camera.applyF4PausedViewOptions(pref)).toBe(true);
+  expect(h.camera.f4PauseViewOptions()).toEqual(pref);
+  expect(data.size).toBe(1);
+  expect(JSON.parse([...data.values()][0]!)).toEqual(pref);
+  h.documentStub.pointerLockElement=h.canvas;
+  h.mouseMove(10,10);
+  expect(h.camera.sourcePracticeViewSnapshot()).toMatchObject({
+   pitchDegrees:-10.65,sourceAimSensitivityMultiplier:.75
+  });
+  expect(h.camera.sourcePracticeViewSnapshot().yawDegrees).toBeCloseTo(1.65,8);
+ });
  it('rejects new keys and vertical inversion on unchanged T20/default camera',()=>{
   const h=harness();
   expect(h.key('KeyI')).toBe(false);

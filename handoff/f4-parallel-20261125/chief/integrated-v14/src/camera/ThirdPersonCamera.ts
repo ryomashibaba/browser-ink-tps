@@ -3,7 +3,7 @@ import {sourceNativeEditingHotkeyTarget,sourceNativePointerLockClickAllowed}
  from '../app/SourceNativeInputProjection';
 import {UndertowF3SmartOcclusion} from './UndertowF3SmartOcclusion';
 import {f4StableCameraLookPoint} from './F4StableCameraAim.mjs';
-import {readSourceCameraPreferences,writeSourceCameraPreferences,
+import {readSourceCameraPreferences,writeSourceCameraPreferences,validSourceCameraPreferences,
  type SourceCameraPreferences} from './SourceCameraPreferences';
 import {b258Pose,type B258CameraProfile}
  from '../app/B258OriginalCameraComposition';
@@ -162,6 +162,27 @@ export class ThirdPersonCamera {
     }catch{
       this.sourcePreferencesEnabled=false;
     }
+  }
+  public f4PauseViewOptions():SourceCameraPreferences|null {
+    if(!this.sourcePracticeControls||!this.f4StableAimEnabled)return null;
+    return {version:1,sensitivity:this.sourceAimSensitivityMultiplier,
+      invertY:this.sourceAimInvertVertical,shoulder:this.sourceShoulderSide};
+  }
+
+  /** READY/pause options only; never alter physics or reclaim Pointer Lock. */
+  public applyF4PausedViewOptions(value:SourceCameraPreferences):boolean{
+    if(!this.sourcePracticeControls||!this.f4StableAimEnabled||
+      document.pointerLockElement!==null||!validSourceCameraPreferences(value))return false;
+    const shoulderChanged=this.sourceShoulderSide!==value.shoulder;
+    this.sourceAimSensitivityMultiplier=value.sensitivity;
+    this.sourceAimInvertVertical=value.invertY;
+    this.sourceShoulderSide=value.shoulder;
+    if(shoulderChanged){
+      this.shoulder=value.shoulder==='RIGHT'?.72:-.72;
+      this.sourceSmartOcclusion.manual(value.shoulder);
+    }
+    this.saveSourcePracticePreference();
+    return true;
   }
   private saveSourcePracticePreference():void{
     if(!this.sourcePracticeControls||!this.sourcePreferencesEnabled)return;
