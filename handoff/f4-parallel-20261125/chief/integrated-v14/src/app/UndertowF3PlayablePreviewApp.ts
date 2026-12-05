@@ -2237,6 +2237,7 @@ export class UndertowF3PlayablePreviewApp{
        mainAffordable:weapon.weaponClass==='SHOOTER'||weapon.twinComets===true?
         this.resources.canAffordShotInk(weapon.inkCost):undefined,
        action:this.stats.playerWeaponAction,charge:this.stats.playerWeaponChargePercent,
+       heldChargeStage:this.projectiles.f4HeldChargeStage,chargeReleasePending:this.projectiles.f4ChargeReleasePending,
        recovery:this.stats.playerInkRecoveryState}:undefined,
       turfLabel:this.f4ProvisionalTurfEnabled?this.f4FloorRegistrationNotice()||f4ProvisionalTurfLabel(this.ink.readF4ProvisionalTurf())||'暫定得点準備':'',
       controls:'WASD 移動 · Space ジャンプ · Shift イカ · 左クリック 射撃 · F サブ'+

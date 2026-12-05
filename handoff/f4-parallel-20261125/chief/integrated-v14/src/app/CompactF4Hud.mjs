@@ -29,9 +29,17 @@ export function f4CompactAction(frame,kit,special){
    hint:live.canShoot?'左クリック メイン':'Shiftを離してヒトに戻る',sub};
  }
  if(!live.canShoot)return {status:'動作中',hint:'',sub};
+ if(live.chargeReleasePending===true)return {status:'発射準備中',hint:'',sub};
  if(typeof action==='string'){
-  if(['CHARGING_BEAM','SPIN_CHARGE_R1','SPIN_CHARGE_R2','STRING_CHARGE_R1','STRING_CHARGE_R2','SABER_CHARGE'].includes(action))
+  if(['CHARGING_BEAM','SPIN_CHARGE_R1','SPIN_CHARGE_R2','STRING_CHARGE_R1','STRING_CHARGE_R2','SABER_CHARGE'].includes(action)){
+   if(live.heldChargeStage==='WINDUP')
+    return {status:'チャージ'+chargeText,hint:'発射できるまで長押し',sub};
+   if(live.heldChargeStage==='FIRST'||live.heldChargeStage==='FULL'){
+    const status=live.heldChargeStage==='FULL'?'フルチャージ':'第1段階チャージ'+chargeText;
+    return {status,hint:'左クリックを離して発射',sub};
+   }
    return {status:'チャージ'+chargeText,hint:'左クリックを離して発射',sub};
+  }
   if(['SPIN_BURST_R1','SPIN_BURST_R2','SPIN_BURST_PARTIAL','SPIN_RELEASE_R1','SPIN_RELEASE_R2','SPIN_RELEASE_PARTIAL'].includes(action))
    return {status:'連射中'+(charge!==null&&charge>0?chargeText:''),hint:'',sub};
   if(action==='CANOPY_OPEN'||action==='GUARD')

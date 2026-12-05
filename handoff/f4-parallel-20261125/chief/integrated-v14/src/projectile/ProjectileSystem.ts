@@ -49,6 +49,8 @@ import {
   type WeaponProfile,
   type ShooterProfile,
   railCharge,
+  isFullF4RailCharge,
+  type F4HeldChargeStage,
   weaponProfile,
   F4_SABER_TIMING,
 } from '../weapons/WeaponCatalog';
@@ -984,7 +986,24 @@ export class ProjectileSystem {
     this.stats.playerWeaponAction = 'LOCKED';
   }
 
+  private f4ChargeStage: F4HeldChargeStage | null = null;
+
+  /** Live held-charge presentation, not a promise of ink or launch slots. */
+  public get f4HeldChargeStage(): F4HeldChargeStage | null {
+    return this.f4ChargeStage;
+  }
+
+  /** A genuine release may still be waiting for its native windup or a
+   * projectile slot. The HUD must not ask the player to release again. */
+  public get f4ChargeReleasePending(): boolean {
+    return this.f4PlayableShooterControls && this.physics.hasF4WholeResearchTrimesh &&
+      (this.f4RailTapPending || this.f4StringerTapPending ||
+        this.f4ChargeReleaseUntil >= this.b367NativeFrame ||
+        this.f4SaberReleaseUntil >= this.b367NativeFrame);
+  }
+
   private clearF4WeaponInputBuffers(): void {
+    this.f4ChargeStage = null;
     this.f4PressBufferedUntil = -1;
     this.f4InstantPressUntil = -1;
     this.f4ChargeReleaseUntil = -1;
@@ -1770,7 +1789,21 @@ export class ProjectileSystem {
 
     const chargeVisualActive=playerDamageable&&fireHeld&&isChargeWeaponClass(profile.weaponClass)&&
       (!this.f4PlayableShooterControls||f4HumanAllowed&&
+       !chargeRepress&&!chargeSettling&&this.chargeSeconds>0&&
        !(profile.weaponClass==='SPLATLING'&&this.burstShotsRemaining>0));
+    const heldCharge = chargeFraction(profile, this.chargeSeconds);
+    this.f4ChargeStage = null;
+    if (f4 && this.f4PlayableShooterControls && chargeVisualActive) {
+      // Keep the cue on the same boundary as the paid release, not a
+      // rounded percentage. Rotor's minimum is a hard release cutoff;
+      // Rail/Stringer taps can already finish their brief windup on release.
+      const stage = chargeStageProgress(profile, this.chargeSeconds);
+      const full = rail ? isFullF4RailCharge(heldCharge) : saber
+        ? this.chargeSeconds + 1e-8 >= profile.chargeSeconds : stage.full;
+      this.f4ChargeStage = full ? 'FULL' :
+        profile.weaponClass === 'SPLATLING' && this.chargeSeconds + 1e-8 < profile.minChargeSeconds ? 'WINDUP' :
+        profile.firstChargeSeconds > 0 && stage.firstReached ? 'FIRST' : 'PARTIAL';
+    }
     let guideLimit:number|undefined;
     let guideOrigin=muzzlePosition;
     if(this.f4PlayableShooterControls&&chargeVisualActive&&
@@ -1792,8 +1825,8 @@ export class ProjectileSystem {
       team,
       guideOrigin,
       aimDirection,
-      chargeFraction(profile, this.chargeSeconds),
-      chargeVisualActive,guideLimit
+      heldCharge,
+      chargeVisualActive,guideLimit,this.f4ChargeStage
     );
     this.wasFireHeld = effectiveHeld && (!this.physics.hasF4WholeResearchTrimesh ||
       (playerWeaponEnabled && playerDamageable && this.nativeSourceHumanPhysicalMode?.() !== 'SQUID'));
@@ -2557,7 +2590,9 @@ export class ProjectileSystem {
         ? this.clipF4Muzzle(this.f4MainMuzzleAnchor(body,origin), origin) : origin;
       if (this.fireChargerRay(profile, physicalOrigin, direction, team, charge)) {
         this.fireCooldown = profile.fireIntervalSeconds;
-        this.stats.playerWeaponAction = charge >= 0.98 ? 'FULL_CHARGE_SHOT' : 'PARTIAL_CHARGE_SHOT';
+        this.stats.playerWeaponAction =
+          (f4Rail && this.f4PlayableShooterControls ? isFullF4RailCharge(charge) : charge >= 0.98)
+            ? 'FULL_CHARGE_SHOT' : 'PARTIAL_CHARGE_SHOT';
       }
     }
 

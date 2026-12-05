@@ -571,11 +571,17 @@ const F4_RAIL_CHARGER: WeaponProfile = {
   charger: true
 };
 
+export type F4HeldChargeStage = 'WINDUP' | 'PARTIAL' | 'FIRST' | 'FULL';
+
+export function isFullF4RailCharge(fraction: number): boolean {
+  return fraction >= 1 - 1e-8;
+}
+
 /** 720 ChargerNormal timing and size relationships. Brush widths are
  * calibrated for the F4 raster; the existing hitscan is the beam authority. */
 export function railCharge(fraction: number) {
   const charge = Math.min(1, Math.max(0, fraction));
-  const full = charge >= 1 - 1e-8;
+  const full = isFullF4RailCharge(charge);
   const depth = 2.73 + (1.56 - 2.73) * charge;
   const overlap = full ? 0.34 : 0.125 + (0.25 - 0.125) * charge;
   return {

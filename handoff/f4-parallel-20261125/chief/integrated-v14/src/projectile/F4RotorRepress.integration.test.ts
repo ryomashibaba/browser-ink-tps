@@ -117,3 +117,48 @@ it('cannot release the paid burst through input loss on the same sample', () => 
   expect(game.payments).not.toHaveBeenCalled();
   expect(game.feedback.shot).not.toHaveBeenCalled();
 });
+
+it('reports the mechanically usable Rotor windup, first ring and full ring, only while charging', () => {
+  const game = rotor();
+  game.hold(2);
+  expect(game.p.f4HeldChargeStage).toBe('WINDUP');
+  game.ticks(8);
+  expect(game.p.f4HeldChargeStage).toBe('PARTIAL');
+  game.ticks(40);
+  expect(game.p.f4HeldChargeStage).toBe('FIRST');
+  game.ticks(24);
+  expect(game.p.f4HeldChargeStage).toBe('FIRST');
+  game.tick();
+  expect(game.p.f4HeldChargeStage).toBe('FULL');
+  expect(game.feedback.updateChargeVisual.mock.lastCall?.[7]).toBe('FULL');
+  game.mouse('pointerup');
+  game.tick();
+  expect(game.p.f4HeldChargeStage).toBeNull();
+  expect(game.stats.playerWeaponAction).toMatch(/^SPIN_RELEASE/);
+  game.ticks(4);
+  expect(game.payments).toHaveBeenCalledOnce();
+  expect(game.p.f4HeldChargeStage).toBeNull();
+});
+
+it('clears readiness on input cancellation, and a fresh hold starts from windup', () => {
+  const game = rotor();
+  game.hold(75);
+  expect(game.p.f4HeldChargeStage).toBe('FULL');
+  game.p.cancelF4UncommittedHumanIntent();
+  expect(game.p.f4HeldChargeStage).toBeNull();
+  game.mouse('pointerup'); game.tick();
+  expect(game.payments).not.toHaveBeenCalled();
+  game.hold(2);
+  expect(game.p.f4HeldChargeStage).toBe('WINDUP');
+});
+
+it('does not claim full Rotor charge on the last slow airborne frame', () => {
+  const game = rotor();
+  game.stats.playerGrounded = false;
+  game.hold(299);
+  expect(game.stats.playerWeaponChargePercent).toBeGreaterThan(99.5);
+  expect(game.p.f4HeldChargeStage).toBe('FIRST');
+  expect(game.feedback.updateChargeVisual.mock.lastCall?.[7]).toBe('FIRST');
+  game.tick();
+  expect(game.p.f4HeldChargeStage).toBe('FULL');
+});

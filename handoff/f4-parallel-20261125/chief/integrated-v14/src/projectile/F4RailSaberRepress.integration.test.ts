@@ -89,7 +89,11 @@ it('settles a genuinely released partial Rail windup rather than merging it with
   const game = gameWith('rail-charger');
   game.hold(1);
   game.releaseRepress();
+  expect(game.p.f4HeldChargeStage).toBeNull();
+  expect(game.p.f4ChargeReleasePending).toBe(true);
+  expect(game.feedback.updateChargeVisual.mock.lastCall?.[5]).toBe(false);
   game.ticks(55);
+  expect(game.p.f4ChargeReleasePending).toBe(false);
   expect(game.feedback.beam).toHaveBeenCalledOnce();
   expect(game.payments.mock.calls[0]![0]).toBeLessThan(18);
   game.ticks(30);
@@ -149,4 +153,18 @@ it.each(['rail-charger','ink-saber'] as const)('%s never turns revoked or legacy
   legacy.releaseRepress();
   legacy.ticks(15);
   expect(legacy.payments).not.toHaveBeenCalled();
+});
+
+it('keeps the last pre-full Rail frame partial in feedback and actual paid release', () => {
+  const game = gameWith('rail-charger');
+  game.hold(59);
+  const held = game.p.f4HeldChargeStage;
+  const visualStage = game.feedback.updateChargeVisual.mock.lastCall?.[7];
+  game.mouse('pointerup');
+  game.tick();
+  expect(game.payments.mock.calls[0]![0]).toBeLessThan(18);
+  expect(game.stats.playerWeaponAction).toBe('PARTIAL_CHARGE_SHOT');
+  expect(held).toBe('PARTIAL');
+  expect(visualStage).toBe('PARTIAL');
+  expect(game.p.f4HeldChargeStage).toBeNull();
 });

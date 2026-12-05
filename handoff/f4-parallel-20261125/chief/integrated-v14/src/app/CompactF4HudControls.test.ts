@@ -86,3 +86,15 @@ it('renders equipped hints and recovery through the actual compact HUD',()=>{
  hud.renderNativeCombat({...frame,paused:true} as never);
  expect(section.hidden).toBe(true);
 });
+
+it('shows Rotor windup, usable rings and full charge as distinct live controls',()=>{
+ const frame={hp:100,ink:80};
+ const view=(heldChargeStage:'WINDUP'|'PARTIAL'|'FIRST'|'FULL'|null,charge:number,chargeReleasePending=false)=>
+  f4CompactAction(frame,{live:{mode:'HUMAN',canShoot:true,action:'SPIN_CHARGE_R1',
+   weaponClass:'SPLATLING',recovery:'LOCKED',heldChargeStage,charge,chargeReleasePending}},null);
+ expect(view('WINDUP',5)?.hint).toBe('発射できるまで長押し');
+ expect(view('PARTIAL',45)?.hint).toBe('左クリックを離して発射');
+ expect(view('FIRST',99.67)?.status).toBe('第1段階チャージ 99%');
+ expect(view('FULL',100)?.status).toBe('フルチャージ');
+ expect(view(null,1,true)).toMatchObject({status:'発射準備中',hint:''});
+});

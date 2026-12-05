@@ -1,7 +1,7 @@
 import { Color, Entity, StandardMaterial, Vec3, type AppBase } from 'playcanvas';
 import { GAME_CONFIG } from '../config/game/gameConfig';
 import { Team } from '../ink/types';
-import type { WeaponClass, WeaponProfile } from '../weapons/WeaponCatalog';
+import type { F4HeldChargeStage, WeaponClass, WeaponProfile } from '../weapons/WeaponCatalog';
 import {chooseSlot,droplet,pose,particleBudget} from './F4FeedbackMotion.mjs';
 import {spatial,eventTone} from './F4SpatialAudio.mjs';
 import {sourceShotTone,type SourceCue} from '../audio/SourcePracticeAudio';
@@ -159,7 +159,8 @@ export class GameFeedback {
     direction: Vec3,
     charge: number,
     active: boolean,
-    guideLimit?:number
+    guideLimit?:number,
+    heldStage?:F4HeldChargeStage|null
   ): void {
     const chargeClass = isChargeClass(profile.weaponClass)
       ? profile.weaponClass
@@ -208,6 +209,26 @@ export class GameFeedback {
       case 'SPLATANA':
         this.updateSplatanaCharge(origin, forward, right, up, t);
         break;
+    }
+
+    if (heldStage != null) {
+      // A local control-priority cue can be heard in a crowded fight,
+      // without displacing player damage or knockout confirmations.
+      const tone = (full:boolean) => {
+        this.spawnFx(team, origin, (full ? .22 : .16)*profile.fxScale, full ? .22 : .16);
+        this.playTone((full ? 820 : 620)*profile.audioPitch, full ? .032 : .025,
+          full ? .10 : .075, 'sine', full ? 1.42 : 1.24, 1, undefined, undefined, 'local-charge');
+      };
+      if (heldStage === 'FULL') {
+        if (!this.fullChargeLatched) tone(true);
+        this.fullChargeLatched = true;
+        this.firstChargeLatched = true;
+      } else {
+        this.fullChargeLatched = false;
+        if (heldStage === 'FIRST' && !this.firstChargeLatched) tone(false);
+        this.firstChargeLatched = heldStage === 'FIRST';
+      }
+      return;
     }
 
     if (
