@@ -669,12 +669,13 @@ export class ProjectileSystem {
 
   /** A true CPU-to-human HP reduction is the only authority for SOURCE
    * damage feedback. Rate-limit only pooled FX/audio, never damage. */
-  private confirmNativeHumanDamage(applied:number,contact:Vec3,attacker:Team.A|Team.B):void{
+  private confirmNativeHumanDamage(applied:number,contact:Vec3,attacker:Team.A|Team.B,incomingSide?:Vec3):void{
     if(this.nativeSourceHumanPhysicalMode===null||
        !Number.isFinite(applied)||applied<=0||
        this.b367NativeFrame===this.nativeHumanDamageCueFrame)return;
     this.nativeHumanDamageCueFrame=this.b367NativeFrame;
-    this.feedback.confirmedNativeHumanDamage(attacker,contact,applied);
+    if(incomingSide)this.feedback.confirmedNativeHumanDamage(attacker,contact,applied,incomingSide);
+    else this.feedback.confirmedNativeHumanDamage(attacker,contact,applied);
   }
 
   /** A physical contact is not a successful SOURCE player hit unless
@@ -2140,7 +2141,9 @@ export class ProjectileSystem {
                 this.f4EnemyProjectileEvidence.humanHpLoss+=hpLoss;
               }
               if (hpLoss > 0) slosher?.resolvedTargets.add('human');
-              this.confirmNativeHumanDamage(hpLoss,combatPoint,slot.team);
+              const damageSide=this.physics.hasF4WholeResearchTrimesh&&slot.sourceKind==='CPU'&&
+                slot.team!==team&&hpLoss>0?new Vec3().sub2(previous,next):undefined;
+              this.confirmNativeHumanDamage(hpLoss,combatPoint,slot.team,damageSide);
               this.recordCpuPlayerDamageHit(hpLoss);
             }
           }

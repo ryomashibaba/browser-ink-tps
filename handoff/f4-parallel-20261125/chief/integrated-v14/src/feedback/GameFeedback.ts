@@ -303,14 +303,27 @@ export class GameFeedback {
   /** SOURCE: physical enemy hit response only, no fake damage or HUD.
    * Reuses the existing capped FX pool and audio channel. */
   public confirmedNativeHumanDamage(
-    attacker:Team.A|Team.B,contact:Vec3,actualHpLoss:number
+    attacker:Team.A|Team.B,contact:Vec3,actualHpLoss:number,incomingSide?:Vec3
   ):void{
     if(!Number.isFinite(actualHpLoss)||actualHpLoss<=0)return;
     const intensity=Math.min(1,actualHpLoss/65);
     this.spawnFx(attacker,contact,0.15+intensity*0.09,0.18,'BURST',4);
     this.spawnFx(attacker,contact.clone().add(new Vec3(0,0.26,0)),
       0.07+intensity*0.06,0.13,'BURST',2,true);
-    if(this.playTone(260-intensity*75,0.024,0.075,'triangle',0.88,2,this.f4Presentation?undefined:contact,undefined,'local-hurt')&&this.f4Presentation)this.handledCues.add('HURT');
+    // Use the horizontal direction back along the confirmed projectile
+    // segment, not the contact point (which is on the player's own body).
+    let cuePan=0;
+    if(this.f4Presentation&&incomingSide&&this.listener){
+      const [, , , forwardX,forwardZ]=this.listener;
+      const {x,z}=incomingSide;
+      const h=Math.hypot(x,z), f=Math.hypot(forwardX,forwardZ);
+      if(Number.isFinite(h)&&Number.isFinite(f)&&h>1e-6&&f>1e-6){
+        cuePan=.65*Math.max(-1,Math.min(1,(-x*forwardZ+z*forwardX)/(h*f)));
+      }
+    }
+    if(this.playTone(260-intensity*75,0.024,0.075,'triangle',0.88,2,
+      this.f4Presentation?undefined:contact,undefined,'local-hurt',cuePan)&&this.f4Presentation)
+      this.handledCues.add('HURT');
   }
 
   public stringerFuse(
@@ -719,11 +732,11 @@ export class GameFeedback {
     gainValue: number,
     duration: number,
     type: OscillatorType,
-    endFrequencyMultiplier: number,priority=0,position?:Vec3,texture?:F4Texture,key?:string
+    endFrequencyMultiplier: number,priority=0,position?:Vec3,texture?:F4Texture,key?:string,nonSpatialPan=0
   ): boolean {
     if(this.f4Presentation){
       if(document.pointerLockElement!==this.canvas||this.canvas.dataset.t21SourceAudio==='MUTED')return false;
-      let attenuation=1,pan=0;
+      let attenuation=1,pan=nonSpatialPan;
       if(position&&this.listener)[attenuation,pan]=spatial(...this.listener,position.x,position.y,position.z);
       if(attenuation<.015)return false;
       return f4AudioBus(this.canvas).play({frequency,end:Math.max(20,frequency*endFrequencyMultiplier),duration,volume:gainValue*attenuation,wave:type,priority,pan,texture:texture?{...texture,volume:texture.volume*attenuation}:undefined,key:position&&this.listener?spatialVoiceKey(key,pan):key,cooldown:priority>=2?.025:.018});

@@ -96,6 +96,23 @@ describe('SOURCE real projectile, shield, HP and hit ledger',()=>{
     expect(f.stats.projectileImpacts).toBe(1);
   });
 
+  it('sends the native F4 hurt cue toward the incoming shot, not the capsule contact',()=>{
+    const f=combatFixture({guard:false,origin:new Vec3(.25,0,.02)});
+    f.state.physics.hasF4WholeResearchTrimesh=true;
+    f.state.stepF4Canopies=vi.fn();
+    f.state.physics.f4PaintAtStageHit=()=>null;
+    f.state.f4EnemyProjectileEvidence={humanHpLossContacts:0,humanHpLoss:0};
+    f.hits[0]!.velocity.set(-8,0,0);
+    f.step();
+    expect(f.resources.currentHp).toBe(60);
+    expect(f.cues).toHaveBeenCalledOnce();
+    const [,contact,loss,incoming]=f.cues.mock.calls[0]!;
+    expect(contact.x).toBeCloseTo(.25);
+    expect(loss).toBe(40);
+    expect(incoming.x).toBeCloseTo(8/60);
+    expect(incoming.z).toBe(0);
+  });
+
   it('retains frozen non-SOURCE guard rules and does not emit SOURCE cues',()=>{
     const f=combatFixture({native:false,velocities:[-8]});
     f.step();
