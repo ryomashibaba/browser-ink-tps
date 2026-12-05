@@ -115,11 +115,11 @@ void main(void) {
     // World-anchored pigment crosses independent floor tiles without a seam.
     vec2 p = vWorldPos.xz + vWorldPos.y * vec2(0.47, 0.69);
     float detail = 1.0 - smoothstep(6.0, 24.0, distanceToEye);
-    float pigment = 0.97;
+    float pigment = 0.89;
     // Fade fine pigment before it becomes subpixel; skip far-away waves.
     if (detail > 0.0) {
       float ripple = sin(p.x * 8.0 + p.y * 5.0) * sin(p.y * 7.0 - p.x * 3.0);
-      pigment += 0.035 * ripple * detail;
+      pigment += 0.065 * ripple * detail;
     }
     float facing = clamp(dot(n, v), 0.0, 1.0);
     float edge = 1.0 - facing;
@@ -129,8 +129,9 @@ void main(void) {
     float nh2 = nh * nh;
     float nh4 = nh2 * nh2;
     float sheen = nh4 * nh4 * nh4;
+    // Broad wet reflection plus a narrow glint, no additional atlas fetch.
     float lit = max(dot(n, lightDir), 0.0);
-    float glint = (0.035 * fresnel + 0.13 * sheen * lit) * (0.28 * coverage + 0.72 * wetness);
+    float glint = (0.065 * fresnel + (0.095 * nh4 + 0.19 * sheen) * lit) * (0.20 * coverage + 0.80 * wetness);
     color = mix(uNeutralColor, teamColor * pigment, coverage);
     color += vec3(0.93, 0.97, 1.0) * glint;
     color = clamp(color, 0.0, 1.0);
@@ -244,10 +245,10 @@ fn fragmentMain(input: FragmentInput) -> FragmentOutput {
     // Same world-anchored pigment as GLSL; mask and ownership unchanged.
     let p = input.vWorldPos.xz + input.vWorldPos.y * vec2f(0.47, 0.69);
     let detail = 1.0 - smoothstep(6.0, 24.0, distanceToEye);
-    var pigment = 0.97;
+    var pigment = 0.89;
     if (detail > 0.0) {
       let ripple = sin(p.x * 8.0 + p.y * 5.0) * sin(p.y * 7.0 - p.x * 3.0);
-      pigment += 0.035 * ripple * detail;
+      pigment += 0.065 * ripple * detail;
     }
     let facing = clamp(dot(n, v), 0.0, 1.0);
     let edge = 1.0 - facing;
@@ -257,8 +258,9 @@ fn fragmentMain(input: FragmentInput) -> FragmentOutput {
     let nh2 = nh * nh;
     let nh4 = nh2 * nh2;
     let sheen = nh4 * nh4 * nh4;
+    // Broad wet reflection plus a narrow glint, no additional atlas fetch.
     let lit = max(dot(n, lightDir), 0.0);
-    let glint = (0.035 * fresnel + 0.13 * sheen * lit) * (0.28 * coverage + 0.72 * wetness);
+    let glint = (0.065 * fresnel + (0.095 * nh4 + 0.19 * sheen) * lit) * (0.20 * coverage + 0.80 * wetness);
     color = mix(uniform.uNeutralColor, teamColor * pigment, coverage);
     color = clamp(color + vec3f(0.93, 0.97, 1.0) * glint, vec3f(0.0), vec3f(1.0));
   }
