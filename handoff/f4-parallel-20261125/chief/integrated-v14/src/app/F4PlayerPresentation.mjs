@@ -51,6 +51,19 @@ function f4ScoreDigits(v){
  for(let n=1;n<6;n++)if(v.a.toFixed(n)!==v.b.toFixed(n))return n;
  return 6;
 }
+// A compact live comparison derived only from the same displayed tenths.
+export function f4LiveLead(view){
+ if(view?.kind!=='LIVE'||![view.a,view.b].every(v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=100)||view.a+view.b>100.000001)return null;
+ // Match the actual toFixed(1) scoreboard labels, including rounding at ties.
+ const a=Math.round(Number(view.a.toFixed(1))*10),b=Math.round(Number(view.b.toFixed(1))*10);
+ const delta=a-b,margin=Math.abs(delta);
+ if(view.a===0&&view.b===0)return {state:'START',text:'塗装開始'};
+ if(margin===0)return {state:'TIE',text:'同率'};
+ // A narrow margin is a tactical warning, not a prediction of the winner.
+ const side=delta>0?'自チーム':'敵チーム';
+ return {state:margin<10?'CLOSE':delta>0?'AHEAD':'BEHIND',
+  text:side+(margin<10?' 僅差で優勢':' 優勢')+' · '+(margin/10).toFixed(1)+' pt差'};
+}
 export function f4Urgency(seconds) {
  return typeof seconds==='number'&&Number.isFinite(seconds)&&seconds>=0&&seconds<=180?(seconds<=10?'critical':seconds<=30?'soon':'normal'):'unknown';
 }
@@ -89,15 +102,22 @@ const F4_PLAYER_CSS="\n[data-f4-ui-skin=\"true\"][data-f4-compact-active=\"true\
 export function installF4PlayerPresentation(root,finish,ui) {
  const doc=root.ownerDocument,style=doc.createElement('style');
  style.textContent=F4_PLAYER_CSS+"\n[data-f4-ui-skin=\"true\"] .f4-ui-fill-a{background:var(--f4-ui-team-a,#839ba5)}\n[data-f4-ui-skin=\"true\"] .f4-ui-fill-b{background:var(--f4-ui-team-b,#9a8a93)}\n[data-f4-ui-result=\"true\"] .f4-ui-fill-a{background:var(--f4-ui-team-a,#839ba5)}\n[data-f4-ui-result=\"true\"] .f4-ui-fill-b{background:var(--f4-ui-team-b,#9a8a93)}\n[data-f4-ui-skin=\"true\"] .f4-ui-a,[data-f4-ui-result=\"true\"] .f4-ui-a{color:#e7f5fc}\n[data-f4-ui-skin=\"true\"] .f4-ui-b,[data-f4-ui-result=\"true\"] .f4-ui-b{color:#e7f5fc}\n.f4-ui-numbers span{border-bottom:3px solid var(--f4-ui-team-a,#839ba5);padding-bottom:2px}\n.f4-ui-numbers .f4-ui-b{border-color:var(--f4-ui-team-b,#9a8a93)}\n[data-f4-ui-skin=\"true\"] .f4-compact-hud .f4-ink{background:var(--f4-ui-team-a,#8bc4d0)}\n[data-f4-ui-skin=\"true\"] .f4-compact-hud .f4-sub[data-ready=\"true\"]{font-weight:800;color:#c0ffdc}\n[data-f4-ui-skin=\"true\"] .f4-compact-hud[data-f4-ui-special-ready=\"true\"] .f4-special{background:#4b3915;border:1px solid #ffd269;border-radius:6px;padding:4px 6px}\n[data-f4-ui-skin=\"true\"] .f4-compact-hud[data-f4-ui-low-hp=\"true\"] [data-bar=\"hp\"]{background:#ff8c82}\n[data-f4-ui-skin=\"true\"] .f4-compact-hud[data-f4-ui-low-ink=\"true\"] [data-v=\"ink\"]{color:#ffd269}\n[data-f4-ui-skin=\"true\"] .f4-compact-hud .f4-ink-track{position:relative}\n[data-f4-ui-skin=\"true\"] .f4-compact-hud .f4-ink-track[data-f4-ui-threshold=\"true\"]::after{content:\"\";position:absolute;left:var(--f4-ui-sub-threshold);top:0;bottom:0;border-left:2px solid #fff;transform:translateX(-1px);pointer-events:none}\n.f4-ui-roster{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:7px 0 5px}\n.f4-ui-roster[hidden],.f4-ui-kit-preview[hidden]{display:none!important}\n.f4-ui-team{display:flex;align-items:center;gap:4px;justify-content:space-between}\n.f4-ui-team-label{font-size:10px;color:#e3edf7;white-space:nowrap}\n.f4-ui-pip{display:inline-grid;place-items:center;width:20px;height:20px;border:1px solid #c3d0dd7a;border-radius:5px;background:var(--f4-ui-team-a,#839ba5);color:#07101c;font:850 11px/1 system-ui}\n.f4-ui-team.enemy .f4-ui-pip{background:var(--f4-ui-team-b,#9a8a93)}\n.f4-ui-pip[data-status=\"SPLAT\"]{background:#233041!important;color:#ffbbba;border-color:#a96c73}\n.f4-ui-pip[data-status=\"REJOINING\"]{background:#273c48!important;color:#ffe0a0;border-style:dashed}\n.f4-ui-pip[data-status=\"UNKNOWN\"]{background:#303740!important;color:#e1e4e9;border-style:dotted}\n[data-f4-ui-roster=\"true\"] #t21-f3-b286-source-team,[data-f4-ui-roster=\"true\"] #t21-f3-b211-real-battle-roster{display:none!important}\n[data-f4-ui-battle=\"true\"] #t21-f3-b205-real-round{display:none!important}\n.f4-ui-kit-preview{display:grid;gap:3px;margin:8px 0 2px;padding:10px;background:#102c3b;border:1px solid #76bdcf66;border-radius:8px;text-align:left;color:#e8f3f9;font:650 12px/1.5 system-ui}\n.f4-ui-kit-preview strong{font-size:15px;color:#fff}\n[data-f4-ui-skin=\"true\"] #t21-f3-b202-real-pause{width:min(440px,calc(100vw - 24px))!important;max-height:calc(100dvh - 24px);overflow-y:auto;top:50%!important}\n[data-f4-ui-skin=\"true\"] #t21-f3-b202-resume,[data-f4-ui-result=\"true\"] #t21-f3-b59-restart{min-height:48px;font-size:15px!important}\n@media(max-width:480px){.f4-ui-roster{gap:7px}.f4-ui-pip{width:18px;height:18px}.f4-ui-team-label{font-size:9px}}\n";
+ style.textContent+='\n.f4-ui-live-headline{display:flex;align-items:baseline;justify-content:space-between;gap:4px 8px;flex-wrap:wrap}.f4-ui-live-lead{font-size:11px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;color:#e4edf4}.f4-ui-live-lead[data-state="CLOSE"]{color:#ffe0a0}.f4-ui-live-lead[data-state="AHEAD"]{color:#b9f7dc}.f4-ui-live-lead[data-state="BEHIND"]{color:#ffb8ac}';
  doc.head.append(style);
  const make=(tag,cls)=>{const n=doc.createElement(tag);n.className=cls;return n};
  const makeScore=(result)=>{
   const box=make('section',result?'f4-ui-score f4-ui-result':'f4-ui-score f4-ui-live');
   box.hidden=true;box.setAttribute('aria-label',result?'暫定試合結果':'暫定ナワバリ得点');
   const title=make('strong','f4-ui-title'),detail=make('div','f4-ui-detail'),numbers=make('div','f4-ui-numbers'),a=make('span','f4-ui-a'),b=make('span','f4-ui-b'),track=make('div','f4-ui-track'),fillA=make('span','f4-ui-fill-a'),fillB=make('span','f4-ui-fill-b'),neutral=make('div','f4-ui-neutral');
+  const lead=make('span','f4-ui-live-lead');
+  lead.hidden=true;
   numbers.append(a,b);track.append(fillA,fillB);track.setAttribute('aria-hidden','true');
-  box.append(title,detail,numbers,track,neutral);
-  return {box,title,detail,numbers,a,b,track,fillA,fillB,neutral};
+  if(result)box.append(title,detail,numbers,track,neutral);
+  else{
+   const headline=make('div','f4-ui-live-headline');headline.append(title,lead);
+   box.append(headline,detail,numbers,track,neutral);
+  }
+  return {box,title,detail,numbers,a,b,track,fillA,fillB,neutral,lead};
  };
  const live=makeScore(false),result=makeScore(true);
  const stats=finish.querySelector('#t21-f3-b59-scroll-stats');
@@ -155,6 +175,8 @@ export function installF4PlayerPresentation(root,finish,ui) {
  const color=(node,k,v)=>{if(v){if(node.style.getPropertyValue(k)!==v)node.style.setProperty(k,v)}else if(node.style.getPropertyValue(k))node.style.removeProperty(k)};
  const paint=(p,v)=>{
   data(p.box,'kind',v.kind);str(p.title,v.title);str(p.detail,v.detail);
+  const lead=f4LiveLead(v);
+  hidden(p.lead,!lead);str(p.lead,lead?.text??'');data(p.lead,'state',lead?.state??'');
   const known=v.a!==null&&v.b!==null;
   hidden(p.numbers,!known);hidden(p.track,!known);hidden(p.neutral,!known||v.neutral===null);
   if(known){const digits=f4ScoreDigits(v);
