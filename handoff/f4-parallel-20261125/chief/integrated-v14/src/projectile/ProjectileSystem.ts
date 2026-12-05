@@ -1117,6 +1117,15 @@ export class ProjectileSystem {
     return {shots,bias,yaw};
   }
 
+  /** Read-only Rail pricing, shared with its actual release and ink debit.
+   * Before release is possible, compare the minimum charge's price. */
+  public canAffordF4RailRelease(): boolean {
+    const profile=this.currentPlayerWeapon;
+    if(!profile.charger)return true;
+    const seconds=Math.max(this.chargeSeconds,profile.minChargeSeconds);
+    return this.resources.canAffordShotInk(railCharge(chargeFraction(profile,seconds)).inkCost);
+  }
+
   /** Presentation only: current charge and a conservative combat envelope.
    * Only Rail uses a precise release range. Other ranges are tactical hints,
    * not promises of a hit or maximum possible projectile travel. */

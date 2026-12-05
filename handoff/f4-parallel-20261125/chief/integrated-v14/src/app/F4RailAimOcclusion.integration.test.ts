@@ -37,10 +37,11 @@ it('checks Rail cover from the actual muzzle before calling an offset-camera tar
     const muzzle = new Vec3(.4,1,0), target = new Vec3(0,1,6), forward = new Vec3(0,0,1);
     const castStageSegment = collisionQuery(world);
     const findNearestCombatHit = vi.fn((): {distance:number}|null => null);
+    const resources = new PlayerResources(new PerformanceStats());
     const projectiles = Object.assign(Object.create(ProjectileSystem.prototype),{
       playerWeaponId:'rail-charger',chargeSeconds:2,f4PlayableShooterControls:true,
       physics:{hasF4WholeResearchTrimesh:true,castStageSegment},
-      cpuAgents:{findNearestCombatHit},f4HumanAreaHitCount:()=>0,
+      cpuAgents:{findNearestCombatHit},resources,f4HumanAreaHitCount:()=>0,
     }) as ProjectileSystem;
     const canvas = {}, crosshair = { hidden:false,dataset:{ combatCue:'' },style:{},textContent:'' };
     vi.stubGlobal('document',{ pointerLockElement:canvas,getElementById:()=>null });
@@ -48,7 +49,7 @@ it('checks Rail cover from the actual muzzle before calling an offset-camera tar
       refreshF4CombatReticle():void;
     },{
       canvas,crosshair,stats:{humanCpuDirectHits:0,humanCpuDirectSplats:0},
-      clock:{tick:20},roundClock:{tick:20},resources:{currentHp:100},
+      clock:{tick:20},roundClock:{tick:20},resources,
       f4ResearchMode:true,b203FullRound:true,f4ProvisionalTurfRequested:true,f4SpecialProbe:false,matchState:'PLAYING',
       paused:false,stopReason:null,f4ReticleHits:0,f4ReticleSplats:0,
       f4ReticleHitTick:-Infinity,f4ReticleSplatTick:-Infinity,playerCameraEntity:{camera:null},
@@ -74,6 +75,18 @@ it('checks Rail cover from the actual muzzle before calling an offset-camera tar
     world.step();
     app.refreshF4CombatReticle();
     expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
+    // The current full charge cannot borrow ink from a cheaper partial.
+    expect(resources.tryConsumeContactInk(82.001,1)).toBe(true);
+    app.refreshF4CombatReticle();
+    expect(crosshair.dataset.combatCue).toBe('LOW_INK');
+    // Freeing the trigger without a shot leaves a cheaper minimum charge
+    // possible. No HUD code changes, clamps, or spends the tank itself.
+    const before=resources.canAffordShotInk(17.9989);
+    Object.assign(projectiles,{chargeSeconds:projectiles.currentPlayerWeapon.minChargeSeconds});
+    app.refreshF4CombatReticle();
+    expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
+    expect(resources.canAffordShotInk(17.9989)).toBe(before);
+    resources.reset();
     // With the wall gone and an enemy well within the minimum envelope, a
     // fresh charge must not claim the ready-to-release target presentation.
     target.set(0,1,1.5);

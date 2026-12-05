@@ -9254,9 +9254,13 @@ export class UndertowF3PlayablePreviewApp{
   const playableAim=!!(aimPoint&&this.f4ProvisionalTurfEnabled&&
    !this.f4SpecialProbe&&!twinSpecialAim&&this.player.canShoot&&!this.player.f4ZipNaturalActive&&
    !specialLocksNextInput);
-  // This advertises only the fixed-cost shot, not roll or release costs.
-  const lowInk=twinLowInk||playableAim&&!twin&&profile.weaponClass==='SHOOTER'&&!!profile.shooter&&
-   !this.resources.canAffordShotInk(profile.inkCost);
+  // Twin/shooters use the fixed shot price, not roll cost. Rail uses
+  // its actually earned release, so a full charge cannot claim a
+  // clear shot merely because its minimum release would be affordable.
+  const lowInk=twinLowInk||playableAim&&!twin&&(
+   profile.weaponClass==='SHOOTER'&&!!profile.shooter&&
+    !this.resources.canAffordShotInk(profile.inkCost)||
+   !!profile.charger&&!this.projectiles.canAffordF4RailRelease());
   const forward=this.camera.getAimDirection(new Vec3());
   const body=this.player.getPosition(new Vec3());
   const muzzle=this.player.getMuzzlePosition(forward,new Vec3());
