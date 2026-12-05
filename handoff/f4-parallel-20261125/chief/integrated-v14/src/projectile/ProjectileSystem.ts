@@ -1098,7 +1098,8 @@ export class ProjectileSystem {
     if (!this.physics.hasF4WholeResearchTrimesh) return null;
     const kind = this.currentPlayerWeapon.weaponClass;
     if (kind !== 'SHOOTER' && kind !== 'SPLATLING' && kind !== 'BLASTER' &&
-        kind !== 'CHARGER' && kind !== 'STRINGER') return null;
+        kind !== 'CHARGER' && kind !== 'STRINGER' &&
+        !(this.f4PlayableShooterControls && this.currentPlayerWeapon.canopy)) return null;
     const anchor=this.f4MainMuzzleAnchor(body,muzzle);
     if(!this.f4PlayableShooterControls){muzzle.copy(this.clipF4Muzzle(anchor,muzzle));return null;}
     const hit=this.physics.castStageSegment(anchor,muzzle,'ink-projectile');
@@ -1117,6 +1118,13 @@ export class ProjectileSystem {
         return forward;
       }
       if(!f4ForwardAimTarget(origin,target,forward))return forward;
+      const profile=this.currentPlayerWeapon;
+      if(profile.canopy){
+        // Converge only the center pellet on the exact camera target. The
+        // eleven-pellet fan and its live collision/ink rules stay unchanged.
+        return aimShooter(origin,target,forward,profile,{...F4_CANOPY_PELLET_FLIGHT,
+          combatRangeMeters:cpuWeaponRangeMeters(profile)});
+      }
     }
     return this.solvePlayerLaunchDirection(origin,target,forward);
   }
