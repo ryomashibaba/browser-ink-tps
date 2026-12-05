@@ -1,3 +1,4 @@
+import {sourceNativeEditingHotkeyTarget} from '../app/SourceNativeInputProjection';
 /** A native SOURCE pre-round blocks player locomotion until 7/7 true CPU
  * rejoins; no physics/Actor, collision, stage, or game-clock modification. */
 const SOURCE_PRESTART_MOVEMENT_CODES=new Set([
@@ -72,7 +73,7 @@ export class PlayerInput {
       // SOURCE gameplay must not interpret browser/system modifier shortcuts
       // as WASD, squid, Space or weapon intent. T20 stays unchanged.
       if(this.sourceNativeRepeatGuard &&
-         (event.altKey||event.ctrlKey||event.metaKey)){
+         (event.altKey||event.ctrlKey||event.metaKey||event.isComposing||sourceNativeEditingHotkeyTarget(event.target))){
         this.cancelSourceShortcutInputs(event.code);
         return;
       }
@@ -138,6 +139,10 @@ export class PlayerInput {
         this.specialPressedQueued = true;
         event.preventDefault();
       }
+    });
+    document.addEventListener('focusin', (event) => {
+      if(this.sourceNativeRepeatGuard&&document.pointerLockElement===this.canvas&&sourceNativeEditingHotkeyTarget(event.target))
+        this.cancelSourceShortcutInputs();
     });
     window.addEventListener('keyup', (event) => {
       this.keys.delete(event.code);

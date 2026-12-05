@@ -684,3 +684,32 @@ test('genuine SOURCE shortcut-modified mouse clicks never fire or arm a right-cl
   .toEqual([false,false]);
  expect(input.primaryPressSequence).toBe(initialPrimarySequence+1);
 });
+
+test('SOURCE editing focus clears held inputs, suppresses editing keys and requires a fresh game press',()=>{
+  const {input,emit}=lockedInput();
+  class Edit {isContentEditable=true; closest(){return null}}
+  vi.stubGlobal('HTMLElement',Edit);
+  const field=new Edit();
+  input.setSourcePrestartMovementBlocked(true);
+  input.setSourcePrestartMovementBlocked(false);
+  emit('window','keydown',{code:'KeyW'});
+  emit('window','keydown',{code:'KeyF'});
+  emit('canvas','pointerdown',{button:0});
+  expect(input.moveY).toBe(1);
+  emit('window','focusin',{target:field});
+  expect(input.moveY).toBe(0);
+  expect(input.consumeSubPressed()).toBe(false);
+  expect(input.consumePrimaryPressed()).toBe(false);
+  const preventDefault=vi.fn();
+  for(const code of ['Space','KeyF','KeyG'])
+    emit('window','keydown',{code,target:field,preventDefault});
+  emit('window','keydown',{code:'KeyG',isComposing:true,preventDefault});
+  expect(preventDefault).not.toHaveBeenCalled();
+  expect(input.consumeJump()).toBe(false);
+  expect(input.consumeSubPressed()).toBe(false);
+  emit('window','keydown',{code:'KeyW',repeat:true});
+  expect(input.moveY).toBe(0);
+  emit('window','keyup',{code:'KeyW',target:field});
+  emit('window','keydown',{code:'KeyW'});
+  expect(input.moveY).toBe(1);
+});
