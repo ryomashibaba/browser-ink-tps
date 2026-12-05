@@ -20,7 +20,7 @@ export function chooseRailRelease(s,rail){
  // partially filled tank should use the strongest *earned* charge it can
  // pay for, rather than firing at the first reachable tick. The catalog
  // rail curve has monotonic cost/range; inspect only the next step.
- const emergency=s.distance<=5||(s.recentlyHit===true&&s.distance<=11);
+ const emergency=s.turfShot!==true&&(s.distance<=5||(s.recentlyHit===true&&s.distance<=11));
  let lastAffordableStep=false;
  if(!fullAffordable&&affordable){
   const next=rail(Math.min(1,(heldSeconds+s.dt)/s.fullSeconds));

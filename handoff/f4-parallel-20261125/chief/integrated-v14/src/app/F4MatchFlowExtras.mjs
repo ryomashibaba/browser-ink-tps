@@ -1,6 +1,6 @@
 // Optional F4 UI extension. Reuses existing select and player presentation, no gameplay authority.
 import {f4ClosingPaintReconciliation,f4FinalTurfTimelineView} from './F4TurfTimeline.mjs';
-import {installF4PlayerPresentation} from './F4PlayerPresentation.mjs';
+import {f4KitPreview,installF4PlayerPresentation} from './F4PlayerPresentation.mjs';
 export function f4PickerOptions(options) {
  const rows=Array.from(options??[]);
  if(rows.length!==12||rows.some(o=>!o)||new Set(rows.map(o=>o.value)).size!==12)return null;
@@ -156,7 +156,17 @@ export function jumpToF4ReplayKit(section, select){
  return true;
 }
 
-export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithWeapon){
+// This preview never changes the just-finished loadout or starts another round.
+export function renderF4ReplayLoadout(status,visible,available,currentId,selectedId,readKit){
+ const kit=visible&&available.has(currentId)&&available.has(selectedId)&&typeof readKit==='function'
+  ?f4KitPreview(readKit(selectedId)):null;
+ const message=kit?(currentId===selectedId?'今回と同じブキ：':'次のブキ：')+
+  kit.category+' · '+kit.name+'。'+kit.sub+'。'+kit.special:'';
+ if(status.hidden!==!kit)status.hidden=!kit;
+ if(status.textContent!==message)status.textContent=message;
+}
+
+export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithWeapon,readReplayKit){
  const prior=installF4PlayerPresentation(root,finish,ui);
  const resultKeyboard=installF4ResultKeyboard(finish);
  const doc=root.ownerDocument,style=doc.createElement('style');
@@ -186,6 +196,9 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
   .f4-flow-replay-form{display:flex;gap:7px;flex-wrap:wrap;align-items:stretch;margin-top:5px}
   .f4-flow-replay-form select{min-width:0;flex:1 1 145px;min-height:44px;padding:4px 8px;color:#f3f9fc;background:#071c29;border:1px solid #7298aa99;border-radius:6px;font:inherit}
   .f4-flow-replay-form button{min-height:44px;justify-content:center}
+  .f4-flow-replay-loadout{margin:7px 0 0;padding:7px 9px;border-left:2px solid #a5e4ec;
+    color:#d7eef3;background:#0b2330;font:650 12px/1.5 system-ui;overflow-wrap:anywhere}
+  .f4-flow-replay-loadout[hidden]{display:none!important}
   .f4-flow-replay-form :focus-visible{outline:3px solid #ffd269;outline-offset:2px}
   @media (min-width:760px) and (max-height:690px){
    [data-f4-compact-active="true"][data-f4-ui-live="true"]{
@@ -244,16 +257,28 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
  replaySubmit.type='button';replaySubmit.textContent='選んだブキで再戦';replaySubmit.disabled=true;
  replayStatus.hidden=true;replayStatus.setAttribute('role','status');
  const replayForm=make('div','f4-flow-replay-form');replayForm.append(replaySelect,replaySubmit);
- replayKit.append(replayLabel,replayForm,replayStatus);
- let replayPending=false,replayCurrentId=null;
+ const replayLoadout=make('p','f4-flow-replay-loadout');replayLoadout.hidden=true;
+ replayLoadout.id='t21-f4-result-replay-loadout';
+ replayLoadout.setAttribute('aria-live','polite');replayLoadout.setAttribute('aria-atomic','true');
+ replaySelect.setAttribute('aria-describedby',replayLoadout.id);
+ replayKit.append(replayLabel,replayForm,replayLoadout,replayStatus);
+ const replayKitIds=new Set(rows?.map(row=>row.id));
+ let replayPending=false,replayCurrentId=null,replayPreviewKey=null;
  const replayGate=()=>({
   finishedVisible:!finish.hidden&&finish.style.display!=='none'&&finish.dataset.t21B59State==='FINISHED',
   nativeReplayAvailable:!!nativeReplay&&!nativeReplay.hidden&&!nativeReplay.disabled&&nativeReplay.style.display!=='none',
   pointerLocked:!!doc.pointerLockElement
  });
+ const syncReplayPreview=visible=>{
+  const key=visible?replayCurrentId+':'+replaySelect.value:'';
+  if(key===replayPreviewKey)return;
+  replayPreviewKey=key;
+  renderF4ReplayLoadout(replayLoadout,visible,replayKitIds,replayCurrentId,replaySelect.value,readReplayKit);
+ };
  const syncReplayAction=()=>{
   const id=replaySelect.value;
-  replaySubmit.disabled=replayPending||id===replayCurrentId||!rows?.some(row=>row.id===id);
+  replaySubmit.disabled=replayPending||id===replayCurrentId||!replayKitIds.has(id);
+  syncReplayPreview(!replayKit.hidden);
  };
  const restoreReplayAction=event=>{
   if(!event.persisted)return;
@@ -289,14 +314,18 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
  }
  const renderReplay=frame=>{
   const id=frame.replayWeaponId;
-  const show=!!replayKit.parentElement&&!!rows?.some(r=>r.id===id)&&f4CanChooseReplayWeapon(frame,replayGate());
+  const show=!!replayKit.parentElement&&replayKitIds.has(id)&&f4CanChooseReplayWeapon(frame,replayGate());
   replayShortcut.hidden=!show;
-  if(!show){replayKit.hidden=true;return;}
+  if(!show){
+   replayKit.hidden=true;
+   syncReplayPreview(false);
+   return;
+  }
   if(id!==replayCurrentId){
    replayCurrentId=id;replaySelect.value=id;
    replayStatus.hidden=true;
   }
-  syncReplayAction();replayKit.hidden=false;
+  replayKit.hidden=false;syncReplayAction();
  };
 
  const evidenceButtons=[];

@@ -15,7 +15,9 @@ type EvidenceFrame=Pick<Frame,'playerView'|'matchState'|'paused'>;
 type EvidenceData={nativeTick:number;remainingSeconds:number;matchState:string};
 export function f4EvidenceAllowed(frame:EvidenceFrame|null):boolean;
 export function f4EvidenceJson(frame:EvidenceFrame|null,read:()=>EvidenceData|null):string|null;
-export function installF4MatchFlowExtras(root:HTMLElement,finish:HTMLElement,ui:HTMLElement,readEvidence?:()=>EvidenceData|null,replayWithWeapon?:(id:string)=>boolean):{render(frame:Frame&{matchSummary?:Summary|null;replayWeaponId?:string}):void;dispose():void};
+type ReplayKit=NonNullable<Frame['kit']>;
+export function renderF4ReplayLoadout(status:HTMLElement,visible:boolean,available:ReadonlySet<string>,currentId:string|null,selectedId:string|null,readKit?:(id:string)=>ReplayKit|null):void;
+export function installF4MatchFlowExtras(root:HTMLElement,finish:HTMLElement,ui:HTMLElement,readEvidence?:()=>EvidenceData|null,replayWithWeapon?:(id:string)=>boolean,readReplayKit?:(id:string)=>ReplayKit|null):{render(frame:Frame&{matchSummary?:Summary|null;replayWeaponId?:string}):void;dispose():void};
 export function installF4ResultKeyboard(finish:HTMLElement):{render(frame:Pick<Frame,'playerView'|'matchState'|'paused'|'stopped'>):void;dispose():void};
 
 export function jumpToF4ReplayKit(section:HTMLElement,select:HTMLSelectElement):boolean;

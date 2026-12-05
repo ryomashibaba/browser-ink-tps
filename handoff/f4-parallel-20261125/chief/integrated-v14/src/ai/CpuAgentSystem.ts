@@ -5123,12 +5123,13 @@ export class CpuAgentSystem {
     if (bot.fireRemaining > 0) return;
 
     let release=1;
-    if(this.f4WholeNavigation&&profile.charger&&!turfShot){
-      const origin=bot.position.clone().add(new Vec3(0,GAME_CONFIG.cpu.muzzleHeightMeters,0));
+    if(this.f4WholeNavigation&&profile.charger){
+      // A physically revalidated turf aim still needs a charge and range
+      // that its current tank can pay. Never run a guaranteed dry full charge.
       const decision=chooseRailRelease({
         heldSeconds:bot.weaponChargeSeconds,dt,fullSeconds:profile.chargeSeconds,
-        minSeconds:profile.minChargeSeconds,distance:origin.distance(target),ink:bot.ink,
-        recentlyHit:bot.b213ActualHitTick>=0&&
+        minSeconds:profile.minChargeSeconds,distance:this.f4CombatMuzzleDistance(bot,target),ink:bot.ink,
+        turfShot,recentlyHit:bot.b213ActualHitTick>=0&&
           this.b181NativeFrame-bot.b213ActualHitTick>=0&&
           this.b181NativeFrame-bot.b213ActualHitTick<=72
       },railCharge);
@@ -5676,11 +5677,11 @@ export class CpuAgentSystem {
           return target;
         }
       }
-      // A paid teammate target can displace an independent lane even
-      // though hitting the same clear floor again is only a fallback.
-      // Keep the first omitted unclaimed lane for one final physical
-      // ray, after both ordinary searches have had their chance.
-      if(sharedLane&&shortlist.some(point=>point.allyQueued)){
+      // A paid teammate target can displace an independent lane in the
+      // shortlist even if new cover now blocks the teammate's aim.
+      // Keep one omitted unclaimed lane for a final physical ray after
+      // both ordinary searches, never a speculative hit or wider scan.
+      if(shortlist.some(point=>point.allyQueued)){
         const distinct=points.find((point,index)=>index>=6&&!point.allyQueued);
         if(distinct&&(!distinctOverflow||distinct.score>distinctOverflow.score))
           distinctOverflow=distinct;
@@ -5854,7 +5855,7 @@ export class CpuAgentSystem {
   }
 
   // F4 combat only: same physical muzzle and 3D envelope as live sight.
-  // Preserve historical horizontal floor-paint and T20 range checks.
+  // Actual Rail turf rays launch from this origin as well.
   private f4CombatMuzzleDistance(bot:CpuBot,target:Vec3):number {
     return Math.hypot(target.x-bot.position.x,
       target.y-bot.position.y-GAME_CONFIG.cpu.muzzleHeightMeters,

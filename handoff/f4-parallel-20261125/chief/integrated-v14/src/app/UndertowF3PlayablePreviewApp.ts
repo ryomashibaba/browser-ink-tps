@@ -10984,6 +10984,11 @@ export class UndertowF3PlayablePreviewApp{
   this.b58SessionBoard.render(state);
   const f4UiRoot=document.querySelector<HTMLElement>('#ui-root');
   if(this.f4ProvisionalTurfEnabled&&f4UiRoot&&this.compactF4Hud){
+   const kitSummary=(profile:ReturnType<typeof weaponProfile>)=>{
+    const sub=subWeaponProfile(this.sourceWeaponKit(profile.id).sub);
+    return {weapon:profile.displayName,classLabel:profile.classLabel,
+     sub:sub.displayName,subCost:sub.inkCost,special:f4SpecialName(profile.id)};
+   };
    this.f4PlayerPresentation??=installF4PlayerPresentation(
     this.practiceHud.root,this.b58SessionBoard.finish,f4UiRoot,()=>{
      if(!this.f4ProvisionalTurfEnabled||this.f4SpecialProbe||!this.f4WholeCpuConnected||
@@ -11011,14 +11016,15 @@ export class UndertowF3PlayablePreviewApp{
       floorContact:this.player.sourceNativeFloorInkWitness(),
       humanPlay:this.readF4HumanPlay(),
       score:this.ink.readF4ProvisionalTurf(),turfTimeline:this.f4TurfTimeline.read()};
-    },id=>this.replayF4WithAnotherWeapon(id));
+    },id=>this.replayF4WithAnotherWeapon(id),id=>{
+     const allowed=WEAPON_ORDER.find(weapon=>weapon===id);
+     return allowed?kitSummary(weaponProfile(allowed,true)):null;
+    });
    const f4Weapon=this.projectiles.currentPlayerWeapon;
-   const f4Sub=subWeaponProfile(this.sourceWeaponKit(f4Weapon.id).sub);
    this.f4PlayerPresentation.render({
     roster:nativeB211Roster,
     teamColors:{a:GAME_CONFIG.visual.teamA,b:GAME_CONFIG.visual.teamB},
-    kit:{weapon:f4Weapon.displayName,classLabel:f4Weapon.classLabel,
-     sub:f4Sub.displayName,subCost:f4Sub.inkCost,special:f4SpecialName(f4Weapon.id)},
+    kit:kitSummary(f4Weapon),
     score:this.ink.readF4ProvisionalTurf(),matchState:state.matchState,
     paused:state.paused,stopped:!!state.stopReason,remainingSeconds:state.timeRemainingSeconds,
     pointerLockState:this.canvas.dataset.t21F4PointerLockRequest??null,

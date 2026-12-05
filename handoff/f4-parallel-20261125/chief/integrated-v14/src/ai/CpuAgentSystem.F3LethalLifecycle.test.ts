@@ -3167,6 +3167,15 @@ describe('F4 nearby turf fallback uses actual adjacent backed cells',()=>{
    const selected=choose()!;
    expect(selected.distance(positions[6]!)).toBeLessThan(1e-6);
    expect(ray).toHaveBeenCalledTimes(7);
+   // The single extra independent probe also helps when cover closes
+   // the paid lane after it was queued. It cannot invent a visible overlap.
+   const transient=world.createCollider(RAPIER.ColliderDesc.ball(.095).setTranslation(
+    first.x*.5,GAME_CONFIG.cpu.muzzleHeightMeters*.5,first.z*.5));
+   world.step();
+   ray.mockClear();
+   expect(choose()?.distance(positions[6]!)).toBeLessThan(1e-6);
+   expect(ray).toHaveBeenCalledTimes(7);
+   world.removeCollider(transient,true);
    // If the distinct lane is covered too, keep the verified paid-overlap fallback.
    addObstruction(6);
    world.step();

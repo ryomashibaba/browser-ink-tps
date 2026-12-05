@@ -1,5 +1,5 @@
 type Point=Readonly<{x:number;y:number;z:number}>;
-export function chooseRailRelease(state:{heldSeconds:number;dt:number;fullSeconds:number;minSeconds:number;distance:number;ink:number;recentlyHit:boolean},rail:(fraction:number)=>{range:number;inkCost:number}):{heldSeconds:number;releaseFraction:number|null};
+export function chooseRailRelease(state:{heldSeconds:number;dt:number;fullSeconds:number;minSeconds:number;distance:number;ink:number;recentlyHit:boolean;turfShot?:boolean},rail:(fraction:number)=>{range:number;inkCost:number}):{heldSeconds:number;releaseFraction:number|null};
 export function reachablePreference(origin:Point,candidates:ReadonlyArray<{id:string;body:Point;alternateHitPoints?:ReadonlyArray<Point>}>,preferred:string|null,range:number):string|null;
 export type F4SightTactics=Readonly<{weaponClass:string;allyTargets?:readonly string[];retainedTarget?:string|null}>;
 export function chooseF4PhysicalSight(origin:Point,candidates:ReadonlyArray<{id:string;body:Point;alternateHitPoints?:ReadonlyArray<Point>}>,blocked:(from:Point,to:Point)=>boolean,preferred?:string|null,range?:number,preferenceRange?:number,tactics?:F4SightTactics):{actorId:string|null;target:Point|null;rays:number;coverRejects:number};

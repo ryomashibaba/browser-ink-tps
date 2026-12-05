@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { installF4ResultKeyboard, jumpToF4ReplayKit } from './F4MatchFlowExtras.mjs';
+import { installF4ResultKeyboard, jumpToF4ReplayKit, renderF4ReplayLoadout } from './F4MatchFlowExtras.mjs';
 
 const frame = { playerView:true, matchState:'TIME_UP', paused:true, stopped:false } as const;
 function setup() {
@@ -86,5 +86,38 @@ describe('alternate loadout shortcut from the fixed result footer',()=>{
   expect(jumpToF4ReplayKit(section,{...select,isConnected:false} as HTMLSelectElement)).toBe(false);
   expect(focus).toHaveBeenCalledTimes(1);
   expect(scrollIntoView).toHaveBeenCalledTimes(1);
+ });
+});
+
+describe('alternate replay shows the actual next loadout before navigation',()=>{
+ const kits={
+  'pulse-sprayer':{weapon:'Pulse Sprayer',classLabel:'Shooter',sub:'Splat Bomb',subCost:70,special:'Tacticooler'},
+  'ink-saber':{weapon:'Ink Saber',classLabel:'Splatana',sub:'Burst Bomb',subCost:40,special:'Zipcaster'}
+ };
+ function setupPreview(){
+  const status={hidden:false,textContent:'old text'};
+  const read=vi.fn((id:string):(typeof kits)[keyof typeof kits]|null=>kits[id as keyof typeof kits]??null);
+  return {status,read,render:(selected:string,current:string,visible=true)=>
+   renderF4ReplayLoadout(status as HTMLElement,visible,new Set(Object.keys(kits)),current,selected,read)};
+ }
+ it('updates the proposed kit and distinguishes the current loadout without starting anything',()=>{
+  const {status,read,render}=setupPreview();
+  render('pulse-sprayer','pulse-sprayer');
+  expect(status).toMatchObject({hidden:false,textContent:'今回と同じブキ：Shooter · Pulse Sprayer。サブ · Splat Bomb / インク 70%。スペシャル · Tacticooler'});
+  render('ink-saber','pulse-sprayer');
+  expect(status).toMatchObject({hidden:false,textContent:'次のブキ：Splatana · Ink Saber。サブ · Burst Bomb / インク 40%。スペシャル · Zipcaster'});
+  expect(read.mock.calls).toEqual([['pulse-sprayer'],['ink-saber']]);
+ });
+ it('clears stale details off the real result and never looks up a forged or unavailable selection',()=>{
+  const {status,read,render}=setupPreview();
+  render('ink-saber','pulse-sprayer');
+  render('ink-saber','pulse-sprayer',false);
+  expect(status).toMatchObject({hidden:true,textContent:''});
+  render('__proto__','pulse-sprayer');
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(status).toMatchObject({hidden:true,textContent:''});
+  read.mockReturnValueOnce(null);
+  render('ink-saber','pulse-sprayer');
+  expect(status).toMatchObject({hidden:true,textContent:''});
  });
 });
