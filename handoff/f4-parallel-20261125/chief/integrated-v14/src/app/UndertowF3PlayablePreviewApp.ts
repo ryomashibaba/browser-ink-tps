@@ -9278,9 +9278,11 @@ export class UndertowF3PlayablePreviewApp{
    ?this.f4ShooterCameraCover(tick,body,originalMuzzle,aimPoint,forward,envelope,target.id):null;
   const barrelBlocked=nearBarrelBlocked||trajectoryContact==='BLOCKED'||!!(envelope?.exactRange&&target&&aimPoint&&convergesOnActor&&
    this.projectiles.f4RailAimStageBlocked(muzzle,aimPoint,forward));
+  const railGuarded=!barrelBlocked&&!!(envelope?.exactRange&&target&&aimPoint&&convergesOnActor&&
+   this.projectiles.f4RailAimGuardedContact(muzzle,aimPoint,forward,target.id,target.guarded===true));
   const visibleForCue=!!target&&!twinSpecialAim&&convergesOnActor&&(!this.f4ProvisionalTurfEnabled||this.f4SpecialProbe||playableAim);
   const cue=f4AimCue({splat:splatAge<18,hit:hitAge<8,
-   blocked:barrelBlocked,visible:visibleForCue,guarded:playableAim&&(shooterCover?trajectoryContact==='GUARD':target?.guarded===true),
+   blocked:barrelBlocked,visible:visibleForCue,guarded:playableAim&&(shooterCover?trajectoryContact==='GUARD':envelope?.exactRange?railGuarded:target?.guarded===true),
    distance:target&&aimPoint?muzzle.distance(aimPoint):null,
    range:envelope?.range??null,exactRange:envelope?.exactRange??false,
    charging:envelope?.charging,lowInk,coverPending:shooterCover&&(trajectoryContact===null||trajectoryContact==='UNAVAILABLE'),

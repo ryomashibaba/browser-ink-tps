@@ -1251,6 +1251,57 @@ export class ProjectileSystem {
     return !nearer||nearer.distance+epsilon>=stage.distance;
   }
 
+  /** Read-only Rail cue for a canopy or carrying guard that wins shot contact.
+   * Partial release stops at a nearer body; full release can pierce a body, not its guard.
+   * The cue never consumes ink, applies damage, or changes the requested aim. */
+  public f4RailAimGuardedContact(muzzle:Vec3,target:Vec3,forward:Vec3,targetId:string,cameraGuarded:boolean):boolean {
+    const profile=this.currentPlayerWeapon;
+    if(!this.f4PlayableShooterControls||!this.physics.hasF4WholeResearchTrimesh||
+       profile.weaponClass!=='CHARGER'||!profile.charger||
+       this.chargeSeconds+1e-8<profile.minChargeSeconds||
+       !f4ForwardAimTarget(muzzle,target,forward))return false;
+    const charge=chargeFraction(profile,this.chargeSeconds), range=railCharge(charge).range;
+    const direction=this.solveF4PlayerMainAim(muzzle,target,forward.clone(),null);
+    // The caller already saw a clear anchor-to-muzzle sweep. Reuse the
+    // exact origin without a redundant second sweep on each HUD refresh.
+    const origin=muzzle, end=origin.clone().add(direction.normalize().mulScalar(range));
+    const team=this.currentHumanTeam;
+    const sightDistance=origin.distance(target);
+    const canopy=this.findF4CanopyHit(origin,end,team);
+    const shield=canopy&&canopy.distance<=sightDistance?canopy:null;
+    // On the usual clear HUD path, skip the extra actor/terrain queries.
+    // Only arbitrate an actual nearby canopy or a camera-reported guard.
+    if(!shield&&!cameraGuarded)return false;
+    const piercing=charge>=1-1e-8&&this.nativeSourceHumanPhysicalMode!==null;
+    const excluded=new Set<string>();
+    const queryCpu=()=>piercing?
+      this.cpuAgents.findNearestCombatHit(origin,end,team,{radius:0,resolvedTargets:excluded}):
+      this.cpuAgents.findNearestCombatHit(origin,end,team);
+    let cpu=queryCpu();
+    // Nothing on the actual muzzle path can take a guarded contact.
+    if(!shield&&(!cpu||cpu.distance>sightDistance||!piercing&&!cpu.guarded))return false;
+    const stage=this.physics.castStageSegment(origin,end,'ink-projectile');
+    const paint=this.physics.f4PaintAtStageHit(stage,this.surfaces);
+    const worldDistance=piercing||this.nativeSourceHumanPhysicalMode
+      ?Math.min(stage?.distance??range,paint?.distance??range)
+      :originalSourcePaintBeforeRapier(paint,stage,false)&&paint?paint.distance:stage?.distance??range;
+    const epsilon=GAME_CONFIG.combat.hitPriorityEpsilonMeters;
+    const device=this.findF4ProjectileObjectContact(origin,end,team);
+    const qa=piercing?null:this.combatTargets.findNearestHit(origin,end,team);
+    for(let i=0;i<8;i++){
+      const bodyDistance=Math.min(cpu?.distance??Infinity,qa?.distance??Infinity);
+      if(device&&device.distance<Math.min(worldDistance,bodyDistance,shield?.distance??Infinity))return false;
+      if(shield&&shield.distance<worldDistance&&shield.distance<=bodyDistance)return true;
+      if(!cpu||qa&&qa.distance<=cpu.distance||cpu.distance+epsilon>=worldDistance||
+         excluded.has(cpu.botId))return false;
+      if(cpu.guarded)return cpu.distance<=sightDistance;
+      if(!piercing||cpu.botId===targetId)return false;
+      excluded.add(cpu.botId);
+      cpu=queryCpu();
+    }
+    return false;
+  }
+
   /** Read-only full-charge Rail Charger terrain path; no actual charge,
    * resource, damage, projectile or paint mutation. */
   public previewF4RailStageContact(body:Vec3,desiredMuzzle:Vec3,target:Vec3,forward:Vec3){
