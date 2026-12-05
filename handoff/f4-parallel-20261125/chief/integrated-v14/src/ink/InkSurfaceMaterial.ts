@@ -79,8 +79,31 @@ void main(void) {
     color = mix(uNeutralColor, teamColor * pigment, coverage) * worldPattern;
     color += vec3(0.19, 0.22, 0.25) * wetGlint;
   }
-  // F4 visual-only wet film: one existing atlas sample, unchanged mask.
+  // F4 wet film: keep the authoritative sample and round only convex
+  // exterior corners inside a painted cell. Never add pigment outside it.
   if (f4Film) {
+    // Avoid extra texture reads in the interior (over 90% of each cell).
+    vec2 cellSpan = max(cellEnd - cellBegin, vec2(1e-5));
+    vec2 cellFraction = clamp((local - cellBegin) / cellSpan, 0.0, 1.0);
+    vec2 corner = min(cellFraction, 1.0 - cellFraction);
+    float radius = 0.32;
+    vec2 arc = vec2(radius) - corner;
+    if (all(greaterThan(arc, vec2(0.0))) && dot(arc, arc) > radius * radius) {
+      vec2 dir = sign(cellFraction - 0.5);
+      vec2 adjacentX = cellBegin + vec2(dir.x * uInkCellSize, 0.0);
+      vec2 adjacentY = cellBegin + vec2(0.0, dir.y * uInkCellSize);
+      // Surface edges may touch another atlas tile; don't round those.
+      if (all(greaterThanEqual(adjacentX, vec2(0.0))) &&
+          all(lessThan(adjacentX, uSurfaceMeters)) &&
+          all(greaterThanEqual(adjacentY, vec2(0.0))) &&
+          all(lessThan(adjacentY, uSurfaceMeters))) {
+        vec2 sx = (adjacentX + min(adjacentX + vec2(uInkCellSize), uSurfaceMeters)) * 0.5;
+        vec2 sy = (adjacentY + min(adjacentY + vec2(uInkCellSize), uSurfaceMeters)) * 0.5;
+        float gx = texture2D(uInkAtlas, uAtlasRect.xy + sx / uSurfaceMeters * uAtlasRect.zw).g;
+        float gy = texture2D(uInkAtlas, uAtlasRect.xy + sy / uSurfaceMeters * uAtlasRect.zw).g;
+        if (gx < 0.01 && gy < 0.01) discard;
+      }
+    }
     vec3 n = normalize(uF4PaintPlane.xyz);
     vec3 vRaw = view_position - vWorldPos;
     float distanceToEye = max(length(vRaw), 0.001);
@@ -188,8 +211,28 @@ fn fragmentMain(input: FragmentInput) -> FragmentOutput {
     color = mix(uniform.uNeutralColor, teamColor * pigment, coverage) *
       worldPattern + vec3f(0.19, 0.22, 0.25) * wetGlint;
   }
-  // Same F4 wet-film expression as GLSL; ownership and coverage untouched.
+  // Same optical-only corner rounding and wet film as GLSL.
   if (f4Film) {
+    let cellSpan = max(cellEnd - cellBegin, vec2f(1e-5));
+    let cellFraction = clamp((local - cellBegin) / cellSpan, vec2f(0.0), vec2f(1.0));
+    let corner = min(cellFraction, vec2f(1.0) - cellFraction);
+    let radius = 0.32;
+    let arc = vec2f(radius) - corner;
+    if (all(arc > vec2f(0.0)) && dot(arc, arc) > radius * radius) {
+      let dir = sign(cellFraction - vec2f(0.5));
+      let adjacentX = cellBegin + vec2f(dir.x * uniform.uInkCellSize, 0.0);
+      let adjacentY = cellBegin + vec2f(0.0, dir.y * uniform.uInkCellSize);
+      if (all(adjacentX >= vec2f(0.0)) && all(adjacentX < uniform.uSurfaceMeters) &&
+          all(adjacentY >= vec2f(0.0)) && all(adjacentY < uniform.uSurfaceMeters)) {
+        let sx = (adjacentX + min(adjacentX + vec2f(uniform.uInkCellSize), uniform.uSurfaceMeters)) * 0.5;
+        let sy = (adjacentY + min(adjacentY + vec2f(uniform.uInkCellSize), uniform.uSurfaceMeters)) * 0.5;
+        let gx = textureSampleLevel(uInkAtlas, uInkAtlasSampler,
+          uniform.uAtlasRect.xy + sx / uniform.uSurfaceMeters * uniform.uAtlasRect.zw, 0.0).g;
+        let gy = textureSampleLevel(uInkAtlas, uInkAtlasSampler,
+          uniform.uAtlasRect.xy + sy / uniform.uSurfaceMeters * uniform.uAtlasRect.zw, 0.0).g;
+        if (gx < 0.01 && gy < 0.01) { discard; }
+      }
+    }
     var n = normalize(uniform.uF4PaintPlane.xyz);
     let vRaw = uniform.view_position - input.vWorldPos;
     let distanceToEye = max(length(vRaw), 0.001);
