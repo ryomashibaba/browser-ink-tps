@@ -9,15 +9,21 @@ export function weaponTexture(kind){
 
 // Reserve one voice for local controls without consuming damage reserves.
 export function voiceAdmission(active,priority){return Number.isInteger(active)&&active>=0&&active<(priority>=3?12:priority>=2?10:priority>=1?9:8);}
-// At the existing priority ceiling, one important voice may replace a
-// strictly lower-priority one. Never sacrifice equal/higher priority,
-// bypass a reserve, or allow an arbitrarily large wave of replacements.
-export function voiceReplacement(records,priority){
+// Directional cooldown buckets let opposite sides of a firefight be heard
+// together without giving each individual actor a cooldown slot.
+export function spatialVoiceKey(key,pan){
+ if(!key||key.startsWith('local-'))return key;
+ return key+':'+(pan<-.25?'left':pan>.25?'right':'center');
+}
+// Damage confirmations from native HP are foreground. With the same cap,
+// they may evict a field cue in the same band, never each other or a critical cue.
+export function voiceReplacement(records,priority,foreground=false){
  if(!Array.isArray(records)||!Number.isInteger(priority)||priority<2||priority>3||
     voiceAdmission(records.length,priority)||!voiceAdmission(records.length-1,priority))return null;
  let best=null;
  for(const r of records){
-  if(!r||r.finished||!Number.isInteger(r.priority)||r.priority<0||r.priority>=priority||
+  if(!r||r.finished||!Number.isInteger(r.priority)||r.priority<0||r.priority>priority||
+     r.priority===priority&&(!foreground||r.foreground)||
      !Number.isFinite(r.volume)||r.volume<=0)continue;
   if(!best||r.priority<best.priority||r.priority===best.priority&&r.volume<best.volume)best=r;
  }
@@ -73,10 +79,11 @@ export class F4AudioBus {
   if(![v.frequency,v.end,v.duration,v.volume,v.pan??0,v.cooldown??0].every(Number.isFinite)||v.duration<=.015||v.duration>.8||v.frequency<20||v.end<20||v.volume<=0||!Number.isInteger(v.priority)||v.priority<0||v.priority>3)return false;
   const now=ctx.currentTime;
   if(v.key&&now-(this.last.get(v.key)??-Infinity)<(v.cooldown??0))return false;
-  const victim=voiceAdmission(this.active,v.priority)?null:voiceReplacement([...this.live],v.priority);
+  const foreground=v.priority===2&&(v.key==='local-hit'||v.key==='local-hurt');
+  const victim=voiceAdmission(this.active,v.priority)?null:voiceReplacement([...this.live],v.priority,foreground);
   if(!voiceAdmission(this.active,v.priority)&&!victim)return false;
   const nodes=[],sources=[];let pending=0;
-  const record={bus:this,ctx,nodes,sources,finished:false,priority:v.priority,volume:v.volume+(v.texture?.volume??0)};
+  const record={bus:this,ctx,nodes,sources,finished:false,priority:v.priority,foreground,volume:v.volume+(v.texture?.volume??0)};
   const release=()=>{if(!record.finished&&--pending===0)finishVoice(record);};
   const connectSource=(node,output,duration)=>{sources.push(node);node.connect(output);node.onended=release;pending++;node.start(now);node.stop(now+duration+.012);};
   try{

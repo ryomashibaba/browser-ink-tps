@@ -106,6 +106,17 @@ export class PlayerInput {
     this.secondaryPressedQueued=false;
   }
 
+  /** Modifiers can first appear on a release or mouse motion when the
+   * browser consumes their keydown. Such an event cancels, never throws
+   * or flushes a buffered attack. Do not consume events after lock loss. */
+  private cancelF4ModifiedRelease(event:{altKey:boolean;ctrlKey:boolean;metaKey:boolean}):boolean{
+    if(!this.f4ProvisionalControls||!this.sourceLiveInputGuardsEnabled||
+       !this.sourceLiveInputAvailable||!(event.altKey||event.ctrlKey||event.metaKey))
+      return false;
+    this.cancelSourceShortcutInputs();
+    return true;
+  }
+
   public constructor(
     private readonly canvas: HTMLCanvasElement,
     private readonly deterministicQaEnabled = false,
@@ -189,7 +200,8 @@ export class PlayerInput {
       }
     });
     window.addEventListener('keyup', (event) => {
-      if(this.f4ProvisionalControls&&this.combatInputActive&&event.code==='KeyF'&&
+      if(!this.cancelF4ModifiedRelease(event)&&this.f4ProvisionalControls&&
+         this.combatInputActive&&event.code==='KeyF'&&
          this.sourceLiveInputAvailable&&this.keys.has('KeyF'))this.f4SubReleasedQueued=true;
       this.keys.delete(event.code);
       this.sourcePrestartHeldKeys.delete(event.code);
@@ -264,6 +276,7 @@ export class PlayerInput {
     canvas.addEventListener('contextmenu', (event) => event.preventDefault());
 
     const releaseFire = (event: PointerEvent): void => {
+      if(event.pointerType==='mouse'&&this.cancelF4ModifiedRelease(event))return;
       this.reconcileF4MouseReleases(event);
       if (event.button === 0) this.fire = false;
       if (event.button === 2) this.secondary = false;
@@ -272,6 +285,7 @@ export class PlayerInput {
     document.addEventListener('pointerup', releaseFire);
     // Mouse chords report intermediate button edges on pointermove.
     canvas.addEventListener('pointermove', (event) => {
+      if(event.pointerType==='mouse'&&this.cancelF4ModifiedRelease(event))return;
       this.reconcileF4MouseReleases(event);
       if (!this.sourceLiveInputGuardsEnabled || event.pointerType !== 'mouse' ||
           (event.button !== 0 && event.button !== 2)) return;

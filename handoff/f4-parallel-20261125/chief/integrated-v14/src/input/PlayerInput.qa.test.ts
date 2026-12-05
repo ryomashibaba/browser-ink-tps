@@ -812,3 +812,42 @@ test.each(['tap','hold','cancel','not-active','input-closed'] as const)(
   expect(commit).toHaveBeenCalledTimes(1);expect(swing).not.toHaveBeenCalled();
   expect(player.requestWeaponDodge).not.toHaveBeenCalled();
  });
+
+test.each(['pointermove','pointerup'])('native F4 cancels combat on modified %s even after a missed modifier keydown',(kind)=>{
+ const {input,emit}=lockedInput();
+ Object.defineProperty(document,'hasFocus',{value:()=>true});
+ input.setSourcePrestartMovementBlocked(true);
+ input.setSourcePrestartMovementBlocked(false);
+ input.enableF4ProvisionalControls();
+ emit('window','keydown',{code:'KeyW'});
+ emit('canvas','pointerdown',{button:0,buttons:1,pointerType:'mouse'});
+ emit('canvas','pointermove',{button:2,buttons:3,pointerType:'mouse'});
+ expect([input.fireHeld,input.secondaryHeld]).toEqual([true,true]);
+ emit(kind==='pointerup'?'window':'canvas',kind,
+  {button:kind==='pointerup'?2:-1,buttons:kind==='pointerup'?1:3,pointerType:'mouse',ctrlKey:true});
+ expect(input.consumeF4CombatCancellation()).toBe(3);
+ expect([input.fireHeld,input.secondaryHeld,input.consumePrimaryPressed(),
+  input.consumeSecondaryPressed(),input.consumeMoveAxesForPlayerTick().y])
+  .toEqual([false,false,false,false,0]);
+ // An unmodified move with held buttons cannot invent fresh presses.
+ emit('canvas','pointermove',{button:-1,buttons:3,pointerType:'mouse'});
+ expect([input.fireHeld,input.secondaryHeld]).toEqual([false,false]);
+ emit('canvas','pointerdown',{button:0,buttons:1,pointerType:'mouse'});
+ expect(input.consumePrimaryPressed()).toBe(true);
+});
+
+test('native F4 does not turn a shortcut-modified F release into a charged throw',()=>{
+ const {input,emit}=lockedInput();
+ Object.defineProperty(document,'hasFocus',{value:()=>true});
+ input.setSourcePrestartMovementBlocked(true);
+ input.setSourcePrestartMovementBlocked(false);
+ input.enableF4ProvisionalControls();
+ emit('window','keydown',{code:'KeyF'});
+ expect(input.consumeSubPressed()).toBe(true);
+ emit('window','keyup',{code:'KeyF',altKey:true});
+ expect([input.consumeF4CombatCancellation(),input.consumeF4SubReleased(),input.subHeld])
+  .toEqual([3,false,false]);
+ emit('window','keydown',{code:'KeyF'});
+ emit('window','keyup',{code:'KeyF'});
+ expect([input.consumeSubPressed(),input.consumeF4SubReleased()]).toEqual([true,true]);
+});

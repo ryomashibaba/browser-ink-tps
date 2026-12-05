@@ -66,19 +66,25 @@ it('ordinary shooter sight and stage prediction follow real fractional ink payme
   expect(trajectory).toHaveBeenCalledTimes(2);
   actorId='B2';
   hud.refreshF4CombatReticle();
-  expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
+  expect(crosshair.dataset.combatCue).toBe('NEUTRAL');
   expect(trajectory).toHaveBeenCalledTimes(2);
   actorId='B1';
   aimZ=6;
   hud.refreshF4CombatReticle();
-  expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
+  expect(crosshair.dataset.combatCue).toBe('NEUTRAL');
   expect(trajectory).toHaveBeenCalledTimes(2);
   actorUnlock.set('human',clock.nextTick+1);
   hud.refreshF4CombatReticle();
   expect(crosshair.dataset.combatCue).toBe('NEUTRAL');
   clock.tick++; // Recovery owns the current rendered tick, not the next shot.
   hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('NEUTRAL');
+  expect(trajectory).toHaveBeenCalledTimes(2);
+  clock.tick+=5;
+  wouldBlock=false;
+  hud.refreshF4CombatReticle();
   expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
+  expect(trajectory).toHaveBeenCalledTimes(3);
   // Fresh hit feedback cannot lose to the preceding splat's longer TTL;
   // the native reticle falls back to the actual aim after its own timeout.
   wouldBlock=false;

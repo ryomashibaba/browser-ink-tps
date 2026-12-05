@@ -5,7 +5,7 @@ import type { WeaponClass, WeaponProfile } from '../weapons/WeaponCatalog';
 import {chooseSlot,droplet,pose,particleBudget} from './F4FeedbackMotion.mjs';
 import {spatial,eventTone} from './F4SpatialAudio.mjs';
 import {sourceShotTone,type SourceCue} from '../audio/SourcePracticeAudio';
-import {f4AudioBus,weaponTexture,type F4Texture} from './F4AudioBus.mjs';
+import {f4AudioBus,spatialVoiceKey,weaponTexture,type F4Texture} from './F4AudioBus.mjs';
 
 type FxMode = 'BURST' | 'FUSE' | 'DROP' | 'FLASH' | 'BEAM';
 
@@ -702,7 +702,7 @@ export class GameFeedback {
       let attenuation=1,pan=0;
       if(position&&this.listener)[attenuation,pan]=spatial(...this.listener,position.x,position.y,position.z);
       if(attenuation<.015)return false;
-      return f4AudioBus(this.canvas).play({frequency,end:Math.max(20,frequency*endFrequencyMultiplier),duration,volume:gainValue*attenuation,wave:type,priority,pan,texture:texture?{...texture,volume:texture.volume*attenuation}:undefined,key,cooldown:priority>=2?.025:.018});
+      return f4AudioBus(this.canvas).play({frequency,end:Math.max(20,frequency*endFrequencyMultiplier),duration,volume:gainValue*attenuation,wave:type,priority,pan,texture:texture?{...texture,volume:texture.volume*attenuation}:undefined,key:position&&this.listener?spatialVoiceKey(key,pan):key,cooldown:priority>=2?.025:.018});
     }
     const audio = this.audio;
     if (!audio || audio.state !== 'running') return false;

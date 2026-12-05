@@ -9266,16 +9266,16 @@ export class UndertowF3PlayablePreviewApp{
   const shooterCover=!!(target&&aimPoint&&envelope&&!nearBarrelBlocked&&
    profile.weaponClass==='SHOOTER'&&profile.shooter&&!twin);
   if(!shooterCover)this.f4ShooterCoverSample=null;
-  const trajectoryBlocked=shooterCover&&!!envelope&&!!aimPoint&&!!target&&
-   this.f4ShooterCameraCover(tick,body,originalMuzzle,aimPoint,forward,envelope,target.id);
-  const barrelBlocked=nearBarrelBlocked||trajectoryBlocked||!!(envelope?.exactRange&&target&&aimPoint&&
+  const trajectoryCover=shooterCover&&envelope&&aimPoint&&target
+   ?this.f4ShooterCameraCover(tick,body,originalMuzzle,aimPoint,forward,envelope,target.id):false;
+  const barrelBlocked=nearBarrelBlocked||trajectoryCover===true||!!(envelope?.exactRange&&target&&aimPoint&&
    this.projectiles.f4RailAimStageBlocked(muzzle,aimPoint,forward));
   const visibleForCue=!!target&&!twinSpecialAim&&(!this.f4ProvisionalTurfEnabled||this.f4SpecialProbe||playableAim);
   const cue=f4AimCue({splat:splatAge<18,hit:hitAge<8,
    blocked:barrelBlocked,visible:visibleForCue,guarded:playableAim&&target?.guarded===true,
    distance:target&&aimPoint?muzzle.distance(aimPoint):null,
    range:envelope?.range??null,exactRange:envelope?.exactRange??false,
-   charging:envelope?.charging,lowInk});
+   charging:envelope?.charging,lowInk,coverPending:trajectoryCover===null});
   this.refreshF4PredictedStageMarker(playableAim&&!lowInk&&!!aimPoint&&!target&&!barrelBlocked,
    tick,body,originalMuzzle,aimPoint,forward,envelope);
   if(cross.dataset.combatCue===cue)return;
@@ -9287,7 +9287,7 @@ export class UndertowF3PlayablePreviewApp{
    cue==='OUT_OF_RANGE'||cue==='DISTANT_TARGET'||cue==='CHARGING'?'#a7b6c2':cue==='HIT'?'#fff':'#e9fdff';
  }
  private f4ShooterCameraCover(tick:number,body:Vec3,muzzle:Vec3,target:Vec3,forward:Vec3,
-  envelope:ReturnType<ProjectileSystem['f4MainAimEnvelope']>,actorId:string):boolean{
+  envelope:ReturnType<ProjectileSystem['f4MainAimEnvelope']>,actorId:string):boolean|null{
   const pose={tick,weapon:this.projectiles.currentPlayerWeapon.id,ordinal:envelope.ordinal,
    grounded:this.stats.playerGrounded,origin:muzzle.toArray(),target:target.toArray(),
    forward:forward.toArray(),charge:envelope.charge};
@@ -9299,7 +9299,9 @@ export class UndertowF3PlayablePreviewApp{
     blocked:this.projectiles.f4ShooterAimStageBlocked(body,muzzle,target,forward)};
   }
   const seen=this.f4ShooterCoverSample;
-  return !!seen&&seen.actorId===actorId&&seen.blocked&&f4AimSampleUsable(seen.pose,pose);
+  // An invalidated sample proves neither a covered nor an open shot.
+  // Let the reticle stay neutral until the bounded next sample.
+  return seen&&seen.actorId===actorId&&f4AimSampleUsable(seen.pose,pose)?seen.blocked:null;
  }
  private refreshF4PredictedStageMarker(enabled:boolean,tick:number,body:Vec3,muzzle:Vec3,
   aim:Vec3|null,forward:Vec3,envelope:ReturnType<ProjectileSystem['f4MainAimEnvelope']>|null):void{
