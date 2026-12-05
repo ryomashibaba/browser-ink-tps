@@ -7,8 +7,8 @@ import {combatCueScale,chooseSlot} from './F4FeedbackMotion.mjs';
 
 function harness(f4Presentation=true){
  const spawnFx=vi.fn<(...args:unknown[])=>void>(),spray=vi.fn(),playTone=vi.fn(()=>false);
- const feedback=Object.assign(Object.create(GameFeedback.prototype) as GameFeedback,
-  {f4Presentation,spawnFx,spray,playTone});
+ const feedback=Object.assign(Object.create(GameFeedback.prototype) as object,
+  {f4Presentation,spawnFx,spray,playTone}) as unknown as GameFeedback;
  const at=new Vec3(1,2,3);
  const profile={fxScale:1,audioPitch:1,weaponClass:'SHOOTER'} as WeaponProfile;
  return {feedback,spawnFx,spray,playTone,at,profile};
