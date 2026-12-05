@@ -7,6 +7,14 @@ import {b389NativeBootWeapon} from './B389NativeSourceRoundReplay';
 
 /** Shared SOURCE-only human weapon preference. Never stores game state. */
 export const SOURCE_PLAY_WEAPON_STORAGE_KEY='t21-source-weapon-selection-v1';
+/** Preserve the current valid selection if a restored page cannot re-read storage. */
+export function sourcePlayReadWeaponSelection(storage:Pick<Storage,'getItem'>|null,fallback:WeaponId=DEFAULT_WEAPON_ID):WeaponId{
+ if(!storage)return fallback;
+ try{
+  const stored=storage.getItem(SOURCE_PLAY_WEAPON_STORAGE_KEY);
+  return stored&&WEAPON_ORDER.includes(stored as WeaponId)?stored as WeaponId:fallback;
+ }catch{return fallback;}
+}
 export function sourcePlayStoreWeaponSelection(
  storage:Pick<Storage,'setItem'>|null,weaponId:string
 ):boolean{

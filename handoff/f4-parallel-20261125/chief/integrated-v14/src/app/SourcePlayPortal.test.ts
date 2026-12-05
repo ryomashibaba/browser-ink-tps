@@ -7,7 +7,7 @@ import {sourcePlayPortalDestinations,sourcePlayWeaponModeDestinations,
  sourceFinishedReplayAction,sourceFinishedReplayHref,
  f4OriginalLocalFinishedReplayEligible,
  f4OriginalLocalReplayHotkeyEligible,
- sourcePlayStoreWeaponSelection,SOURCE_PLAY_WEAPON_STORAGE_KEY,
+ sourcePlayReadWeaponSelection,sourcePlayStoreWeaponSelection,SOURCE_PLAY_WEAPON_STORAGE_KEY,
  sourceCanonicalPlayableMode,sourceHumanFullRoundPrestartGuard,
  sourceFreshSelectedModeHref,
  sourceCoopPracticeFreshReplayHref,sourcePausedFreshRoundHref,
@@ -840,4 +840,21 @@ describe('live F4 original and whole-mesh replay authority',()=>{
     expect(sourceReplayHotkeyAction({...evidence,...change})).toBe('BLOCK');
   });
  }
+});
+
+describe('SOURCE portal weapon selection after browser back restoration',()=>{
+ it('rebuilds every actual route from the newly stored replay weapon',()=>{
+  const map=new Map<string,string>();
+  const stored={getItem:(key:string)=>map.get(key)??null,
+    setItem:(key:string,value:string)=>{map.set(key,value);}};
+  expect(sourcePlayReadWeaponSelection(stored,'needle-smg')).toBe('needle-smg');
+  expect(sourcePlayStoreWeaponSelection(stored,'canopy-guard')).toBe(true);
+  const next=sourcePlayReadWeaponSelection(stored,'needle-smg');
+  expect(next).toBe('canopy-guard');
+  const routes=sourcePlayWeaponModeDestinations('https://example.org/browser-ink-tps/play-source.html',next);
+  for(const href of Object.values(routes))expect(b389NativeBootWeapon(new URL(href).searchParams)).toBe('canopy-guard');
+  map.set(SOURCE_PLAY_WEAPON_STORAGE_KEY,'not-a-real-weapon');
+  expect(sourcePlayReadWeaponSelection(stored,'needle-smg')).toBe('needle-smg');
+  expect(sourcePlayReadWeaponSelection({getItem:()=>{throw Error('blocked');}},'needle-smg')).toBe('needle-smg');
+ });
 });

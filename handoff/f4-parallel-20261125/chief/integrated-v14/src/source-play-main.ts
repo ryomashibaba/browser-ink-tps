@@ -1,6 +1,6 @@
 import {readSourceCameraPreferences,writeSourceCameraPreferences,
  type SourceCameraPreferences} from './camera/SourceCameraPreferences';
-import {sourcePlayWeaponModeDestinations,SOURCE_PLAY_WEAPON_STORAGE_KEY,
+import {sourcePlayWeaponModeDestinations,sourcePlayReadWeaponSelection,
  sourcePlayStoreWeaponSelection} from './app/SourcePlayPortal';
 import {WEAPON_ORDER,WEAPON_PROFILES,DEFAULT_WEAPON_ID,
  type WeaponId} from './weapons/WeaponCatalog';
@@ -42,20 +42,25 @@ try{
  };
  // Persist only a player-chosen safe 12-weapon SOURCE loadout.
  // Unknown/blocked storage cannot introduce unapproved weapon IDs.
- const sourceWeaponStorageKey=SOURCE_PLAY_WEAPON_STORAGE_KEY;
- let remembered:WeaponId=DEFAULT_WEAPON_ID;
- try{
-  const stored=window.localStorage.getItem(sourceWeaponStorageKey);
-  if(stored&&WEAPON_ORDER.includes(stored as WeaponId))
-   remembered=stored as WeaponId;
- }catch{/* Private browsing may block storage. */}
- weaponChoice.value=remembered;
+ const restoreStartWeapon=()=>{
+  const current=WEAPON_ORDER.includes(weaponChoice.value as WeaponId)?
+   weaponChoice.value as WeaponId:DEFAULT_WEAPON_ID;
+  let storage:Storage|null=null;
+  try{storage=window.localStorage;}catch{/* Private browser storage can be blocked. */}
+  weaponChoice.value=sourcePlayReadWeaponSelection(storage,current);
+  updateStartWeapon();
+ };
+ restoreStartWeapon();
+ // Back can restore this document without executing the module. Replay on
+ // the game page may have persisted a different weapon since this was cached.
+ window.addEventListener('pageshow',event=>{
+  if(event.persisted)restoreStartWeapon();
+ });
  weaponChoice.addEventListener('change',()=>{
   updateStartWeapon();
   try{sourcePlayStoreWeaponSelection(window.localStorage,weaponChoice.value);}
   catch{/* Still applies to the next game without persistence. */}
  });
- updateStartWeapon();
  circuit.dataset.sourceAuthority='25/17/26/0';
  combat.dataset.sourceAuthority='25/17/26/0';
  coop.dataset.sourceAuthority='25/17/26/0';
