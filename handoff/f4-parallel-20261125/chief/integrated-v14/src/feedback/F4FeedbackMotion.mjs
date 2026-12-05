@@ -47,3 +47,18 @@ export function pose(x,y,z,vx,vy,vz,t,duration,size){
    default:return [3,.065,1.15,.85,.19];
   }
  }
+
+// Render-only envelopes for verified combat cues; no new entities or materials.
+export function combatCueScale(mode,progress,base){
+ const p=Number.isFinite(progress)?Math.max(0,Math.min(1,progress)):0;
+ const b=Number.isFinite(base)?Math.max(0,base):0;
+ if(mode==='HIT'){
+  const pulse=p<.18?.75+1.25*p/.18:2*(1-p)/.82;
+  return [b*pulse,b*pulse*1.45,b*pulse];
+ }
+ if(mode==='SPLAT'){
+  const burst=p<.32?.75+2.05*p/.32:2.8*(1-p)/.68;
+  return [b*burst,b*burst*(.95-.48*p),b*burst];
+ }
+ return [b,b,b];
+}

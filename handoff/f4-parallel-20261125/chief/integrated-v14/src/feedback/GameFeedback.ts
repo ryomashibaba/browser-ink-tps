@@ -2,12 +2,12 @@ import { Color, Entity, StandardMaterial, Vec3, type AppBase } from 'playcanvas'
 import { GAME_CONFIG } from '../config/game/gameConfig';
 import { Team } from '../ink/types';
 import type { WeaponClass, WeaponProfile } from '../weapons/WeaponCatalog';
-import {chooseSlot,droplet,pose,particleBudget,dropletVariation,dropletShape,impactSpray} from './F4FeedbackMotion.mjs';
+import {chooseSlot,droplet,pose,particleBudget,dropletVariation,dropletShape,impactSpray,combatCueScale} from './F4FeedbackMotion.mjs';
 import {spatial,eventTone} from './F4SpatialAudio.mjs';
 import {sourceShotTone,type SourceCue} from '../audio/SourcePracticeAudio';
 import {f4AudioBus,spatialVoiceKey,weaponTexture,type F4Texture} from './F4AudioBus.mjs';
 
-type FxMode = 'BURST' | 'FUSE' | 'DROP' | 'FLASH' | 'BEAM';
+type FxMode = 'BURST' | 'FUSE' | 'DROP' | 'FLASH' | 'BEAM' | 'HIT' | 'SPLAT';
 
 interface FxSlot {
   entity: Entity;
@@ -137,6 +137,8 @@ export class GameFeedback {
         slot.entity.setPosition(x,y,z);
         slot.entity.setLocalEulerAngles(rx,0,rz);
         slot.entity.setLocalScale(s,s*stretch,s);
+      } else if(slot.mode==='HIT'||slot.mode==='SPLAT'){
+        slot.entity.setLocalScale(...combatCueScale(slot.mode,progress,slot.baseScale));
       } else if(slot.mode==='FLASH'){
         const scale=slot.baseScale*Math.max(0,1-progress)*(.85+.15*(1-progress));
         slot.entity.setLocalScale(scale,scale,scale);
@@ -278,9 +280,16 @@ export class GameFeedback {
   ):void {
     // Confirmed HP loss outranks decorative particles. Keep the central cue
     // visible even when a preceding explosion filled the shared FX pool.
-    this.spawnFx(team,at,0.18*profile.fxScale,0.19,'BURST',4);
-    this.spawnFx(team,at.clone().add(new Vec3(0,0.19,0)),
-      0.085*profile.fxScale,0.13,'BURST',2,true);
+    if(this.f4Presentation){
+      // Prioritize the bright verified-hit cue, rather than a terrain-like burst.
+      this.spawnFx(team,at,Math.min(.27,0.15*profile.fxScale),0.17,'HIT',4,true);
+      this.spawnFx(team,at.clone().add(new Vec3(0,0.19,0)),
+        0.085*profile.fxScale,0.13,'BURST',2);
+    }else{
+      this.spawnFx(team,at,0.18*profile.fxScale,0.19,'BURST',4);
+      this.spawnFx(team,at.clone().add(new Vec3(0,0.19,0)),
+        0.085*profile.fxScale,0.13,'BURST',2,true);
+    }
     this.spray(team,at,4,.075,1.7,1.3,.23,2);
     if(this.playTone(660*profile.audioPitch,0.024,0.06,'sine',1.05,2,this.f4Presentation?undefined:at,undefined,'local-hit')&&this.f4Presentation)this.handledCues.add('CPU_HIT');
   }
@@ -292,7 +301,7 @@ export class GameFeedback {
   ):void{
     if(!Number.isFinite(actualHpLoss)||actualHpLoss<=0)return;
     const intensity=Math.min(1,actualHpLoss/65);
-    this.spawnFx(attacker,contact,0.15+intensity*0.09,0.18,'BURST',4);
+    this.spawnFx(attacker,contact,0.15+intensity*0.09,0.18,this.f4Presentation?'HIT':'BURST',4);
     this.spawnFx(attacker,contact.clone().add(new Vec3(0,0.26,0)),
       0.07+intensity*0.06,0.13,'BURST',2,true);
     if(this.playTone(260-intensity*75,0.024,0.075,'triangle',0.88,2,this.f4Presentation?undefined:contact,undefined,'local-hurt')&&this.f4Presentation)this.handledCues.add('HURT');
@@ -405,7 +414,7 @@ export class GameFeedback {
   }
 
   public splat(team: Team.A | Team.B, position: Vec3,local=false): void {
-    this.spawnFx(team, position, 0.36, 0.32,'BURST',local?4:3);
+    this.spawnFx(team, position, 0.36, 0.32,this.f4Presentation?'SPLAT':'BURST',local?4:3);
     this.spray(team,position,10,.14,3.4,2.7,.42,2);
     if(this.playTone(82, 0.055, 0.16, 'sawtooth', 0.42,local?3:2,local?undefined:position,{volume:.04,lowpassHz:820},local?'local-splat':'remote-splat')&&this.f4Presentation&&local)this.handledCues.add('SPLAT');
   }
@@ -684,7 +693,8 @@ export class GameFeedback {
     slot.beamLength=undefined;
     if(this.f4Presentation)slot.entity.setLocalEulerAngles(0,0,0);
     slot.entity.setPosition(position);
-    slot.entity.setLocalScale(baseScale, baseScale, baseScale);
+    if(mode==='HIT'||mode==='SPLAT')slot.entity.setLocalScale(...combatCueScale(mode,0,baseScale));
+    else slot.entity.setLocalScale(baseScale, baseScale, baseScale);
     slot.entity.enabled = true;
     return slot;
   }
