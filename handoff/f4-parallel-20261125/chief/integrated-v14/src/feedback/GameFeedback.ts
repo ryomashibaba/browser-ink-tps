@@ -2,7 +2,7 @@ import { Color, Entity, StandardMaterial, Vec3, type AppBase } from 'playcanvas'
 import { GAME_CONFIG } from '../config/game/gameConfig';
 import { Team } from '../ink/types';
 import type { WeaponClass, WeaponProfile } from '../weapons/WeaponCatalog';
-import {chooseSlot,droplet,pose,particleBudget} from './F4FeedbackMotion.mjs';
+import {chooseSlot,droplet,pose,particleBudget,dropletVariation,dropletShape,impactSpray} from './F4FeedbackMotion.mjs';
 import {spatial,eventTone} from './F4SpatialAudio.mjs';
 import {sourceShotTone,type SourceCue} from '../audio/SourcePracticeAudio';
 import {f4AudioBus,spatialVoiceKey,weaponTexture,type F4Texture} from './F4AudioBus.mjs';
@@ -133,7 +133,10 @@ export class GameFeedback {
       if(slot.mode==='DROP'&&slot.motion){
         const m=slot.motion;
         const [x,y,z,s]=pose(m.x,m.y,m.z,m.vx,m.vy,m.vz,slot.duration-slot.ttl,slot.duration,slot.baseScale);
-        slot.entity.setPosition(x,y,z);slot.entity.setLocalScale(s,s*1.25,s);
+        const [stretch,rx,rz]=dropletShape(m.vx,m.vy,m.vz,slot.duration-slot.ttl);
+        slot.entity.setPosition(x,y,z);
+        slot.entity.setLocalEulerAngles(rx,0,rz);
+        slot.entity.setLocalScale(s,s*stretch,s);
       } else if(slot.mode==='FLASH'){
         const scale=slot.baseScale*Math.max(0,1-progress)*(.85+.15*(1-progress));
         slot.entity.setLocalScale(scale,scale,scale);
@@ -262,7 +265,10 @@ export class GameFeedback {
     profile: WeaponProfile
   ): void {
     this.spawnFx(team, position, 0.11 * profile.fxScale, 0.14);
-    this.spray(team,position,3,.065*profile.fxScale,1.15,.85,.19,0);
+    if(this.f4Presentation){
+      const [count,size,speed,up,ttl]=impactSpray(profile.weaponClass);
+      this.spray(team,position,count,size*profile.fxScale,speed,up,ttl,0);
+    }
     this.playTone(118 * profile.audioPitch, 0.018, 0.055, 'triangle', 0.72,0,position,{volume:.022,lowpassHz:950},'impact');
   }
 
@@ -644,8 +650,9 @@ export class GameFeedback {
     if(count<=0)return;
     this.phase=(this.phase+2.399963229728653)%(2*Math.PI);
     for(let i=0;i<count;i++){
-      const [vx,vy,vz]=droplet(i,count,this.phase,speed,up);
-      const slot=this.spawnFx(team,at,size,ttl,'DROP',priority);
+      const [sizeFactor,speedFactor]=dropletVariation(i);
+      const [vx,vy,vz]=droplet(i,count,this.phase,speed*speedFactor,up*speedFactor);
+      const slot=this.spawnFx(team,at,size*sizeFactor,ttl,'DROP',priority);
       if(!slot)break;
       slot.motion={x:at.x,y:at.y,z:at.z,vx,vy,vz};
     }

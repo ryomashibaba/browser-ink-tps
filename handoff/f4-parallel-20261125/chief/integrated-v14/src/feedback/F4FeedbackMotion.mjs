@@ -23,3 +23,27 @@ export function pose(x,y,z,vx,vy,vz,t,duration,size){
  const remaining=Math.max(0,Math.min(1,1-t/duration));
  return [x+vx*t,y+vy*t-3.2*t*t,z+vz*t,size*remaining*(1.35-.35*remaining)];
 }
+
+ // Deterministic presentation-only variation; not gameplay randomness.
+ export function dropletVariation(index){
+  return [0.78+(index%4)*0.14,0.82+((index*3)%5)*0.09];
+ }
+ // Elongate along the instantaneous ballistic tangent, round at the apex.
+ // Euler convention is Rz*Ry*Rx, matching the PlayCanvas local rotation.
+ export function dropletShape(vx,vy,vz,t){
+  const y=vy-6.4*t, speed=Math.hypot(vx,y,vz);
+  if(!Number.isFinite(speed)||speed<1e-5)return [1,0,0];
+  const stretch=1+Math.min(1.2,speed*.32);
+  return [stretch,Math.asin(Math.max(-1,Math.min(1,vz/speed)))*180/Math.PI,
+   Math.atan2(-vx,y)*180/Math.PI];
+ }
+ // Impact scale describes art only. The same real collision remains the trigger.
+ export function impactSpray(kind){
+  switch(kind){
+   case 'BLASTER': return [5,.080,1.8,1.4,.24];
+   case 'ROLLER': case 'BRUSH': case 'SLOSHER': case 'SPLATANA': return [4,.075,1.5,1.25,.23];
+   case 'CHARGER': case 'STRINGER': return [3,.055,1.9,.95,.20];
+   case 'SPLATLING': case 'DUALIES': return [2,.052,1.25,.8,.16];
+   default:return [3,.065,1.15,.85,.19];
+  }
+ }
