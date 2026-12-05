@@ -1220,7 +1220,9 @@ export class ProjectileSystem {
     if(!path)return 'UNAVAILABLE';
     if(path.status==='ACTOR_OR_GUARD_FIRST'){
       if('actorId' in path&&path.actorId===targetId)return 'TARGET';
-      if('guardOwner' in path&&path.guardOwner===targetId)return 'GUARD';
+      // A separate enemy's carried or deployed canopy still blocks
+      // this shot before the camera-selected body.
+      if('guardOwner' in path&&path.guardOwner)return 'GUARD';
       return 'NO_CONTACT';
     }
     if(path.status==='STAGE_CONTACT'&&path.traveled<=

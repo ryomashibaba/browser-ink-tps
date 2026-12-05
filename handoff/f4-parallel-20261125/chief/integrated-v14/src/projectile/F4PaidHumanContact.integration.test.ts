@@ -14,7 +14,7 @@ import { undertowT21dConnectivityQaStage } from '../stage/undertow/UndertowSpill
 
 beforeAll(async()=>{await RAPIER.init();});
 
-it.each(['clear','covered','behind','unrejoined','ally','dry','front-guard','rear-guard'] as const)(
+it.each(['clear','covered','behind','unrejoined','ally','dry','front-guard','rear-guard','other-guard'] as const)(
  'paid human Pulse resolves real current-life combat in a %s fixture',kind=>{
  const world=new RAPIER.World({x:0,y:0,z:0});
  try {
@@ -37,8 +37,12 @@ it.each(['clear','covered','behind','unrejoined','ally','dry','front-guard','rea
   const bot={id:'B1',team:kind==='ally'?Team.A:Team.B,position:new Vec3(0,0,3.2),
    mobilityState:'GROUND',lifeState:'ACTIVE',hp:100,weaponGuarding:guarding,weaponId:guarding?'canopy-guard':'pulse-sprayer',
    weaponGuardHp:200,weaponGuardBreakSeconds:0,weaponFacing:new Vec3(0,0,kind==='rear-guard'?1:-1)};
+  // The camera-selected target is B1. A different opponent's front
+  // canopy enters the actual muzzle path in front of it.
+  const intervening=kind==='other-guard'?{...bot,id:'B2',position:new Vec3(0,0,2.1),
+   weaponGuarding:true,weaponId:'canopy-guard'}:null;
   const cpu=Object.assign(Object.create(CpuAgentSystem.prototype),{
-   bots:[bot],stats,stage,phase14qF2RecoverableSteps:true,f4WholeNavigation:true,
+   bots:intervening?[bot,intervening]:[bot],stats,stage,phase14qF2RecoverableSteps:true,f4WholeNavigation:true,
    f4ZipRecovery:new Map(),
    f3dSourceGoals:{isLiveRejoinedSourceCpu:()=>kind!=='unrejoined'}
   }) as CpuAgentSystem;
@@ -61,7 +65,7 @@ it.each(['clear','covered','behind','unrejoined','ally','dry','front-guard','rea
   expect(aimBlocked).toBe(kind==='covered');
   const selected=projectiles.f4ShooterAimContact(body,raw,target,new Vec3(0,0,1),'B1');
   expect(selected).toBe(kind==='covered'?'BLOCKED':
-   kind==='unrejoined'||kind==='ally'?'NO_CONTACT':kind==='front-guard'?'GUARD':'TARGET');
+   kind==='unrejoined'||kind==='ally'?'NO_CONTACT':kind==='front-guard'||kind==='other-guard'?'GUARD':'TARGET');
   if(kind==='clear'){
    const wrongActor=projectiles.f4ShooterAimContact(body,raw,target,new Vec3(0,0,1),'B2');
    expect(wrongActor).toBe('NO_CONTACT');
@@ -89,6 +93,10 @@ it.each(['clear','covered','behind','unrejoined','ally','dry','front-guard','rea
   else expect(bot.hp).toBe(100);
   if(kind==='front-guard')expect(bot.weaponGuardHp).toBeLessThan(200);
   else expect(bot.weaponGuardHp).toBe(200);
+  if(intervening){
+   expect(intervening.hp).toBe(100);
+   expect(intervening.weaponGuardHp).toBeLessThan(200);
+  }
   if(kind==='covered')expect(feedback.impact).toHaveBeenCalledTimes(1);
   expect(projectiles.f4RealPhysicalHitFeedbackSnapshot().scoreablePromotions).toBe(0);
  }finally{vi.restoreAllMocks();world.free();}
