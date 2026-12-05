@@ -41,7 +41,7 @@ function respawnHud() {
     splats++;
     app.refreshF4CombatReticle();
   };
-  return { app, clock, confirmation, crosshair, document, trade };
+  return { app, clock, confirmation, crosshair, document, stats, trade };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -61,6 +61,22 @@ describe('F4 live Turf combat confirmation', () => {
     expect(confirmation).toEqual({ hidden: true, textContent: '' });
   });
 
+  it('shows the latest native hit after a previous splat without replaying the old result', () => {
+    const { app, clock, stats, confirmation, trade } = respawnHud();
+    trade();
+    clock.tick += 7;
+    stats.humanCpuDirectHits++;
+    app.refreshF4CombatReticle();
+    expect(confirmation).toEqual({ hidden: false, textContent: 'HIT' });
+
+    clock.tick += 27;
+    app.refreshF4CombatReticle();
+    expect(confirmation).toEqual({ hidden: true, textContent: '' });
+
+    // A hit and a splat in the same fixed tick are one stronger result.
+    trade();
+    expect(confirmation).toEqual({ hidden: false, textContent: 'ENEMY SPLATTED' });
+  });
   it('clears the confirmation on lock loss without replaying it on resume', () => {
     const { app, confirmation, document, trade } = respawnHud();
     trade();

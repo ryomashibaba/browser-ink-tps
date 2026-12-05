@@ -15,6 +15,7 @@ it('ordinary shooter sight and stage prediction follow real fractional ink payme
  const resources=new PlayerResources(stats);
  const profile=weaponProfile('pulse-sprayer',true);
  let enemy=true, wouldBlock=false, aimZ=4, actorId='B1';
+ let attributedSplats=0;
  const clock={tick:20,get nextTick(){return this.tick+1;}};
  const actorUnlock=new Map<string,number>();
  const special=Object.assign(Object.create(F4SpecialRuntime.prototype),{active:new Map(),actorUnlock,
@@ -27,7 +28,7 @@ it('ordinary shooter sight and stage prediction follow real fractional ink payme
   f4SpecialProbe:false,matchState:'PLAYING',paused:false,stopReason:null,
   f4ReticleHits:0,f4ReticleSplats:0,f4ReticleHitTick:-Infinity,f4ReticleSplatTick:-Infinity,
   b243AimLineNotice:{style:{}},b167CombatNotice:{},twinCometsReticles:[],
-  playerCameraEntity:{camera:null},cpu:{f4HumanAttributedSplatCount:()=>0},
+  playerCameraEntity:{camera:null},cpu:{f4HumanAttributedSplatCount:()=>attributedSplats},
   player:{canShoot:true,getPosition:()=>new Vec3(),getMuzzlePosition:()=>new Vec3(0,1,0)},
   camera:{getAimDirection:()=>new Vec3(0,0,1),getAimTarget:()=>new Vec3(0,1,aimZ),
    sourceCombatAimSnapshot:()=>enemy?{id:actorId,guarded:false}:null},
@@ -76,6 +77,21 @@ it('ordinary shooter sight and stage prediction follow real fractional ink payme
   hud.refreshF4CombatReticle();
   expect(crosshair.dataset.combatCue).toBe('NEUTRAL');
   clock.tick++; // Recovery owns the current rendered tick, not the next shot.
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
+  // Fresh hit feedback cannot lose to the preceding splat's longer TTL;
+  // the native reticle falls back to the actual aim after its own timeout.
+  wouldBlock=false;
+  clock.tick+=20;
+  stats.humanCpuDirectHits++;
+  attributedSplats++;
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('SPLAT');
+  clock.tick+=4;
+  stats.humanCpuDirectHits++;
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('HIT');
+  clock.tick+=8;
   hud.refreshF4CombatReticle();
   expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
   expect([stats.shotsFired,stats.inkDryFireAttempts]).toEqual([shots,dry]);

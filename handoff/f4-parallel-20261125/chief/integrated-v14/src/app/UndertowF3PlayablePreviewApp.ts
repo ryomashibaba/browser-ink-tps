@@ -9220,8 +9220,13 @@ export class UndertowF3PlayablePreviewApp{
   const target=active?this.camera.sourceCombatAimSnapshot(twin&&!twinSpecialAim&&
    this.player.twinCometsPhase==='ROLL_LOCK'):null;
   const confirmation=this.f4CombatConfirmation;
-  const text=!showCombatConfirmation?'':tick-this.f4ReticleSplatTick<54?
-   (active?'SPLAT':'ENEMY SPLATTED'):tick-this.f4ReticleHitTick<27?'HIT':'';
+  // Present the latest result, not an older splat that happens to have a
+  // longer TTL. Same-tick hit+splat is a single stronger confirmation.
+  const newestSplat=this.f4ReticleSplatTick>=this.f4ReticleHitTick;
+  const splatAge=newestSplat?tick-this.f4ReticleSplatTick:Infinity;
+  const hitAge=newestSplat?Infinity:tick-this.f4ReticleHitTick;
+  const text=!showCombatConfirmation?'':splatAge<54?
+   (active?'SPLAT':'ENEMY SPLATTED'):hitAge<27?'HIT':'';
   if(confirmation){
    // Keep the confirmation readable while the reticle returns to aiming.
    if(confirmation.textContent!==text)confirmation.textContent=text;
@@ -9263,7 +9268,7 @@ export class UndertowF3PlayablePreviewApp{
   const barrelBlocked=nearBarrelBlocked||trajectoryBlocked||!!(envelope?.exactRange&&target&&aimPoint&&
    this.projectiles.f4RailAimStageBlocked(muzzle,aimPoint,forward));
   const visibleForCue=!!target&&!twinSpecialAim&&(!this.f4ProvisionalTurfEnabled||this.f4SpecialProbe||playableAim);
-  const cue=f4AimCue({splat:tick-this.f4ReticleSplatTick<18,hit:tick-this.f4ReticleHitTick<8,
+  const cue=f4AimCue({splat:splatAge<18,hit:hitAge<8,
    blocked:barrelBlocked,visible:visibleForCue,guarded:playableAim&&target?.guarded===true,
    distance:target&&aimPoint?muzzle.distance(aimPoint):null,
    range:envelope?.range??null,exactRange:envelope?.exactRange??false,

@@ -3264,6 +3264,83 @@ describe('F4 nearby turf fallback uses actual adjacent backed cells',()=>{
   ally.f4LifeSerial++;
   expect(choose()?.distance(first)).toBeLessThan(1e-6); // old life cannot vote.
  });
+ it.each(['unpaid','paid','launched','covered','combat','support','other-level','other-cell','stale'] as const)(
+  'ordinary paid SOURCE goal paint coordinates with an actual nearby alternative (%s)',async scenario=>{
+  const {system,bot,direct,target}=setup(true,false,true);
+  await RAPIER.init();
+  const world=new RAPIER.World({x:0,y:0,z:0});
+  try{
+   const primary=direct!;
+   world.createCollider(RAPIER.ColliderDesc.cuboid(3.5,.1,3.5).setTranslation(0,-.1,0));
+   if(scenario==='covered')world.createCollider(RAPIER.ColliderDesc.ball(.105).setTranslation(
+    target.x*.5,GAME_CONFIG.cpu.muzzleHeightMeters*.5,target.z*.5));
+   world.step();
+   const ink=system.gameplayInk as GameplayInkSystem;
+   ink.setPhysicalPaintBacking((surface,u,v)=>{
+    const point=surface.localToWorld(u,v);
+    return world.castRay(new RAPIER.Ray(new Vec3(point.x,.03,point.z),new Vec3(0,-1,0)),.06,true)!==null;
+   });
+   system.f4ResearchCombatStageRay=(from:Vec3,to:Vec3)=>{
+    const delta=to.clone().sub(from),length=delta.length();
+    return world.castRay(new RAPIER.Ray(from,delta.mulScalar(1/length)),length,true)!==null;
+   };
+   bot.weaponFacing=new Vec3(1,0,0);
+   bot.weaponChargeSeconds=0;bot.weaponBurstShotsRemaining=0;bot.weaponBurstCooldown=0;
+   bot.weaponRollPaintCooldown=0;bot.weaponGuardBreakSeconds=0;bot.weaponGuardHp=100;
+   bot.inkRecoveryLockSeconds=0;
+   system.phase14qF2RecoverableSteps=true;
+   system.b64InkAngleSweepEnabled=false;system.b215SelectedBattlePaintPacing=false;
+   system.p2OuterOriginalBackfill=false;
+   system.qaTurfShotCooldown=new Map();system.qaTurfShotsByActor=new Map();
+   system.stats.cpuShots=0;system.stats.cpuSourceTurfShots=0;
+   system.samplePoint=new Vec3();system.targetPoint=new Vec3();
+   system.qaMotionGoals.set(bot.id,primary.clone().mulScalar(2.10/1.7));
+   const combat=new Vec3(1,0,1);
+   system.chooseCombatTarget=()=>scenario==='combat'?combat:null;
+   if(scenario==='support')system.f3dSourceGoals.chooseSourceAllySupportInkTarget=
+     (_:string,_2:Vec3,out:Vec3)=>(out.copy(primary),true);
+   expect(system.chooseOriginalSourceTurfTarget(bot)!.distance(primary)).toBeLessThan(1e-6);
+   const ally={...bot,id:'B2',ink:scenario==='unpaid'?0:100,position:new Vec3(.5,0,0)};
+   system.bots.push(ally);
+   // A physically different floor level or an actual neighboring cell is
+   // not the claimed primary. Only numerical cell-edge noise is tolerated.
+   const allyAim=scenario==='other-level'?primary.clone().add(new Vec3(0,1.75,0)):
+     scenario==='other-cell'?primary.clone().add(new Vec3(0,0,.03)):primary;
+   expect(system.queueCpuWeaponRequest(ally,allyAim,0,'PROJECTILE',undefined,true))
+    .toBe(scenario!=='unpaid');
+   if(scenario==='stale')ally.f4LifeSerial++;
+   if(scenario==='launched'){
+    const launcher:any=Object.create(ProjectileSystem.prototype);
+    const slot={active:false,ttl:0,position:new Vec3(),previousPosition:new Vec3(),velocity:new Vec3(),
+     entity:{setLocalScale:vi.fn(),setPosition:vi.fn()}};
+    Object.assign(launcher,{
+     cpuAgents:system,queuedCpuShots:[],slots:[slot],cpuAimDirection:new Vec3(),
+     sourceCpuFairVolleyDispatch:false,currentHumanTeam:Team.A,
+     f4EnemyProjectileEvidence:{spawned:0,terrain:0,expired:0},
+     stats:{projectilePoolDrops:0,projectileImpacts:0},feedback:{shot:vi.fn(),impact:vi.fn()},
+     b367NativeFrame:0,f4VisualShotTicks:new Map(),
+     physics:{hasF4WholeResearchTrimesh:true,castCharacterFootSupport:()=>null}
+    });
+    system.drainFireRequests((request:CpuFireRequest)=>launcher.queueCpuShot(request));
+    launcher.spawnQueuedCpuShots(Team.A,new Vec3(),false,false,new Vec3());
+    expect(slot.active).toBe(true);
+    expect(system.pendingShots).toHaveLength(0);
+    system.b181NativeFrame++;
+   }
+   const before=ally.ink,foot=bot.position.clone();
+   const outsideChanged=ink.getSurfaces().map(floor=>floor.ownerGrid.slice());
+   system.updateCpuWeapon(bot,1/60,Team.A,combat,false);
+   const requests=(system.pendingShots as CpuFireRequest[]).filter(x=>x.sourceId===bot.id);
+   expect(requests).toHaveLength(1);
+   expect(requests[0]!.target.distance((scenario==='paid'||scenario==='launched')?target:scenario==='combat'?combat:primary)).toBeLessThan(1e-6);
+   expect(requests[0]!.sourceFloorPaint===true).toBe(scenario!=='combat');
+   expect(system.f4FloorAimMissTick.has(bot.id)).toBe(false);
+   expect(bot.ink).toBeLessThan(100);
+   expect(ally.ink).toBe(before);
+   expect(bot.position).toEqual(foot);
+   expect(ink.getSurfaces().map(floor=>floor.ownerGrid)).toEqual(outsideChanged);
+  }finally{world.free();}
+ });
  it('keeps two live Rotor burst lanes despite the ordinary turf cooldown',()=>{
   const {system,bot,direct,target,choose}=setup(true,false,true);
   const first=choose()!;

@@ -4627,6 +4627,7 @@ export class CpuAgentSystem {
       committed:bot.weaponChargeSeconds>0||bot.weaponBurstShotsRemaining>0,cooldown
     })&&!allyInk;
     const closingAim=closingSearch?this.chooseF4NearbyTurfTarget(bot,profile):null;
+    let nearbyTurfChecked=closingSearch;
     let turfTarget = canSearchTurf && !hasCombatInRange &&
       b215QueryPaint&&(cooldown <= 0 || finishTurfBurst)
       ? allyInk ?? closingAim ?? (this.b64InkAngleSweepEnabled?
@@ -4653,8 +4654,24 @@ export class CpuAgentSystem {
        !closingSearch&&(!turfTarget||(this.f4PlayableTactics&&realSaturatedImpacts>=8&&!allyInk))&&
        (cooldown<=0||finishTurfBurst)&&bot.weaponChargeSeconds<=0&&
        bot.weaponBurstShotsRemaining<=0){
+      nearbyTurfChecked=true;
       const fresh=this.chooseF4NearbyTurfTarget(bot,profile);
       if(fresh)turfTarget=fresh;
+    }
+    // A valid patrol paint aim should not duplicate paid teammate work
+    // merely because it was found before the cooperative nearby search.
+    // Explicit ally support, combat, and existing charge/burst still win.
+    if(this.f4WholeNavigation&&this.f4PlayableTactics&&canSearchTurf&&!hasCombatInRange&&
+       !nearbyTurfChecked&&!allyInk&&turfTarget&&bot.fireRemaining<=0&&
+       bot.weaponChargeSeconds<=0&&bot.weaponBurstShotsRemaining<=0&&
+       !bot.f4RecoveringInk&&!bot.f4RecoveringHp){
+      const claims=this.f4PaidAllyTurfAims(bot);
+      if(claims.length){
+        const planned=this.gameplayInk.sampleWorld(turfTarget,1e-4,
+          SurfaceFlags.Paintable,SurfaceFlags.Wall);
+        if(planned&&!planned.surface.isScoreable&&this.f4TurfCellAlreadyClaimed(planned,claims))
+          turfTarget=this.chooseF4NearbyTurfTarget(bot,profile,claims,true)??turfTarget;
+      }
     }
     // Charger and splatling already hold an independently source-verified
     // committed floor aim while actually charging/finishing a burst.
@@ -5567,7 +5584,39 @@ export class CpuAgentSystem {
     return seen?value/5:0;
   }
 
-  private chooseF4NearbyTurfTarget(bot:CpuBot,profile:ReturnType<typeof weaponProfile>):Vec3|null{
+  private f4PaidAllyTurfAims(bot:CpuBot):Vec3[]{
+    if(!this.f4PlayableTactics)return [];
+    const aims=this.pendingShots.flatMap(shot=>
+      shot.sourceId!==bot.id&&shot.team===bot.team&&shot.sourceFloorPaint===true&&
+      shot.sourceInkTransaction&&this.getCommittedMainFoot(shot)?[shot.target]:[]);
+    if(this.f4ActiveFloorFlight){
+      for(const [request,isInFlight] of this.f4ActiveFloorFlight){
+        if(!isInFlight()||!this.getCommittedMainFoot(request)){
+          this.f4ActiveFloorFlight.delete(request);
+        }else if(request.sourceId!==bot.id&&request.team===bot.team){
+          aims.push(request.target);
+        }
+      }
+    }
+    return aims;
+  }
+
+  private f4TurfCellAlreadyClaimed(sample:GameplayInkSample,aims:readonly Vec3[]):boolean{
+    const surface=sample.surface;
+    // World -> plane -> world round trips can put the same aim on
+    // opposite sides of an exact cell boundary by floating-point noise.
+    const cell=(meters:number,count:number)=>
+      Math.min(count-1,Math.floor(meters/surface.cellSize+1e-9));
+    const x=cell(sample.u,surface.widthCells),y=cell(sample.v,surface.heightCells);
+    return aims.some(aim=>{
+      const p=surface.projectWorldPoint(aim);
+      return p.inside&&p.planeDistance<=1e-4&&
+        x===cell(p.u,surface.widthCells)&&y===cell(p.v,surface.heightCells);
+    });
+  }
+
+  private chooseF4NearbyTurfTarget(bot:CpuBot,profile:ReturnType<typeof weaponProfile>,
+    paidAllyAims?:readonly Vec3[],distinctOnly=false):Vec3|null{
     if(!this.f4WholeNavigation||!this.f4ResearchCombatStageRay||bot.f4RecoveringInk||
        bot.lifeState!=='ACTIVE'||bot.hp<=0||bot.mobilityState!=='GROUND'||!bot.agent||
        !this.f3dSourceGoals?.isLiveRejoinedSourceCpu?.(bot.id)||bot.fireRemaining>0)return null;
@@ -5584,18 +5633,7 @@ export class CpuAgentSystem {
     const points:{target:Vec3;score:number;allyQueued:boolean}[]=[];
     // Prefer different paint only with a paid same-tick request or an
     // actual active projectile. A claim is advisory, not paint or score.
-    const allyAims=this.f4PlayableTactics?this.pendingShots.flatMap(shot=>
-      shot.sourceId!==bot.id&&shot.team===bot.team&&shot.sourceFloorPaint===true&&
-      shot.sourceInkTransaction&&this.getCommittedMainFoot(shot)?[shot.target]:[]):[];
-    if(this.f4PlayableTactics&&this.f4ActiveFloorFlight){
-      for(const [request,isInFlight] of this.f4ActiveFloorFlight){
-        if(!isInFlight()||!this.getCommittedMainFoot(request)){
-          this.f4ActiveFloorFlight.delete(request);
-        }else if(request.sourceId!==bot.id&&request.team===bot.team){
-          allyAims.push(request.target);
-        }
-      }
-    }
+    const allyAims=paidAllyAims??this.f4PaidAllyTurfAims(bot);
     const seen=new Set<string>();
     const owned:GameplayInkSample[]=[];
     const ownedKeys=new Set<string>();
@@ -5616,15 +5654,7 @@ export class CpuAgentSystem {
         const value=this.f4TurfValue(sample,bot.team,Math.max(.35,profile.paintRadiusMeters));
         if(value<=0)return;
         const closing=f4ClosingTurfWindow(this.f4RoundRemaining);
-        const surface=sample.surface;
-        const x=Math.min(surface.widthCells-1,Math.floor(sample.u/surface.cellSize));
-        const y=Math.min(surface.heightCells-1,Math.floor(sample.v/surface.cellSize));
-        const allyQueued=allyAims.some(aim=>{
-          const p=surface.projectWorldPoint(aim);
-          return p.inside&&p.planeDistance<=1e-4&&
-            x===Math.min(surface.widthCells-1,Math.floor(p.u/surface.cellSize))&&
-            y===Math.min(surface.heightCells-1,Math.floor(p.v/surface.cellSize));
-        });
+        const allyQueued=this.f4TurfCellAlreadyClaimed(sample,allyAims);
         points.push({target,allyQueued,score:value*3+(sample.owner===Team.Neutral?1:closing?3:2)-
           radius*(closing?.22:.08)});
       }else points.push({target,allyQueued:false,score:(sample.owner===Team.Neutral?2:1)+radius*.12});
@@ -5701,9 +5731,11 @@ export class CpuAgentSystem {
         addCandidate(neighbor,radius);
       }
     }
-    const target=firstClearUnclaimed()??clearDistinctOverflow()??sharedLane;
+    const target=firstClearUnclaimed()??clearDistinctOverflow()??(distinctOnly?null:sharedLane);
     if(target){this.f4FloorAimMissTick.delete(bot.id);return target;}
-    this.f4FloorAimMissTick.set(bot.id,tick);
+    // A failed replacement is not a general floor search miss: the old
+    // physical patrol aim remains ready and valid.
+    if(!distinctOnly)this.f4FloorAimMissTick.set(bot.id,tick);
     return null;
   }
 
