@@ -34,8 +34,6 @@ export function f4CompactAction(frame,kit,special){
    return {status:'チャージ'+chargeText,hint:'左クリックを離して発射',sub};
   if(['SPIN_BURST_R1','SPIN_BURST_R2','SPIN_BURST_PARTIAL','SPIN_RELEASE_R1','SPIN_RELEASE_R2','SPIN_RELEASE_PARTIAL'].includes(action))
    return {status:'連射中'+(charge!==null&&charge>0?chargeText:''),hint:'',sub};
-  if(action==='POST_ROLL_FOCUS'||action==='DUAL_FOCUS')
-   return {status:'スライド後の射撃姿勢',hint:'左クリック 射撃',sub};
   if(action==='CANOPY_OPEN'||action==='GUARD')
    return {status:'防御中',hint:'',sub};
   if(action==='CANOPY_BROKEN'||action==='GUARD_BREAK')
@@ -46,6 +44,10 @@ export function f4CompactAction(frame,kit,special){
  if(ink===0)return {status:'インク切れ',hint:'Shift イカ · 自チームの塗りで回復',sub};
  if(live.mainAffordable===false)return {status:'インク不足',hint:live.recovery==='HUMAN'?
   'インク回復中 ・ Shift イカ':'Shift イカ ・ 自チームの塗りで回復',sub};
+ // Focus is a stance, not a paid shot in flight. Only advertise a new shot
+ // after the same resource checks as the normal equipped control.
+ if(action==='POST_ROLL_FOCUS'||action==='DUAL_FOCUS')
+  return {status:'スライド後の射撃姿勢',hint:'左クリック 射撃',sub};
  let main='左クリック メイン';
  const weaponClass=live.weaponClass;
  if(['CHARGER','SPLATLING','STRINGER','SPLATANA'].includes(weaponClass))

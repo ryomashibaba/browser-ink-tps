@@ -1,6 +1,9 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vec3 } from 'playcanvas';
 import { beforeAll, expect, it, vi } from 'vitest';
+import { PlayerResources } from '../combat/PlayerResources';
+import type { PerformanceStats } from '../core/PerformanceStats';
+import { weaponProfile } from '../weapons/WeaponCatalog';
 import { ProjectileSystem } from '../projectile/ProjectileSystem';
 import { F4SpecialRuntime } from '../special/F4SpecialRuntime';
 import { UndertowF3PlayablePreviewApp } from './UndertowF3PlayablePreviewApp';
@@ -81,13 +84,16 @@ it('distinguishes independently clipped Twin Comets barrels and restores the rig
   }
 });
 
-it('shows no main-weapon prediction until actual special ownership and recovery have both released', () => {
+it('gates Twin Comets predictions on real special ownership and next-shot ink', () => {
   const active = new Map<string,string>();
   const actorUnlock = new Map<string,number>();
   // Use the real gameplay ownership function and its two distinct gates.
   const f4Special = Object.assign(Object.create(F4SpecialRuntime.prototype),{active,actorUnlock}) as F4SpecialRuntime;
   const reticle={hidden:true,textContent:'',dataset:{},style:{}};
   const preview = vi.fn(() => [{point:new Vec3(0,1,4),path:'CLEAR_PATH'}]);
+  const stats={humanCpuDirectHits:0,humanCpuDirectSplats:0,playerGrounded:true} as PerformanceStats;
+  const resources=new PlayerResources(stats);
+  const twin=weaponProfile('twin-comets',true);
   const crosshair={hidden:false,dataset:{combatCue:''},textContent:'',style:{}};
   const canvas={getBoundingClientRect:() => ({left:20,top:10,width:200,height:200})};
   const clock={tick:10_823}, roundClock={tick:20,get nextTick(){return this.tick+1;}};
@@ -97,13 +103,13 @@ it('shows no main-weapon prediction until actual special ownership and recovery 
       refreshF4CombatReticle():void;
     },{
       canvas,crosshair,clock,roundClock,f4Special,
-      stats:{humanCpuDirectHits:0,humanCpuDirectSplats:0,playerGrounded:true},
-      resources:{currentHp:100},cpu:{f4HumanAttributedSplatCount:()=>0},
+      stats,
+      resources,cpu:{f4HumanAttributedSplatCount:()=>0},
       f4ResearchMode:true,b203FullRound:true,f4ProvisionalTurfRequested:true,
       matchState:'PLAYING',f4SpecialProbe:false,paused:false,stopReason:null,
       f4ReticleHits:0,f4ReticleSplats:0,f4ReticleHitTick:-Infinity,f4ReticleSplatTick:-Infinity,
       b243AimLineNotice:{style:{}},
-      projectiles:{currentPlayerWeapon:{twinComets:true},f4HumanAreaHitCount:()=>0,previewTwinCometsAim:preview},
+      projectiles:{currentPlayerWeapon:twin,f4HumanAreaHitCount:()=>0,previewTwinCometsAim:preview},
       player:{twinCometsPhase:'NORMAL',canShoot:true,getPosition:()=>new Vec3(),
         getMuzzlePosition:()=>new Vec3(0,1,.58)},
       camera:{getAimDirection:()=>new Vec3(0,0,1),getAimTarget:()=>new Vec3(0,1,4),
@@ -133,6 +139,24 @@ it('shows no main-weapon prediction until actual special ownership and recovery 
     expect(crosshair.hidden).toBe(true);
     expect(reticle.hidden).toBe(false);
     expect(preview).toHaveBeenCalledTimes(2);
+    while(resources.tryConsumeShotInk(twin.inkCost)){}
+    expect(stats.playerInkPercent).toBeGreaterThan(0);
+    expect(resources.canAffordShotInk(twin.inkCost)).toBe(false);
+    draw();
+    expect(crosshair).toMatchObject({hidden:false,textContent:'–',dataset:{combatCue:'LOW_INK'}});
+    expect(reticle.hidden).toBe(true);
+    expect(preview).toHaveBeenCalledTimes(2);
+    active.set('human','life-2');
+    draw();
+    expect(crosshair).toMatchObject({hidden:false,textContent:'+',dataset:{combatCue:'NEUTRAL'}});
+    expect(reticle.hidden).toBe(true);
+    active.delete('human');
+    resources.fixedUpdate(2,'SQUID','OWN');
+    expect(resources.canAffordShotInk(twin.inkCost)).toBe(true);
+    draw();
+    expect(crosshair.hidden).toBe(true);
+    expect(reticle.hidden).toBe(false);
+    expect(preview).toHaveBeenCalledTimes(3);
   } finally {
     vi.unstubAllGlobals();
   }

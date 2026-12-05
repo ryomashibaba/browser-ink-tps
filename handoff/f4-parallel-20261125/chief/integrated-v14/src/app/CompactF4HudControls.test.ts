@@ -28,6 +28,15 @@ describe('F4 native equipped controls during combat',()=>{
   expect(shoot(.32,undefined)?.hint).toContain('左クリック');
   expect(shoot(0,false)?.status).toBe('インク切れ');
  });
+ it('does not advertise a dry Twin Comets shot even in post-roll focus',()=>{
+  const focused=(ink:number,mainAffordable:boolean)=>f4CompactAction({hp:100,ink,inkRelation:'OWN'},
+   {probe:false,subCost:20,live:{mode:'HUMAN',canShoot:true,action:'POST_ROLL_FOCUS',
+    weaponClass:'DUALIES',charge:0,recovery:'LOCKED',mainAffordable}},null);
+  expect(focused(.45,false)).toMatchObject({status:'インク不足'});
+  expect(focused(.45,false)?.hint).not.toContain('左クリック');
+  expect(focused(0,false)).toMatchObject({status:'インク切れ'});
+  expect(focused(.72,true)).toMatchObject({status:'スライド後の射撃姿勢',hint:'左クリック 射撃'});
+ });
  it('keeps normal weapons unavailable until the actual special recovery gate opens',()=>{
   const frame={hp:100,ink:100,inkRelation:'OWN'};
   const live={mode:'HUMAN' as const,canShoot:true,action:'READY',charge:0,recovery:'HUMAN',

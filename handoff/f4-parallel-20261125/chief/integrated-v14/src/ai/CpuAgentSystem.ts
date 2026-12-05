@@ -5591,7 +5591,10 @@ export class CpuAgentSystem {
       shot.sourceInkTransaction&&this.getCommittedMainFoot(shot)?[shot.target]:[]);
     if(this.f4ActiveFloorFlight){
       for(const [request,isInFlight] of this.f4ActiveFloorFlight){
-        if(!isInFlight()||!this.getCommittedMainFoot(request)){
+        // An emitted projectile survives the shooter's splat/respawn.
+        // Pending shots above still need a live owner; released shots
+        // are identified by the physical slot and its launch token.
+        if(!isInFlight()){
           this.f4ActiveFloorFlight.delete(request);
         }else if(request.sourceId!==bot.id&&request.team===bot.team){
           aims.push(request.target);

@@ -2230,8 +2230,9 @@ export class UndertowF3PlayablePreviewApp{
        mode:this.player.currentMode,canShoot:this.player.canShoot,
        weaponInputLocked:this.f4SpecialLocksNextWeaponInput(),
        weaponClass:weapon.weaponClass,dodgeCharges:this.stats.playerWeaponDodgeCharges,
-       // Only fixed-cost normal shooter fire; charge/dodge/contact/special have separate gates.
-       mainAffordable:weapon.weaponClass==='SHOOTER'?
+       // Fixed-cost shooter and native dualie shots share the live payment gate.
+       // Charge, dodge, contact and special actions keep their own costs.
+       mainAffordable:weapon.weaponClass==='SHOOTER'||weapon.twinComets===true?
         this.resources.canAffordShotInk(weapon.inkCost):undefined,
        action:this.stats.playerWeaponAction,charge:this.stats.playerWeaponChargePercent,
        recovery:this.stats.playerInkRecoveryState}:undefined,
@@ -9204,14 +9205,18 @@ export class UndertowF3PlayablePreviewApp{
   this.f4ReticleHits=hits;
   this.f4ReticleSplats=splats;
   const cross=this.crosshair;
-  const twin=this.projectiles.currentPlayerWeapon.twinComets===true;
+  const profile=this.projectiles.currentPlayerWeapon;
+  const twin=profile.twinComets===true;
   // A special such as the Crab Tank exclusively owns these input frames.
   // Keep a neutral camera marker, never predict shots for the equipped main
   // weapon until the same gameplay gate releases it.
   const specialLocksNextInput=active&&this.f4SpecialLocksNextWeaponInput();
   const twinSpecialAim=twin&&specialLocksNextInput;
-  cross.hidden=!active||(twin&&!twinSpecialAim);
-  this.refreshTwinCometsReticles(active&&twin&&!twinSpecialAim);
+  const twinLowInk=active&&liveTurf&&twin&&!specialLocksNextInput&&this.player.canShoot&&
+   !this.player.f4ZipNaturalActive&&this.player.twinCometsPhase!=='ROLL_LOCK'&&
+   !this.resources.canAffordShotInk(profile.inkCost);
+  cross.hidden=!active||(twin&&!twinSpecialAim&&!twinLowInk);
+  this.refreshTwinCometsReticles(active&&twin&&!twinSpecialAim&&!twinLowInk);
   // The rendered eye can differ from the last fixed-tick eye. Twin Comets
   // already refresh the actual ray in refreshTwinCometsReticles unless locked.
   // Refresh the same physical camera ray once and keep the exact point
@@ -9249,10 +9254,8 @@ export class UndertowF3PlayablePreviewApp{
   const playableAim=!!(aimPoint&&this.f4ProvisionalTurfEnabled&&
    !this.f4SpecialProbe&&!twinSpecialAim&&this.player.canShoot&&!this.player.f4ZipNaturalActive&&
    !specialLocksNextInput);
-  const profile=this.projectiles.currentPlayerWeapon;
-  // Only the ordinary fixed-cost shooter uses this affordance. Release
-  // weapons, twin reticles and specials keep their own payment semantics.
-  const lowInk=playableAim&&!twin&&profile.weaponClass==='SHOOTER'&&!!profile.shooter&&
+  // This advertises only the fixed-cost shot, not roll or release costs.
+  const lowInk=twinLowInk||playableAim&&!twin&&profile.weaponClass==='SHOOTER'&&!!profile.shooter&&
    !this.resources.canAffordShotInk(profile.inkCost);
   const forward=this.camera.getAimDirection(new Vec3());
   const body=this.player.getPosition(new Vec3());

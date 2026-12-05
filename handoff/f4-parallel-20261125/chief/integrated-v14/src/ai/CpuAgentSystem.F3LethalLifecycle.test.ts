@@ -3262,7 +3262,9 @@ describe('F4 nearby turf fallback uses actual adjacent backed cells',()=>{
   launch();
   expect(choose()?.distance(target)).toBeLessThan(1e-6);
   ally.f4LifeSerial++;
-  expect(choose()?.distance(first)).toBeLessThan(1e-6); // old life cannot vote.
+  expect(choose()?.distance(target)).toBeLessThan(1e-6); // the physical shot remains, not the old bot.
+  launcher.deactivate(slot);
+  expect(choose()?.distance(first)).toBeLessThan(1e-6);
  });
  it.each(['unpaid','paid','launched','covered','combat','support','other-level','other-cell','stale'] as const)(
   'ordinary paid SOURCE goal paint coordinates with an actual nearby alternative (%s)',async scenario=>{
@@ -3399,6 +3401,12 @@ describe('F4 nearby turf fallback uses actual adjacent backed cells',()=>{
   expect(one?.f4PaidFloorLaunch).not.toBe(two?.f4PaidFloorLaunch);
   expect(ally.ink).toBeLessThan(100);
   const paid=ally.ink;
+  expect(choose()!.distance(target)).toBeLessThan(1e-6);
+  // Splatting the shooter does not despawn either already paid projectile.
+  // A teammate still avoids both lanes, even through a respawn.
+  ally.lifeState='SPLATTED'; ally.hp=0;
+  expect(choose()!.distance(target)).toBeLessThan(1e-6);
+  ally.f4LifeSerial++; ally.lifeState='ACTIVE'; ally.hp=100;
   expect(choose()!.distance(target)).toBeLessThan(1e-6);
   launcher.finishProjectile(one,one!.position.clone(),null,'TTL');
   expect(two?.active).toBe(true);
