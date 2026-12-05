@@ -13,7 +13,7 @@ import {
   slosherPaintBrush, slosherVelocity, stepSlosherFlight, type SlosherDroplet
 } from './SlosherFlight';
 import {
-  CANOPY_HALF, CANOPY_HP, CANOPY_PELLETS, F4CanopySystem, canopyBlastContact, canopySolid,
+  CANOPY_HALF, CANOPY_HP, CANOPY_PELLETS, F4CanopySystem, canopyVisibleBlastContact, canopySolid,
   canopyPelletDirection, canopyPelletDamage, cappedCanopyDamage,
   type CanopyHit, type CanopyState
 } from './F4Canopy';
@@ -3179,12 +3179,12 @@ export class ProjectileSystem {
     // same blast after the shield breaks.
     if(blastRadius!==undefined&&Number.isFinite(blastRadius)&&blastRadius>0){
       for(const canopy of snapshot){
-        const contact=canopyBlastContact(from,canopy);
-        if(!contact||contact.distance>blastRadius||
-           !this.sourceMeleeLineClear(from,contact.point))continue;
-        const blocker=system.firstHit(from,contact.point,team,0,snapshot);
-        if(blocker&&blocker.canopy!==canopy&&blocker.distance<contact.distance)continue;
-        damageOnce(contact);
+        const contact=canopyVisibleBlastContact(from,canopy,blastRadius,hit=>{
+          if(!this.sourceMeleeLineClear(from,hit.point))return false;
+          const blocker=system.firstHit(from,hit.point,team,0,snapshot);
+          return !blocker||blocker.canopy===canopy||blocker.distance>=hit.distance;
+        });
+        if(contact)damageOnce(contact);
       }
     }
     return to => {

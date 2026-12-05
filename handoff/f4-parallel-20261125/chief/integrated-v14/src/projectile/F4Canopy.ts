@@ -56,6 +56,41 @@ export function canopyBlastContact(origin:Vec3,canopy:CanopyState):CanopyHit|nul
   return {canopy,point,distance:origin.distance(point)};
 }
 
+/** First exposed contact on a bounded set of samples of the nearest face.
+ * Only consult other points when the nearest point is blocked. */
+export function canopyVisibleBlastContact(origin:Vec3,canopy:CanopyState,radius:number,
+  exposed:(hit:CanopyHit)=>boolean):CanopyHit|null{
+  const nearest=canopyBlastContact(origin,canopy);
+  if(!nearest||!Number.isFinite(radius)||nearest.distance>radius)return null;
+  if(exposed(nearest))return nearest;
+  const {center,forward}=canopy;
+  const axes=[forward,new Vec3(forward.z,0,-forward.x),new Vec3(0,1,0)];
+  const extents=[CANOPY_HALF.z,CANOPY_HALF.x,CANOPY_HALF.y];
+  const offset=nearest.point.clone().sub(center);
+  const local=axes.map(axis=>axis.dot(offset));
+  const fixed=local.findIndex((value,i)=>Math.abs(value)>=extents[i]!-1e-6);
+  if(fixed<0)return null;
+  const [u,v]=[0,1,2].filter(i=>i!==fixed) as [number,number];
+  const pairs=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+  const seen=new Set([`${local[u]}:${local[v]}`]), others:CanopyHit[]=[];
+  const shift=(index:number,step:number)=>Math.max(-extents[index]!,
+    Math.min(extents[index]!,local[index]!+extents[index]!*step));
+  for(const span of [.5,1]){
+    for(const [dx,dy] of pairs){
+      const x=shift(u,dx!*span),y=shift(v,dy!*span);
+      const key=`${x}:${y}`;
+      if(seen.has(key))continue;
+      seen.add(key);
+      const point=nearest.point.clone().add(axes[u]!.clone().mulScalar(x-local[u]!))
+        .add(axes[v]!.clone().mulScalar(y-local[v]!));
+      const distance=origin.distance(point);
+      if(distance<=radius)others.push({canopy,point,distance});
+    }
+  }
+  others.sort((a,b)=>a.distance-b.distance);
+  return others.find(exposed)??null;
+}
+
 /** Same finite box as the render entity and Rapier stage movement sweep. */
 export function canopySegmentDistance(
   from: Vec3, to: Vec3, center: Vec3, forward: Vec3, radius = 0

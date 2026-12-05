@@ -103,3 +103,17 @@ it('the nearer enemy canopy absorbs the blast once without penetrating a farther
   expect(f.stats.playerWeaponGuardBlocks).toBe(0);
  }finally{f.close();}
 });
+
+it('a narrow post covering the closest point does not protect the exposed wings of the shield',()=>{
+ const f=setup();
+ try{
+  const from=new Vec3(2,.84,0);
+  f.world.createCollider(RAPIER.ColliderDesc.cuboid(.045,.70,.10).setTranslation(1.5,.84,0));
+  f.world.step();
+  // Only the center ray is obstructed. A lateral contact is still
+  // inside the near band, not a reason to emit another blast.
+  f.system.applyF4SubBlast(from,Team.B,1.4,30,{radius:1.18,damage:70},'B1','pulse-bomb');
+  expect(f.canopy.hp).toBe(CANOPY_HP-70);
+  expect(f.stats.playerWeaponGuardBlocks).toBe(1);
+ }finally{f.close();}
+});
