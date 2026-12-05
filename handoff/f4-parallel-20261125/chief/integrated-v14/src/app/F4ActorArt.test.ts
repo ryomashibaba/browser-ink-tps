@@ -34,11 +34,11 @@ describe('F4 render-only grip and equipment silhouette',()=>{
      expect([...arm.pos,...arm.scale,...arm.rot,...hand.pos].every(Number.isFinite)).toBe(true);
      expect(arm.scale[1]).toBeLessThan(1.35);
      const shoulder=[side==='left'?-.32:.32,.18,-.015];
-     expect(Math.hypot(...arm.pos.map((x,i)=>2*x-shoulder[i]-hand.pos[i]))).toBeLessThan(1e-9);
-     const a=arm.rot[0]*Math.PI/180,z=arm.rot[2]*Math.PI/180;
+     expect(Math.hypot(...arm.pos.map((x,i)=>2*x-shoulder[i]!-hand.pos[i]!))).toBeLessThan(1e-9);
+     const a=arm.rot[0]!*Math.PI/180,z=arm.rot[2]!*Math.PI/180;
      const direction=[-Math.sin(z)*Math.cos(a),Math.cos(z)*Math.cos(a),Math.sin(a)];
-     const delta=shoulder.map((x,i)=>x-hand.pos[i]),length=Math.hypot(...delta);
-     expect(Math.hypot(...direction.map((x,i)=>x-delta[i]/length))).toBeLessThan(1e-9);
+     const delta=shoulder.map((x,i)=>x-hand.pos[i]!),length=Math.hypot(...delta);
+     expect(Math.hypot(...direction.map((x,i)=>x-delta[i]!/length))).toBeLessThan(1e-9);
     }
    }
    expect(root.children.filter(e=>e.name.startsWith('F4:Weapon:'))).toHaveLength(1);
