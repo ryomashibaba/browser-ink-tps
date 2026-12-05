@@ -483,12 +483,14 @@ export class CpuAgentSystem {
   /** Isolated 51-solid F4 research ray, NOT the original 25-solid B181 authority. */
   private f4ResearchCombatStageRay:
     ((from:B181SightPoint,to:B181SightPoint)=>boolean)|null=null;
+  private f4CanopyTacticalRay?: (from:B181SightPoint,to:B181SightPoint,team:Team.A|Team.B)=>boolean;
+  public setF4CanopyTacticalRay(ray:NonNullable<CpuAgentSystem['f4CanopyTacticalRay']>):void{this.f4CanopyTacticalRay=ray;}
   private b181NativeFrame=0;
   // The real human KCC body's hit shape changes between HUMAN and SQUID.
   // Sight targets must follow the same physical mode as projectile hits.
   private b181NativeHumanColliderMode:'HUMAN'|'SQUID'='HUMAN';
   private readonly b181CachedCombat=new Map<string,{
-    frame:number;actorId:string|null;origin:B181SightPoint;target:B181SightPoint|null;preferredActorId?:string|null;teamFocusCrowded?:boolean;urgentCover?:F4UrgentCover
+    frame:number;actorId:string|null;origin:B181SightPoint;target:B181SightPoint|null;preferredActorId?:string|null;teamFocusCrowded?:boolean;canopyGuarded?:boolean;urgentCover?:F4UrgentCover
   }>();
   private b181ActualStageRays=0;
   private b181ActualSourceOcclusions=0;
@@ -6116,6 +6118,10 @@ export class CpuAgentSystem {
             return sight?.actorId&&this.b181NativeFrame-sight.frame<8?[sight.actorId]:[];
           })
       }:undefined;
+      // Opaque canopy is a tactical cost, not a hard stage blocker. If no
+      // body lane is exposed, regular attacks may still break its shield.
+      const guardRay=tactics?.weaponClass==='SHOOTER'&&this.f4CanopyTacticalRay
+        ?(from:B181SightPoint,to:B181SightPoint)=>this.f4CanopyTacticalRay!(from,to,bot.team):undefined;
       if(old&&this.b181NativeFrame-old.frame<8&&
          (playableMain?old.preferredActorId===preferredVisibleEnemy:(!preferredVisibleEnemy||old.actorId===preferredVisibleEnemy))){
         if(old.actorId!==null){
@@ -6129,12 +6135,13 @@ export class CpuAgentSystem {
             // Recheck registered Rapier cover BEFORE authorizing a real CPU
             // shot; never treat a cached optical line as current sight.
             this.b181ActualStageRays++;
-            if(!combatRay(origin,fresh)){
+            const terrainClear=!combatRay(origin,fresh);
+            if(terrainClear&&(!guardRay||!!old.canopyGuarded===guardRay(origin,fresh))){
               if(playableMain){
                 const handoff=chooseF4CachedUrgentHandoff({
                   origin,incumbent:fresh,incumbentId:old.actorId,candidates,
                   reach:maxMainRange,tactics,frame:this.b181NativeFrame
-                },combatRay,old.urgentCover);
+                },combatRay,old.urgentCover,guardRay);
                 this.b181ActualStageRays+=handoff.rays;
                 this.b181ActualSourceOcclusions+=handoff.coverRejects;
                 if(handoff.selection){
@@ -6154,7 +6161,7 @@ export class CpuAgentSystem {
             }
             // A newly covered target must be selected again from current
             // physical actors, not fired at or promoted to a phantom hit.
-            this.b181ActualSourceOcclusions++;
+            if(!terrainClear)this.b181ActualSourceOcclusions++;
             this.b181CachedCombat.delete(cacheKey);
           }
           this.b182RecheckedStaleNativeSight++;
@@ -6164,7 +6171,7 @@ export class CpuAgentSystem {
       }
       const result=this.f4WholeNavigation?
         chooseF4PhysicalSight(origin,candidates,combatRay,preferredVisibleEnemy,
-          maxMainRange,hitAttacker?maxMainRange:12,tactics):
+          maxMainRange,hitAttacker?maxMainRange:12,tactics,guardRay):
         chooseB181OriginalSourceSight(origin,candidates,combatRay,
           preferredVisibleEnemy,maxMainRange);
       this.b181ActualStageRays+=result.rays;
@@ -6177,7 +6184,8 @@ export class CpuAgentSystem {
       this.b181CachedCombat.set(cacheKey,{
         frame:this.b181NativeFrame,actorId:result.actorId,origin,
         target:result.target,preferredActorId:preferredVisibleEnemy,
-        teamFocusCrowded:f4TargetCrowded(tactics,result.actorId)
+        teamFocusCrowded:f4TargetCrowded(tactics,result.actorId),
+        canopyGuarded:!!(result.target&&guardRay?.(origin,result.target))
       });
       return aim?this.b212AimAtMovingNativeActor(bot,result.actorId,
         {x:aim.x,y:aim.y,z:aim.z},dt):null;

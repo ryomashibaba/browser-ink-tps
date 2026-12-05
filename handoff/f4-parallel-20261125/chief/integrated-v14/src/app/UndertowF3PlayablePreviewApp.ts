@@ -1427,6 +1427,8 @@ export class UndertowF3PlayablePreviewApp{
    this.projectiles.enableF4PlayableShooterControls();
    this.coordinator.enableF4PlayablePaint();
    this.cpu.enableF4PlayableTactics();
+   this.cpu.setF4CanopyTacticalRay((from,to,team)=>!!this.projectiles.findF4CanopyHit(
+    new Vec3(from.x,from.y,from.z),new Vec3(to.x,to.y,to.z),team));
    this.traffic.enableF4PlayableRecovery();
   }
   const zipResearchMode=sessionStorage.getItem('t21F4ZipKccResearch');

@@ -107,7 +107,7 @@ function f4CloseThreatNeedsRefresh(origin,candidates,cachedId,reusedPoint,reach,
 // A current short-range incumbent is not protection against an even
 // closer exposed rival. Keep negative proof only for unchanged ray
 // endpoints, and only briefly: no cache can grant sight or damage.
-export function chooseF4CachedUrgentHandoff(state,blocked,previous){
+export function chooseF4CachedUrgentHandoff(state,blocked,previous,guarded){
  const {origin,incumbent,incumbentId,candidates,reach,tactics,frame}=state;
  const empty={selection:null,cover:undefined,rays:0,coverRejects:0};
  if(!validPoint(origin)||!validPoint(incumbent)||!Number.isFinite(reach)||reach<=0||
@@ -144,7 +144,10 @@ export function chooseF4CachedUrgentHandoff(state,blocked,previous){
   // Regular full-sight refresh still uses the entire legal roster.
   if(incumbentUrgent&&rays>=4)continue;
   rays++;
-  if(!blocked(origin,point))return {selection:{actorId:id,target:point},cover:undefined,rays,coverRejects};
+  if(!blocked(origin,point)){
+   if(guarded?.(origin,point))continue; // mobile shield; do not cache as terrain
+   return {selection:{actorId:id,target:point},cover:undefined,rays,coverRejects};
+  }
   coverRejects++;
   tested.set(key,frame);
  }
@@ -154,7 +157,7 @@ export function chooseF4CachedUrgentHandoff(state,blocked,previous){
 // F4 terrain is multi-level. A fixed original-source vertical band can
 // exclude a genuinely reachable exposed body. Use a conservative 3D
 // weapon envelope and the caller's actual stage ray, never a hit grant.
-export function chooseF4PhysicalSight(origin,candidates,blocked,preferred=null,range=32,preferenceRange=12,tactics){
+export function chooseF4PhysicalSight(origin,candidates,blocked,preferred=null,range=32,preferenceRange=12,tactics,guarded){
  const empty={actorId:null,target:null,rays:0,coverRejects:0};
  if(!validPoint(origin)||!Array.isArray(candidates)||typeof blocked!=='function'||!Number.isFinite(range)||range<=0)return empty;
  const reach=Math.min(32,range),pref=Number.isFinite(preferenceRange)?Math.max(0,Math.min(reach,preferenceRange)):0;
@@ -174,10 +177,11 @@ export function chooseF4PhysicalSight(origin,candidates,blocked,preferred=null,r
   if(points.length)rows.push({c,i,d,points,
    retaliating:c.id===preferred&&points.some(sample=>sample.distance<=pref)});
  }
- let rays=0,coverRejects=0;
+ let rays=0,coverRejects=0,guardedFallback=null;
  const check=(id,point)=>{
   rays++;
   if(blocked(origin,point)){coverRejects++;return null;}
+  if(playsF4&&guarded?.(origin,point)){guardedFallback??={actorId:id,target:point};return null;}
   return {actorId:id,target:point,rays,coverRejects};
  };
  // Order urgent *points*, not actors. A blocked chest must not award
@@ -210,7 +214,7 @@ export function chooseF4PhysicalSight(origin,candidates,blocked,preferred=null,r
    const hit=check(id,point);
    if(hit)return hit;
   }
-  return {actorId:null,target:null,rays,coverRejects};
+  return {...(guardedFallback??{actorId:null,target:null}),rays,coverRejects};
  }
  // Do not transfer preference to an out-of-band point merely because
  // another point on the actor is in range: that closer point may be behind
