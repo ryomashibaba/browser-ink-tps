@@ -3524,6 +3524,44 @@ describe('F4 low ink finishes only an existing supported turf commitment',()=>{
   expect(bot.ink).toBe(4);
   noNewSearch();
  });
+ it('settles the physically committed turf swing rather than borrowing it for newly visible combat',()=>{
+  const {system,bot,retained,tick,noNewSearch}=setup('clear');
+  system.chooseCombatTarget.mockReturnValue(new Vec3(3,1,0));
+  tick();
+  expect(system.pendingShots).toHaveLength(1);
+  expect(system.pendingShots[0]).toMatchObject({target:retained,sourceFloorPaint:true,charge:1});
+  expect(bot.ink).toBe(4);
+  noNewSearch();
+ });
+ it('cancels a newly blocked turf commitment without spending it on a visible opponent',()=>{
+  const {system,bot,tick,noNewSearch}=setup('covered');
+  system.chooseCombatTarget.mockReturnValue(new Vec3(3,1,0));
+  tick();
+  expect(system.pendingShots).toHaveLength(0);
+  expect(bot.ink).toBe(10);
+  expect(bot.weaponChargeSeconds).toBe(0);
+  expect(system.sourceCommittedPaintAims.has(bot.id)).toBe(false);
+  noNewSearch();
+ });
+ it('keeps normal combat priority and an uncommitted close recovery defense',()=>{
+  for(const survives of [false,true]){
+   const {system,bot,tick}=setup('clear');
+   if(survives){
+    bot.ink=100; // Not recovering: keep ordinary combat priority over turf.
+   }else{
+    // No charge or retained turf: an independently visible close enemy
+    // still authorizes the existing low-ink defense path.
+    bot.weaponChargeSeconds=0;
+    system.sourceCommittedPaintAims.clear();
+   }
+   const enemy=new Vec3(3,1,0);
+   system.chooseCombatTarget.mockReturnValue(enemy);
+   tick();
+   expect(system.pendingShots).toHaveLength(1);
+   expect(system.pendingShots[0].target).toEqual(enemy);
+   expect(system.pendingShots[0].sourceFloorPaint).toBeUndefined();
+  }
+ });
  for(const kind of ['missing','covered'] as const){
   it('cancels the charge rather than starting new turf work: '+kind,()=>{
    const {system,bot,tick,noNewSearch}=setup(kind);

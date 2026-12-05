@@ -4545,7 +4545,12 @@ export class CpuAgentSystem {
     // Combat takes priority. F3 source-lab patrols are separated by the
     // original unbound underpass: without a target in weapon range, paint
     // the verified ORIGINAL floor instead of firing imaginary enemy shots.
-    const combatTarget = defenseTarget ?? this.chooseCombatTarget(
+    // During a recovery-only finish, an earned charge may complete its
+    // existing physical turf aim, not borrow that timing to start a new
+    // combat action. The retained floor still has to pass the checks below.
+    const finishingTurfRecovery = finishRecovery && this.f4WholeNavigation &&
+      this.sourceCommittedPaintAims.get(bot.id)?.weaponId === bot.weaponId;
+    const combatTarget = finishingTurfRecovery ? null : defenseTarget ?? this.chooseCombatTarget(
       bot, humanTeam, humanPosition, humanActive, dt, true
     );
     const canTurfPaint = !defenseTarget && this.phase14qF2RecoverableSteps &&
