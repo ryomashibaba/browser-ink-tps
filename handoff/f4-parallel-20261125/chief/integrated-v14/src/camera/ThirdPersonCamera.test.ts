@@ -67,10 +67,10 @@ function harness(storage?:{
    handler({});
  };
  const frame=()=>camera.update(new Vec3(),1/60);
- const wheel=(deltaY:number,deltaMode=0)=>{
+ const wheel=(deltaY:number,deltaMode=0,mods:Partial<Pick<WheelEvent,'ctrlKey'|'metaKey'|'altKey'>>={})=>{
   let prevented=false;
   for(const handler of canvasListeners.get('wheel')??[])
-   handler({deltaY,deltaMode,preventDefault:()=>{prevented=true;}});
+   handler({deltaY,deltaMode,...mods,preventDefault:()=>{prevented=true;}});
   return prevented;
  };
  const pointerDown=(button:number,options:Record<string,boolean>={})=>{
@@ -365,6 +365,20 @@ describe('Issue #19 SOURCE live camera-to-WASD and mouse-recapture quality',()=>
 });
 
 describe('SOURCE gameplay wheel focus recovery',()=>{
+ it('does not turn browser zoom gestures and modifier shortcuts into in-game camera moves',()=>{
+  const h=harness();h.camera.enableSourcePracticeControls();
+  const before=h.camera.sourcePracticeViewSnapshot().zoomMeters;
+  // Chromium and other browsers can report trackpad pinch as Ctrl+wheel.
+  for(const mods of [{ctrlKey:true},{metaKey:true},{altKey:true}]){
+   expect(h.wheel(-96,0,mods)).toBe(false);
+   expect(h.camera.sourcePracticeViewSnapshot().zoomMeters).toBe(before);
+  }
+  expect(h.wheel(-96)).toBe(true);
+  expect(h.camera.sourcePracticeViewSnapshot().zoomMeters).toBeLessThan(before);
+  // Frozen T20 paths intentionally do not opt into SOURCE behavior.
+  const frozen=harness();
+  expect(frozen.wheel(-96,0,{ctrlKey:true})).toBe(true);
+ });
  it('does not change SOURCE zoom or swallow scrolling when unlocked, while locked wheel and frozen T20 still work',()=>{
   const source=harness();source.camera.enableSourcePracticeControls();
   const before=source.camera.sourcePracticeViewSnapshot().zoomMeters;

@@ -742,10 +742,11 @@ export class ThirdPersonCamera {
     this.canvas.addEventListener('wheel', (event) => {
       // In the SOURCE preview, a paused/unlocked game must not silently
       // change the player's view or hijack scrolling the visible menu/page.
-      // The frozen default T20 camera retains its original wheel behavior.
+      // Leave modifier shortcuts (including Ctrl+wheel trackpad pinch)
+      // to the browser. Frozen T20 retains its original wheel behavior.
       if (this.sourcePracticeControls &&
           (document.pointerLockElement !== this.canvas ||this.sourceLockInputReady?.()===false||
-           !Number.isFinite(event.deltaY))) return;
+           event.ctrlKey||event.metaKey||event.altKey||!Number.isFinite(event.deltaY))) return;
       event.preventDefault();
       // Modern browsers deliver wheel deltas in pixels, lines or pages.
       // Original SOURCE interpreted Firefox line units as pixels, making
