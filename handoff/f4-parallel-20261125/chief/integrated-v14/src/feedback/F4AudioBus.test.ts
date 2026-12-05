@@ -8,6 +8,7 @@ const spatialVoiceKey = nextSpatialVoiceKey ?? ((key: string | undefined) => key
 function fakeContext() {
   const makeParam = () => ({
     value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {},
+    cancelScheduledValues() {}, setTargetAtTime() {},
   });
   const makeNode = () => ({ connect() {}, disconnect() {} });
   const ctx = {
@@ -28,7 +29,7 @@ function setup() {
   const play = (key: string, priority = 2, volume = .03) =>
     bus.play({ frequency: 420, end: 300, duration: .12,
       volume, wave: 'triangle', priority, key, cooldown: .025 });
-  return { play, ctx };
+  return { play, ctx, bus };
 }
 
 describe('F4 battle audio under simultaneous events', () => {
@@ -92,5 +93,30 @@ describe('F4 battle audio under simultaneous events', () => {
     ctx.currentTime += 1;
     expect(play('local-hit')).toBe(false);
     expect(play('local-hurt')).toBe(false);
+  });
+});
+
+
+describe('F4 mute transitions', () => {
+  it('drops pre-mute voices and cooldowns before restoring sound', () => {
+    const { play, bus } = setup();
+    expect(play('local-hit')).toBe(true);
+    bus.setMuted(false);
+    expect(play('local-hit')).toBe(false); // unchanged preference preserves deduplication
+    bus.setMuted(true);
+    expect(play('local-splat', 3)).toBe(false);
+    bus.setMuted(false);
+    expect(play('local-hit')).toBe(true); // new genuine hit is audible immediately
+    expect(play('local-hit')).toBe(false);
+  });
+  it('clears stale capacity even if the audio context was suspended while muted', () => {
+    const { play, bus, ctx } = setup();
+    for (let i = 0; i < 12; i++) expect(play('critical-' + i, 3)).toBe(true);
+    bus.setMuted(true);
+    ctx.state = 'suspended';
+    bus.setMuted(false);
+    ctx.state = 'running';
+    expect(play('local-hit')).toBe(true);
+    expect(play('critical-0', 3)).toBe(true);
   });
 });

@@ -62,7 +62,11 @@ export class F4AudioBus {
   }catch{return null;}
  }
  setMuted(muted){
-  this.muted=!!muted;
+  const next=!!muted;
+  // Let mute fade out normally. Before fading back in, discard voices and
+  // cooldowns from the previous audible period, including suspended audio.
+  if(this.muted&&!next)this.reset();
+  this.muted=next;
   try{if(this.context&&this.master){const t=this.context.currentTime;this.master.gain.cancelScheduledValues(t);this.master.gain.setTargetAtTime(this.muted?0:.72,t,.012);}}catch{}
  }
  reset(){resetVoices(this);}
