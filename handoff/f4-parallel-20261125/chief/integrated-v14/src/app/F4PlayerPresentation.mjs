@@ -64,6 +64,14 @@ export function f4LiveLead(view){
  return {state:margin<10?'CLOSE':delta>0?'AHEAD':'BEHIND',
   text:side+(margin<10?' 僅差で優勢':' 優勢')+' · '+(margin/10).toFixed(1)+' pt差'};
 }
+// The paused world retains its actual provisional score, never an official winner.
+export function f4PauseScoreLabel(score,phase,stopped=false){
+ if(stopped)return '得点集計保留 · 試合停止';
+ const view=f4TurfPresentation(score,phase==='STAGING'?'PLAYING':phase);
+ if(view.kind==='LIVE')return '暫定得点 A '+view.a.toFixed(1)+'% / B '+view.b.toFixed(1)+'% · 正式勝敗未認証';
+ if(view.kind==='FINAL')return '暫定結果 · 正式勝敗未認証';
+ return view.kind==='BUILDING'?'暫定得点準備中 · 正式勝敗未認証':'暫定得点集計保留 · 正式勝敗未認証';
+}
 export function f4Urgency(seconds) {
  return typeof seconds==='number'&&Number.isFinite(seconds)&&seconds>=0&&seconds<=180?(seconds<=10?'critical':seconds<=30?'soon':'normal'):'unknown';
 }
@@ -156,6 +164,7 @@ export function installF4PlayerPresentation(root,finish,ui) {
  const kitName=make('strong',''),kitSub=make('span',''),kitSpecial=make('span','');
  kitPreview.append(kitName,kitSub,kitSpecial);
  if(choose&&label)label.append(kitPreview);
+ const legacyPractice=root.querySelector('#t21-f3-hud-practice');
  const pause=ui.querySelector('#t21-f3-b202-real-pause');
  const pauseTitle=pause?.querySelector('#t21-f3-b242-round-focus-title');
  const resume=pause?.querySelector('#t21-f3-b202-resume');
@@ -189,13 +198,15 @@ export function installF4PlayerPresentation(root,finish,ui) {
    }
   }
  };
- let disposed=false;
+ let disposed=false,legacyScoreText=null;
+ const restoreLegacyScore=()=>{if(legacyPractice&&legacyScoreText!==null&&legacyPractice.textContent===legacyScoreText)str(legacyPractice,'UNSCORED / NO OFFICIAL RESULT');legacyScoreText=null;};
  return {
   render({score,matchState,paused,stopped,remainingSeconds,playerView,roster=null,teamColors=null,kit=null,matchSummary=null,pointerLockState=null}){
    if(disposed)return;
    const active=playerView===true;
    data(root,'f4UiSkin',String(active));data(ui,'f4UiSkin',String(active));
    data(root,'f4UiUrgency',f4Urgency(remainingSeconds));
+   if(active&&paused&&!stopped&&legacyPractice){legacyScoreText=f4PauseScoreLabel(score,matchState);str(legacyPractice,legacyScoreText);}else restoreLegacyScore();
    const playing=active&&matchState==='PLAYING'&&!paused&&!stopped&&root.dataset.f4CompactActive==='true';
    const finished=active&&matchState==='TIME_UP'&&!stopped&&!finish.hidden&&finish.dataset.t21B59State==='FINISHED'&&!!stats;
    hidden(live.box,!playing||!compact);hidden(result.box,!finished);hidden(replay,!finished||!replayButton||replayButton.disabled||replayButton.hidden);
@@ -239,7 +250,7 @@ export function installF4PlayerPresentation(root,finish,ui) {
    });
    data(finish,'f4UiResult',String(resultView?.kind==='FINAL'));
   },
-  dispose(){if(disposed)return;disposed=true;style.remove();live.box.remove();result.box.remove();hint.remove();replay.remove();rosterBox.remove();kitPreview.remove();
+  dispose(){if(disposed)return;disposed=true;restoreLegacyScore();style.remove();live.box.remove();result.box.remove();hint.remove();replay.remove();rosterBox.remove();kitPreview.remove();
   if(localizedReplay&&replayButton&&replayButton.textContent==='もう一度遊ぶ  ·  R')str(replayButton,originalReplay);
   if(localizedPause){if(pauseTitle&&['ナワバリバトル · 準備完了','一時停止'].includes(pauseTitle.textContent))str(pauseTitle,originalPauseTitle);if(resume&&['バトル開始 · 3分間','バトルに戻る'].includes(resume.textContent))str(resume,originalResume)}
   for(const node of [root,finish]){color(node,'--f4-ui-team-a',null);color(node,'--f4-ui-team-b',null)}

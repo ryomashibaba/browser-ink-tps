@@ -1,6 +1,16 @@
 import {describe,expect,it} from 'vitest';
-import {f4LiveLead,f4TurfPresentation} from './F4PlayerPresentation.mjs';
+import {f4LiveLead,f4TurfPresentation,f4PauseScoreLabel} from './F4PlayerPresentation.mjs';
 const live=(a:number,b:number)=>({kind:'LIVE' as const,title:'',detail:'',a,b,neutral:null});
+describe('F4 paused provisional score',()=>{
+ it('uses actual scores in staging and pause, with explicit provisional status',()=>{
+  const score={status:'LIVE',winner:'NONE',progress:1,areaA:42,areaB:38,neutralArea:20,totalProjectedM2:100,percentA:42,percentB:38} as const;
+  for(const phase of ['STAGING','PLAYING'])
+   expect(f4PauseScoreLabel(score,phase)).toBe('暫定得点 A 42.0% / B 38.0% · 正式勝敗未認証');
+  expect(f4PauseScoreLabel(score,'PLAYING',true)).toContain('試合停止');
+  expect(f4PauseScoreLabel(null,'PLAYING')).toContain('集計保留');
+  expect(f4PauseScoreLabel({...score,percentA:99},'PLAYING')).toContain('集計保留');
+ });
+});
 describe('F4 live tactical lead',()=>{
  it('shows current displayed lead without implying a final winner',()=>{
   expect(f4LiveLead(live(44.4,35.1))).toEqual({state:'AHEAD',text:'自チーム 優勢 · 9.3 pt差'});

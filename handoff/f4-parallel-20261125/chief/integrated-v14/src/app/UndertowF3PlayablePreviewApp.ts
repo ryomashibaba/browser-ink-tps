@@ -164,7 +164,7 @@ import {f4FloorPaintEvidence} from './F4FloorRadarSamples.mjs';
 import {installCompactF4Hud} from './CompactF4Hud.mjs';
 import {f4HumanDeathRecap} from './F4DeathRecap';
 import {installF4MatchFlowExtras as installF4PlayerPresentation} from './F4MatchFlowExtras.mjs';
-import {f4TurfHoldDetail} from './F4PlayerPresentation.mjs';
+import {f4TurfHoldDetail,f4PauseScoreLabel} from './F4PlayerPresentation.mjs';
 import {f4SpecialName} from '../special/F4SpecialNames';
 import {F4SpecialRuntime} from '../special/F4SpecialRuntime';
 import {createF3PlayableHud,sourceF3RealAimLineCue,sourceFullHudRefreshDue} from './UndertowF3PlayableHud';
@@ -8918,7 +8918,9 @@ export class UndertowF3PlayablePreviewApp{
       this.projectiles.currentPlayerWeapon.id).sub).inkCost
     })+'. Click Start when ready.':
     Math.ceil(this.remainingSeconds)+'s left · CPU, ink and positions retained')+
-    ' · UNSCORED / NO OFFICIAL RESULT':'';
+    (this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe?
+     ' · '+f4PauseScoreLabel(this.ink.readF4ProvisionalTurf(),this.matchState,!!this.stopReason):
+     ' · UNSCORED / NO OFFICIAL RESULT'):'';
   this.refreshB195CoopHud(run);
   const authenticClear=run.status==='CLEAR'&&
    run.originalStageVerified===true&&
