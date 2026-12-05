@@ -203,6 +203,21 @@ export class PlayerInput {
       if(!this.cancelF4ModifiedRelease(event)&&this.f4ProvisionalControls&&
          this.combatInputActive&&event.code==='KeyF'&&
          this.sourceLiveInputAvailable&&this.keys.has('KeyF'))this.f4SubReleasedQueued=true;
+      if(this.f4ProvisionalControls&&this.keys.has(event.code)){
+        const opposite=SOURCE_OPPOSITE_MOVEMENT[event.code];
+        if(opposite&&this.keys.has(opposite)){
+          // Both directions started within this tick: release of the
+          // earlier press must not cancel the newer direction still held.
+          const taps=this.sourceMovementTapCodes;
+          for(const queued of taps){
+            if(queued===opposite)break;
+            if(queued===event.code){
+              if(taps.has(opposite))taps.delete(queued);
+              break;
+            }
+          }
+        }
+      }
       this.keys.delete(event.code);
       this.sourcePrestartHeldKeys.delete(event.code);
       if(event.code==='Space')this.jumpRequiresRelease=false;

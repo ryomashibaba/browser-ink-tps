@@ -851,3 +851,37 @@ test('native F4 does not turn a shortcut-modified F release into a charged throw
  emit('window','keyup',{code:'KeyF'});
  expect([input.consumeSubPressed(),input.consumeF4SubReleased()]).toEqual([true,true]);
 });
+
+test.each([
+ ['KeyD','KeyA','KeyW',{x:-1,y:1}],['KeyW','KeyS','KeyD',{x:1,y:-1}],
+] as const)('F4 keeps the newly held direction when %s rolls over to %s before the next movement tick',(old,next,orthogonal,expected)=>{
+ const {input,emit}=lockedInput();
+ Object.defineProperty(document,'hasFocus',{value:()=>true});
+ input.enableF4ProvisionalControls();
+ input.setSourcePrestartMovementBlocked(true);
+ input.setSourcePrestartMovementBlocked(false);
+ for(const code of [old,next,orthogonal])emit('window','keydown',{code,repeat:false});
+ emit('window','keyup',{code:old});
+ expect({x:input.moveX,y:input.moveY}).toEqual(expected);
+ expect({...input.consumeMoveAxesForPlayerTick()}).toEqual(expected);
+ expect({...input.consumeMoveAxesForPlayerTick()}).toEqual(expected);
+});
+
+
+test('F4 preserves neutral while opposed keys are actually held and for a short counter-tap',()=>{
+ const {input,emit}=lockedInput();
+ Object.defineProperty(document,'hasFocus',{value:()=>true});
+ input.enableF4ProvisionalControls();
+ input.setSourcePrestartMovementBlocked(true);
+ input.setSourcePrestartMovementBlocked(false);
+ const press=(code:string)=>emit('window','keydown',{code,repeat:false});
+ const release=(code:string)=>emit('window','keyup',{code});
+ press('KeyD');press('KeyA');
+ expect(input.consumeMoveAxesForPlayerTick().x).toBe(0);
+ release('KeyA');
+ expect(input.consumeMoveAxesForPlayerTick().x).toBe(1);
+ release('KeyD');
+ press('KeyD');press('KeyA');release('KeyA');
+ expect(input.consumeMoveAxesForPlayerTick().x).toBe(0);
+ expect(input.consumeMoveAxesForPlayerTick().x).toBe(1);
+});
