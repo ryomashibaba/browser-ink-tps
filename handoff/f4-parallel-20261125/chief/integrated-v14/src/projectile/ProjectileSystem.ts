@@ -235,7 +235,7 @@ interface CanopyVolley {
 }
 
 // A camera target behind a physical muzzle must not reverse the gun.
-function f4ForwardAimTarget(origin:Vec3,target:Vec3,forward:Vec3):boolean{
+export function f4ForwardAimTarget(origin:Vec3,target:Vec3,forward:Vec3):boolean{
  const x=target.x-origin.x,y=target.y-origin.y,z=target.z-origin.z;
  const projection=x*forward.x+y*forward.y+z*forward.z;
  return Number.isFinite(projection)&&projection>.015;

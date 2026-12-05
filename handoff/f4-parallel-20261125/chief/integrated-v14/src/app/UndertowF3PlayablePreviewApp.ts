@@ -115,7 +115,7 @@ import {initializeRecastNavigation,RecastStageNavigation}
 import {initializeRapier,RapierStagePhysics} from '../physics/RapierStagePhysics';
 import {PlayerController} from '../player/PlayerController';
 import {PLAYER_CHARACTER_PHYSICS} from '../player/PlayerCharacterPhysics';
-import {ProjectileSystem} from '../projectile/ProjectileSystem';
+import {f4ForwardAimTarget,ProjectileSystem} from '../projectile/ProjectileSystem';
 import {SubWeaponSystem,type SubWeaponNativeExplosionWitness}
  from '../subweapon/SubWeaponSystem';
 import {stepF4CurlingInput} from '../subweapon/F4SubRules';
@@ -9267,14 +9267,18 @@ export class UndertowF3PlayablePreviewApp{
   const originalMuzzle=muzzle.clone();
   const nearBarrelBlocked=playableAim&&!lowInk&&!!this.projectiles.clipF4PlayerShooterMuzzle(body,muzzle);
   const envelope=playableAim&&!lowInk?this.projectiles.f4MainAimEnvelope():null;
-  const shooterCover=!!(target&&aimPoint&&envelope&&!nearBarrelBlocked&&
+  // A third-person camera contact can be behind the current muzzle.
+  // The live launch solver refuses to turn backwards in that case.
+  const convergesOnActor=!(playableAim&&(profile.charger||profile.weaponClass==='SHOOTER'&&profile.shooter))||
+   !!(aimPoint&&f4ForwardAimTarget(originalMuzzle,aimPoint,forward));
+  const shooterCover=!!(target&&aimPoint&&envelope&&!nearBarrelBlocked&&convergesOnActor&&
    profile.weaponClass==='SHOOTER'&&profile.shooter&&!twin);
   if(!shooterCover)this.f4ShooterCoverSample=null;
   const trajectoryCover=shooterCover&&envelope&&aimPoint&&target
    ?this.f4ShooterCameraCover(tick,body,originalMuzzle,aimPoint,forward,envelope,target.id):false;
-  const barrelBlocked=nearBarrelBlocked||trajectoryCover===true||!!(envelope?.exactRange&&target&&aimPoint&&
+  const barrelBlocked=nearBarrelBlocked||trajectoryCover===true||!!(envelope?.exactRange&&target&&aimPoint&&convergesOnActor&&
    this.projectiles.f4RailAimStageBlocked(muzzle,aimPoint,forward));
-  const visibleForCue=!!target&&!twinSpecialAim&&(!this.f4ProvisionalTurfEnabled||this.f4SpecialProbe||playableAim);
+  const visibleForCue=!!target&&!twinSpecialAim&&convergesOnActor&&(!this.f4ProvisionalTurfEnabled||this.f4SpecialProbe||playableAim);
   const cue=f4AimCue({splat:splatAge<18,hit:hitAge<8,
    blocked:barrelBlocked,visible:visibleForCue,guarded:playableAim&&target?.guarded===true,
    distance:target&&aimPoint?muzzle.distance(aimPoint):null,

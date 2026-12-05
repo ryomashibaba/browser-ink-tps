@@ -100,6 +100,19 @@ it('ordinary shooter sight and stage prediction follow real fractional ink payme
   clock.tick+=8;
   hud.refreshF4CombatReticle();
   expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
+  // A third-person camera can see an actor between the eye and barrel.
+  // Physical F4 launch keeps its forward aim instead of firing backwards.
+  clock.tick+=6;
+  aimZ=-.10;
+  const casts=trajectory.mock.calls.length;
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('NEUTRAL');
+  expect(trajectory).toHaveBeenCalledTimes(casts);
+  clock.tick+=6;
+  aimZ=4;
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
+  expect(trajectory).toHaveBeenCalledTimes(casts+1);
   expect([stats.shotsFired,stats.inkDryFireAttempts]).toEqual([shots,dry]);
  }finally{vi.unstubAllGlobals();}
 });
