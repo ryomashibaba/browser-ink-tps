@@ -192,6 +192,24 @@ export function chooseF4PhysicalSight(origin,candidates,blocked,preferred=null,r
    if(hit)return hit;
   }
  }
+ // Rank the longer F4 lanes by their actual hit-volume point as well.
+ // A covered center must not lend its ideal weapon range to a shoulder
+ // in a poorer lane. Reuse the already measured distances and cast each
+ // sample at most once, with stable actor and center-first ties.
+ if(playsF4){
+  const lanes=[];
+  for(const {c,i,points} of rows)for(const {point,distance,index} of points){
+   if(distance<=urgentRadius)continue;
+   lanes.push({id:c.id,i,point,distance,index,
+    score:f4LongerTargetScore(c.id,distance,reach,tactics,c.id===preferred&&distance<=pref)});
+  }
+  lanes.sort((a,b)=>a.score-b.score||a.distance-b.distance||a.i-b.i||a.index-b.index);
+  for(const {id,point} of lanes){
+   const hit=check(id,point);
+   if(hit)return hit;
+  }
+  return {actorId:null,target:null,rays,coverRejects};
+ }
  // Do not transfer preference to an out-of-band point merely because
  // another point on the actor is in range: that closer point may be behind
  // cover. Rank the eligible and fallback samples separately, keeping the
@@ -203,10 +221,9 @@ export function chooseF4PhysicalSight(origin,candidates,blocked,preferred=null,r
   const inBand=row.points.filter(p=>p.distance<=pref);
   const fallback=row.points.filter(p=>p.distance>pref);
   return fallback.length?[group(inBand,true),group(fallback,false)]:[group(inBand,true)];
- }).sort((a,b)=>(playsF4?0:Number(b.retaliating)-Number(a.retaliating))||
+ }).sort((a,b)=>(Number(b.retaliating)-Number(a.retaliating))||
   a.score-b.score||a.d-b.d||a.i-b.i);
- for(const {c,points} of ordered)for(const {point,distance} of points){
-  if(playsF4&&distance<=urgentRadius)continue;
+ for(const {c,points} of ordered)for(const {point} of points){
   const hit=check(c.id,point);
   if(hit)return hit;
  }

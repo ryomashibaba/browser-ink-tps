@@ -168,3 +168,27 @@ it('does not transfer retaliation from a covered within-band shoulder to its cle
    .toEqual(shoulder);
  }finally{world.free();}
 });
+
+it('ranks the actually visible charger lane instead of lending the covered chest ideal range to its shoulder',()=>{
+ const world=new RAPIER.World({x:0,y:0,z:0});
+ try {
+  const origin={x:0,y:0,z:0};
+  const center={x:8,y:5.1,z:0}, alternate={x:8,y:5.48,z:0}, lane={x:0,y:0,z:-9.6};
+  const targets=[{id:'on-ledge',body:center,alternateHitPoints:[alternate]},{id:'open-lane',body:lane}];
+  const wall=world.createCollider(RAPIER.ColliderDesc.cuboid(.02,.035,.1).setTranslation(4,2.55,0));
+  world.step();
+  const casts:typeof origin[]=[];
+  const blocked=(from:typeof origin,to:typeof origin)=>{
+   casts.push(to);
+   const x=to.x-from.x,y=to.y-from.y,z=to.z-from.z,d=Math.hypot(x,y,z);
+   return world.castRay(new RAPIER.Ray(from,{x:x/d,y:y/d,z:z/d}),d,true)!==null;
+  };
+  const select=(options=targets)=>chooseF4PhysicalSight(origin,options,blocked,null,12,12,{weaponClass:'CHARGER'});
+  expect(select()).toEqual({actorId:'open-lane',target:lane,rays:2,coverRejects:1});
+  expect(casts).toEqual([center,lane]);
+  expect(select([targets[0]!]).target).toEqual(alternate);
+  world.removeCollider(wall,true);
+  world.step();
+  expect(select().target).toEqual(center);
+ } finally {world.free();}
+});
