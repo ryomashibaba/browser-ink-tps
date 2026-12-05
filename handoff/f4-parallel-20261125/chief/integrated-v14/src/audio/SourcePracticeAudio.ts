@@ -127,10 +127,23 @@ export function sourceAudioMuteHotkey(
  return pointerLocked&&event.code==='KeyN'&&!event.repeat&&
   !event.altKey&&!event.ctrlKey&&!event.metaKey;
 }
+const F4_SOUND_PREFERENCE='t21-f4-source-sound-muted-v1';
+
 export class SourcePracticeAudio {
  private ctx:AudioContext|null=null;
  private f4Mixer=false;
- public enableF4Mixer():void{this.f4Mixer=true;}
+ public enableF4Mixer():void{
+  if(this.f4Mixer)return;
+  this.f4Mixer=true;
+  // SOURCE and rematch may construct a new canvas. Preserve the player's
+  // explicit choice, including before the first audio-unlock gesture.
+  try{
+   const stored=window.localStorage.getItem(F4_SOUND_PREFERENCE);
+   if(stored==='1'||stored==='0')this.muted=stored==='1';
+  }catch{/* Private browsing or storage denial must not disable the hotkey. */}
+  f4AudioBus(this.canvas).setMuted(this.muted);
+  if(this.muted)this.canvas.dataset.t21SourceAudio='MUTED';
+ }
  public resetF4Mixer():void{if(this.f4Mixer){this.previous=null;this.last.clear();}}
  private noiseBuffer:AudioBuffer|null=null;
  private muted=false;
@@ -160,7 +173,11 @@ export class SourcePracticeAudio {
   window.addEventListener('keydown',event=>{
    if(!sourceAudioMuteHotkey(event,document.pointerLockElement===this.canvas))return;
    this.muted=!this.muted;
-   if(this.f4Mixer)f4AudioBus(this.canvas).setMuted(this.muted);
+   if(this.f4Mixer){
+    f4AudioBus(this.canvas).setMuted(this.muted);
+    try{window.localStorage.setItem(F4_SOUND_PREFERENCE,this.muted?'1':'0');}
+    catch{/* Keep the live preference even if it cannot be stored. */}
+   }
    if(!this.muted)this.unlock();
    this.canvas.dataset.t21SourceAudio=this.muted?'MUTED':
     this.ctx?'ENABLED':'UNAVAILABLE';

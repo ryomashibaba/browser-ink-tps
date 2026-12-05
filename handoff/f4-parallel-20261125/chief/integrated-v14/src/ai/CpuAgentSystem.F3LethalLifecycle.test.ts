@@ -3115,6 +3115,70 @@ describe('F4 nearby turf fallback uses actual adjacent backed cells',()=>{
   system.f4ResearchCombatStageRay=vi.fn((_:unknown,to:Vec3)=>to.distance(distinct)<.10||to.distance(target)<.10);
   expect(choose()?.distance(first)).toBeLessThan(1e-6); // overlap is better than losing the only clear lane.
  });
+ it('checks a distinct physically clear floor lane just outside a crowded six-ray shortlist',async()=>{
+  const {system,bot,choose}=setup();
+  await RAPIER.init();
+  const world=new RAPIER.World({x:0,y:0,z:0});
+  try{
+   const ink=new GameplayInkSystem();
+   world.createCollider(RAPIER.ColliderDesc.cuboid(2.5,.1,2.5).setTranslation(0,-.1,0));
+   ink.setPhysicalPaintBacking((floor,u,v)=>{
+    const point=floor.localToWorld(u,v);
+    const from=new Vec3(point.x,.03,point.z);
+    return world.castRay(new RAPIER.Ray(from,new Vec3(0,-1,0)),.06,true)!==null;
+   });
+   const positions=Array.from({length:7},(_,i)=>{
+    const a=Math.PI/32+i*Math.PI/4;
+    return new Vec3(1.7*Math.cos(a),0,1.7*Math.sin(a));
+   });
+   const floors=positions.map((point,i)=>new PaintSurface('F4ProvisionalFloor:shortlist-'+i,
+    point,new Vec3(1,0,0),new Vec3(0,0,-1),.625,.625,.125,
+    SurfaceFlags.Paintable|SurfaceFlags.Floor,4));
+   for(const [i,floor] of floors.entries()){
+    floor.ownerGrid.fill(i===6?Team.Neutral:Team.A);
+    ink.registerSurface(floor);
+   }
+   const addObstruction=(i:number)=>{
+    const p=positions[i]!;
+    world.createCollider(RAPIER.ColliderDesc.ball(.095).setTranslation(
+     p.x*.5,GAME_CONFIG.cpu.muzzleHeightMeters*.5,p.z*.5));
+   };
+   for(let i=1;i<=5;i++)addObstruction(i);
+   world.step();
+   system.gameplayInk=ink;
+   const ray=vi.fn((from:Vec3,to:Vec3)=>{
+    const direction=to.clone().sub(from),distance=direction.length();
+    const a=new RAPIER.Ray(from,direction.normalize());
+    return world.castRay(a,distance,true)!==null;
+   });
+   system.f4ResearchCombatStageRay=ray;
+   const first=choose()!;
+   expect(first.distance(positions[0]!)).toBeLessThan(1e-6);
+   expect(ray).toHaveBeenCalledTimes(1);
+   const ally={...bot,id:'B2',ink:100,inkRecoveryLockSeconds:0,position:new Vec3(.5,0,0)};
+   system.bots.push(ally);
+   system.phase14qF2RecoverableSteps=true;
+   system.stats.cpuShots=0;
+   system.qaTurfShotCooldown=new Map();
+   expect(system.queueCpuWeaponRequest(ally,first,0,'PROJECTILE',undefined,true)).toBe(true);
+   const paidInk=ally.ink;
+   const before=floors.map(floor=>floor.ownerGrid.slice());
+   ray.mockClear();
+   const selected=choose()!;
+   expect(selected.distance(positions[6]!)).toBeLessThan(1e-6);
+   expect(ray).toHaveBeenCalledTimes(7);
+   // If the distinct lane is covered too, keep the verified paid-overlap fallback.
+   addObstruction(6);
+   world.step();
+   ray.mockClear();
+   expect(choose()!.distance(first)).toBeLessThan(1e-6);
+   expect(ray).toHaveBeenCalledTimes(7);
+   expect(ally.ink).toBe(paidInk);
+   expect(bot.ink).toBe(100);
+   expect(system.pendingShots).toHaveLength(1);
+   expect(floors.map(floor=>floor.ownerGrid)).toEqual(before);
+  }finally{world.free();}
+ });
  it('separates allied floor paint across ticks only while a paid native projectile is in flight',async()=>{
   const {system,bot,direct,target,choose}=setup(true,false,true);
   const first=choose()!;
@@ -3199,6 +3263,75 @@ describe('F4 nearby turf fallback uses actual adjacent backed cells',()=>{
   expect(choose()?.distance(target)).toBeLessThan(1e-6);
   ally.f4LifeSerial++;
   expect(choose()?.distance(first)).toBeLessThan(1e-6); // old life cannot vote.
+ });
+ it('keeps two live Rotor burst lanes despite the ordinary turf cooldown',()=>{
+  const {system,bot,direct,target,choose}=setup(true,false,true);
+  const first=choose()!;
+  expect(first.distance(direct!)).toBeLessThan(1e-6);
+  const axis=Math.PI/32+Math.PI*1.5;
+  const fresh=new Vec3(1.7*Math.cos(axis),0,1.7*Math.sin(axis));
+  system.gameplayInk.registerSurface(new PaintSurface('F4ProvisionalFloor:unclaimed-after-two-flights',
+   fresh,new Vec3(1,0,0),new Vec3(0,0,-1),.5,.5,.125,
+   SurfaceFlags.Paintable|SurfaceFlags.Floor,4));
+  const ally={...bot,id:'B2',weaponId:'rotor-splatling',ink:100,inkRecoveryLockSeconds:0,
+   position:new Vec3(.5,0,0),weaponBurstShotsRemaining:8,weaponBurstCooldown:0,f4RotorBurstCharge:.85};
+  const rotor=weaponProfile(ally.weaponId,true);
+  system.bots.push(ally);
+  system.phase14qF2RecoverableSteps=true;
+  system.stats.cpuShots=0;
+  system.qaTurfShotCooldown=new Map();
+  system.qaTurfShotsByActor=new Map();
+  system.stats.cpuSourceTurfShots=0;
+  const launcher:any=Object.create(ProjectileSystem.prototype);
+  const slots=Array.from({length:2},()=>({
+   active:false,ttl:0,position:new Vec3(),previousPosition:new Vec3(),velocity:new Vec3(),
+   entity:{setLocalScale:vi.fn(),setPosition:vi.fn()},f4PaidFloorLaunch:undefined
+  }));
+  Object.assign(launcher,{
+   cpuAgents:system,queuedCpuShots:[],slots,cpuAimDirection:new Vec3(),sourceCpuFairVolleyDispatch:false,
+   currentHumanTeam:Team.A,f4EnemyProjectileEvidence:{spawned:0,terrain:0,expired:0},
+   stats:{projectilePoolDrops:0,projectileImpacts:0},feedback:{shot:vi.fn(),impact:vi.fn()},
+   b367NativeFrame:0,f4VisualShotTicks:new Map(),
+   physics:{hasF4WholeResearchTrimesh:true,castCharacterFootSupport:()=>null}
+  });
+  const tick=()=>{
+   for(let i=0;i<4;i++){
+    system.advanceCpuWeaponTimers(ally,1/60,true);
+    system.b181NativeFrame++;
+    launcher.b367NativeFrame++;
+   }
+  };
+  const launch=(aim:Vec3,floor=true)=>{
+   system.updateCpuSplatling(ally,rotor,aim,1/60,floor);
+   expect(system.pendingShots).toHaveLength(1);
+   system.drainFireRequests((request:CpuFireRequest)=>launcher.queueCpuShot(request));
+   launcher.spawnQueuedCpuShots(Team.A,new Vec3(),false,false,new Vec3());
+   expect(system.pendingShots).toHaveLength(0);
+   expect(launcher.queuedCpuShots).toHaveLength(0);
+  };
+  launch(first);
+  expect(choose()!.distance(fresh)).toBeLessThan(1e-6);
+  expect(system.qaTurfShotCooldown.get(ally.id)).toBe(.85);
+  system.updateCpuSplatling(ally,rotor,fresh,1/60,true);
+  expect(system.pendingShots).toHaveLength(0); // real burst cadence still blocks this tick.
+  tick();
+  expect(system.qaTurfShotCooldown.get(ally.id)).toBeGreaterThan(0);
+  launch(fresh);
+  const [one,two]=slots;
+  expect(one?.active&&two?.active).toBe(true);
+  expect(one?.f4PaidFloorLaunch).not.toBe(two?.f4PaidFloorLaunch);
+  expect(ally.ink).toBeLessThan(100);
+  const paid=ally.ink;
+  expect(choose()!.distance(target)).toBeLessThan(1e-6);
+  launcher.finishProjectile(one,one!.position.clone(),null,'TTL');
+  expect(two?.active).toBe(true);
+  expect(choose()!.distance(first)).toBeLessThan(1e-6);
+  expect(ally.ink).toBe(paid);
+  expect(bot.ink).toBe(100);
+  tick();
+  launch(first,false);
+  expect(one?.active).toBe(true);
+  expect(choose()!.distance(first)).toBeLessThan(1e-6);
  });
  it('takes a distinct adjacent capture before repeating an already paid direct lane',async()=>{
   const {system,bot,direct,target,choose}=setup(true,false,true);

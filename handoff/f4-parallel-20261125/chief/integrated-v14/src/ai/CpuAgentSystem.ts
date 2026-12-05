@@ -436,7 +436,7 @@ export class CpuAgentSystem {
   /** Throttles real QA turf projectiles without altering enemy fire rates. */
   private readonly qaTurfShotCooldown = new Map<string, number>();
   private readonly f4FloorAimMissTick=new Map<string,number>();
-  private f4ActiveFloorFlight?:Map<string,{request:CpuFireRequest;isInFlight:()=>boolean}>;
+  private f4ActiveFloorFlight?:Map<CpuFireRequest,()=>boolean>;
   /** Preserve an already selected ORIGINAL paint aim through a genuine
    * charge/burst. Never licenses a new floor, shot, route, or enemy. */
   private readonly sourceCommittedPaintAims = new Map<string,{
@@ -3089,8 +3089,12 @@ export class CpuAgentSystem {
     if(!this.f4WholeNavigation||!this.f4PlayableTactics||request.sourceFloorPaint!==true||
        !request.sourceInkTransaction||!Number.isSafeInteger(request.f4SourceLifeSerial)||
        !this.getCommittedMainFoot(request)||!isInFlight())return;
-    // One recent flight per live actor, never an unbounded history.
-    (this.f4ActiveFloorFlight??=new Map()).set(request.sourceId,{request,isInFlight});
+    // Two paid launches from one actor can still be in the pool together.
+    // Drop settled claims at registration as well as selection, so storage
+    // is bounded by actual occupied projectile slots, not shot history.
+    const flights=this.f4ActiveFloorFlight??=new Map();
+    for(const [older,active] of flights)if(!active())flights.delete(older);
+    flights.set(request,isInFlight);
   }
 
   public getCommittedMainFoot(request: CpuFireRequest): Vec3 | null {
@@ -5584,10 +5588,10 @@ export class CpuAgentSystem {
       shot.sourceId!==bot.id&&shot.team===bot.team&&shot.sourceFloorPaint===true&&
       shot.sourceInkTransaction&&this.getCommittedMainFoot(shot)?[shot.target]:[]):[];
     if(this.f4PlayableTactics&&this.f4ActiveFloorFlight){
-      for(const [id,{request,isInFlight}] of this.f4ActiveFloorFlight){
+      for(const [request,isInFlight] of this.f4ActiveFloorFlight){
         if(!isInFlight()||!this.getCommittedMainFoot(request)){
-          this.f4ActiveFloorFlight.delete(id);
-        }else if(id!==bot.id&&request.team===bot.team){
+          this.f4ActiveFloorFlight.delete(request);
+        }else if(request.sourceId!==bot.id&&request.team===bot.team){
           allyAims.push(request.target);
         }
       }
@@ -5626,19 +5630,32 @@ export class CpuAgentSystem {
       }else points.push({target,allyQueued:false,score:(sample.owner===Team.Neutral?2:1)+radius*.12});
     };
     let sharedLane:Vec3|null=null;
+    let distinctOverflow:{target:Vec3;score:number}|null=null;
     const firstClearUnclaimed=()=>{
       points.sort((x,y)=>y.score-x.score);
-      // Preserve six candidate slots per search. A shared lane remains
-      // usable, but should not suppress the distinct adjacent search.
-      for(const {target,allyQueued} of points.slice(0,6).sort((x,y)=>Number(x.allyQueued)-Number(y.allyQueued))){
+      // Six ordinary candidate slots per search. A shared lane remains
+      // usable, but cannot suppress the distinct adjacent search.
+      const shortlist=points.slice(0,6);
+      for(const {target,allyQueued} of shortlist.sort((x,y)=>Number(x.allyQueued)-Number(y.allyQueued))){
         if(allyQueued&&sharedLane)break; // every remaining slot is shared
         if(this.b216OriginalSourceTurfSightClear(bot,target)){
           if(allyQueued){sharedLane=target;break;}
           return target;
         }
       }
+      // A paid teammate target can displace an independent lane even
+      // though hitting the same clear floor again is only a fallback.
+      // Keep the first omitted unclaimed lane for one final physical
+      // ray, after both ordinary searches have had their chance.
+      if(sharedLane&&shortlist.some(point=>point.allyQueued)){
+        const distinct=points.find((point,index)=>index>=6&&!point.allyQueued);
+        if(distinct&&(!distinctOverflow||distinct.score>distinctOverflow.score))
+          distinctOverflow=distinct;
+      }
       return null;
     };
+    const clearDistinctOverflow=()=>distinctOverflow&&
+      this.b216OriginalSourceTurfSightClear(bot,distinctOverflow.target)?distinctOverflow.target:null;
     for(const radius of [Math.min(1.7,reach),reach]){
       for(let i=0;i<8;i++){
         const angle=(i+phase/8)*Math.PI/4;
@@ -5684,7 +5701,7 @@ export class CpuAgentSystem {
         addCandidate(neighbor,radius);
       }
     }
-    const target=firstClearUnclaimed()??sharedLane;
+    const target=firstClearUnclaimed()??clearDistinctOverflow()??sharedLane;
     if(target){this.f4FloorAimMissTick.delete(bot.id);return target;}
     this.f4FloorAimMissTick.set(bot.id,tick);
     return null;
