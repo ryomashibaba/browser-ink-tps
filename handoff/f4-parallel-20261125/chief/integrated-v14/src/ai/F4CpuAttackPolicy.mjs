@@ -103,6 +103,7 @@ function f4CloseThreatNeedsRefresh(origin,candidates,cachedId,reusedPoint,reach,
   f4HasSampleInReach(origin,c,radius));
 }
 
+// A distant incumbent remains valid only after all current urgent lanes are checked.
 // A current short-range incumbent is not protection against an even
 // closer exposed rival. Keep negative proof only for unchanged ray
 // endpoints, and only briefly: no cache can grant sight or damage.
@@ -114,9 +115,9 @@ export function chooseF4CachedUrgentHandoff(state,blocked,previous){
  const envelope=Math.min(32,reach);
  const distance=f4Distance(origin,incumbent);
  const radius=f4UrgentRadius(envelope);
- if(distance>radius)return empty;
+ const incumbentUrgent=distance<=radius;
  // Pass over negligible nearest-point jitter to preserve aim continuity.
- const admitted=distance-.20;
+ const admitted=incumbentUrgent?distance-.20:radius;
  if(admitted<.2)return empty;
  const seen=[];
  for(const [i,c] of candidates.entries()){
@@ -126,11 +127,11 @@ export function chooseF4CachedUrgentHandoff(state,blocked,previous){
    const meters=f4SampleDistance(origin,c.body,point,index,admitted);
    if(!Number.isFinite(meters)||y.has(point.y))continue;
    y.add(point.y);
-   seen.push({id:c.id,point,meters,i,index});
+   seen.push({id:c.id,point,meters,bodyDistance:f4Distance(origin,c.body),i,index});
   }
  }
  if(!seen.length)return empty;
- seen.sort((a,b)=>a.meters-b.meters||a.i-b.i||a.index-b.index);
+ seen.sort((a,b)=>a.meters-b.meters||a.bodyDistance-b.bodyDistance||a.i-b.i||a.index-b.index);
  const reused=previous&&f4Distance(origin,previous.origin)===0?previous.tested:undefined;
  const tested=new Map();
  let rays=0,coverRejects=0;
@@ -138,9 +139,10 @@ export function chooseF4CachedUrgentHandoff(state,blocked,previous){
   const key=JSON.stringify([id,point.x,point.y,point.z]);
   const prior=reused?.get(key);
   if(prior!==undefined&&frame>=prior&&frame-prior<3){tested.set(key,prior);continue;}
-  // Keep the extra work bounded even if every actor moves each tick.
+  // Bound extra close-incumbent probes; distant incumbents must yield to
+  // any urgent visible lane (bounded by the real enemy roster).
   // Regular full-sight refresh still uses the entire legal roster.
-  if(rays>=4)continue;
+  if(incumbentUrgent&&rays>=4)continue;
   rays++;
   if(!blocked(origin,point))return {selection:{actorId:id,target:point},cover:undefined,rays,coverRejects};
   coverRejects++;
@@ -252,7 +254,7 @@ export function chooseF4LaunchPoint(origin,body,offsets,range,blocked){
 
 // F4 cache uses the same 3D envelope as fresh sight. The caller MUST
 // reray the returned current physical point; cached visibility is not authority.
-export function reuseF4PhysicalSight(cached,frame,origin,candidates,range,tactics){
+export function reuseF4PhysicalSight(cached,frame,origin,candidates,range,tactics,checkUrgentAtHandoff=false){
  const valid=p=>!!p&&[p.x,p.y,p.z].every(Number.isFinite);
  const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
  if(!cached?.actorId||!Number.isSafeInteger(cached.frame)||!Number.isSafeInteger(frame)||
@@ -269,7 +271,7 @@ export function reuseF4PhysicalSight(cached,frame,origin,candidates,range,tactic
   if(d<.2||d>reach||delta>.20||delta>=bestDelta)continue;
   best=p;bestDelta=delta;
  }
- if(best&&f4CloseThreatNeedsRefresh(origin,candidates,actor.id,best,reach,tactics))return null;
+ if(best&&!checkUrgentAtHandoff&&f4CloseThreatNeedsRefresh(origin,candidates,actor.id,best,reach,tactics))return null;
  // New allied focus invalidates a non-urgent estimate once. The fresh
  // selection rerays all admitted samples; covered alternatives grant no hit.
  if(best&&cached.teamFocusCrowded===false&&Object.hasOwn(tacticalProfiles,tactics?.weaponClass??'')&&

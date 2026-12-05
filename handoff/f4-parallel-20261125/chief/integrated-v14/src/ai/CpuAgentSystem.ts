@@ -6121,7 +6121,7 @@ export class CpuAgentSystem {
         if(old.actorId!==null){
           // Current candidates require real living grounded native actors.
           const fresh=this.f4WholeNavigation?
-            reuseF4PhysicalSight(old,this.b181NativeFrame,origin,candidates,maxMainRange,tactics):
+            reuseF4PhysicalSight(old,this.b181NativeFrame,origin,candidates,maxMainRange,tactics,playableMain):
             b182ReuseNativeSight(old,this.b181NativeFrame,origin,candidates,maxMainRange);
           if(fresh){
             // The actor and muzzle can each move less than B182's cache

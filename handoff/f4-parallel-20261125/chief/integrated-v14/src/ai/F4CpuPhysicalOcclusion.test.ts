@@ -192,3 +192,45 @@ it('ranks the actually visible charger lane instead of lending the covered chest
   expect(select().target).toEqual(center);
  } finally {world.free();}
 });
+
+it('keeps a ray-verified distant lane through stable near cover, then immediately selects a newly exposed urgent point',()=>{
+ const world=new RAPIER.World({x:0,y:0,z:0});
+ try {
+  const origin={x:0,y:0,z:0}, incumbent={x:0,y:0,z:8};
+  const close={id:'near',body:{x:.8,y:0,z:0},alternateHitPoints:[{x:.8,y:.38,z:0}]};
+  const candidates=[{id:'old',body:incumbent},close];
+  const tactics={weaponClass:'CHARGER'};
+  const state={origin,incumbent,incumbentId:'old',candidates,reach:16,tactics,frame:501};
+  const cached={actorId:'old',target:incumbent,frame:500,origin};
+  const wall=world.createCollider(RAPIER.ColliderDesc.cuboid(.03,.5,.12).setTranslation(.4,0,0));
+  world.step();
+  const blocked=(from:typeof origin,to:typeof origin)=>{
+   const x=to.x-from.x,y=to.y-from.y,z=to.z-from.z,d=Math.hypot(x,y,z);
+   return world.castRay(new RAPIER.Ray(from,{x:x/d,y:y/d,z:z/d}),d,true)!==null;
+  };
+  expect(reuseF4PhysicalSight(cached,501,origin,candidates,16,tactics)).toBeNull();
+  expect(reuseF4PhysicalSight(cached,501,origin,candidates,16,tactics,true)).toEqual(incumbent);
+  expect(blocked(origin,incumbent)).toBe(false); // caller must ray-check incumbent
+  const initial=chooseF4CachedUrgentHandoff(state,blocked);
+  expect(initial).toMatchObject({selection:null,rays:2,coverRejects:2});
+  expect(chooseF4CachedUrgentHandoff({...state,frame:502},blocked,initial.cover))
+    .toMatchObject({selection:null,rays:0,coverRejects:0});
+  const moved={id:'near',body:{x:.8,y:0,z:.4}};
+  expect(chooseF4CachedUrgentHandoff({...state,frame:502,candidates:[candidates[0]!,moved]},blocked,initial.cover))
+    .toMatchObject({selection:{actorId:'near',target:moved.body},rays:1});
+  world.removeCollider(wall,true);
+  world.step();
+  expect(chooseF4CachedUrgentHandoff({...state,frame:504},blocked,initial.cover))
+    .toMatchObject({selection:{actorId:'near',target:close.body},rays:1});
+ }finally{world.free();}
+});
+
+it('checks all covered urgent lanes before retaining a distant incumbent',()=>{
+ const origin={x:0,y:0,z:0}, incumbent={x:0,y:0,z:8};
+ const candidates=Array.from({length:7},(_,i)=>({id:'r'+i,body:{x:.5+.1*i,y:0,z:0}}));
+ const last=candidates.at(-1)!;
+ const result=chooseF4CachedUrgentHandoff({
+  origin,incumbent,incumbentId:'old',candidates,reach:16,tactics:{weaponClass:'CHARGER'},frame:700
+ },(_from,to)=>to!==last.body);
+ expect(result).toMatchObject({selection:{actorId:last.id,target:last.body},rays:7,coverRejects:6});
+});
