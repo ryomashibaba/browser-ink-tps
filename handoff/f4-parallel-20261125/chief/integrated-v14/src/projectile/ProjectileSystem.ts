@@ -13,7 +13,7 @@ import {
   slosherPaintBrush, slosherVelocity, stepSlosherFlight, type SlosherDroplet
 } from './SlosherFlight';
 import {
-  CANOPY_HALF, CANOPY_HP, CANOPY_PELLETS, F4CanopySystem, canopySolid,
+  CANOPY_HALF, CANOPY_HP, CANOPY_PELLETS, F4CanopySystem, canopyBlastContact, canopySolid,
   canopyPelletDirection, canopyPelletDamage, cappedCanopyDamage,
   type CanopyHit, type CanopyState
 } from './F4Canopy';
@@ -3163,18 +3163,34 @@ export class ProjectileSystem {
   }
 
   public createF4CanopyCover(from: Vec3, team: Team.A | Team.B,
-    damage: number | ((distance: number) => number)): ((to: Vec3) => boolean) | undefined {
+    damage: number | ((distance: number) => number),
+    blastRadius?:number): ((to: Vec3) => boolean) | undefined {
     const system = this.canopies;
     const snapshot = system?.coverSnapshot(team);
     if (!system || !snapshot?.length) return undefined;
     const damaged = new Set<CanopyState>();
+    const damageOnce=(hit:CanopyHit)=>{
+      if(damaged.has(hit.canopy))return;
+      damaged.add(hit.canopy);
+      this.damageF4Canopy(hit,typeof damage === 'number' ? damage : damage(hit.distance));
+    };
+    // An exposed shield is a physical blast target even if no living
+    // actor stands behind it. The intact snapshot still blocks this
+    // same blast after the shield breaks.
+    if(blastRadius!==undefined&&Number.isFinite(blastRadius)&&blastRadius>0){
+      for(const canopy of snapshot){
+        const contact=canopyBlastContact(from,canopy);
+        if(!contact||contact.distance>blastRadius||
+           !this.sourceMeleeLineClear(from,contact.point))continue;
+        const blocker=system.firstHit(from,contact.point,team,0,snapshot);
+        if(blocker&&blocker.canopy!==canopy&&blocker.distance<contact.distance)continue;
+        damageOnce(contact);
+      }
+    }
     return to => {
       const hit = system.firstHit(from,to,team,0,snapshot);
       if (!hit || hit.distance >= from.distance(to)) return true;
-      if (!damaged.has(hit.canopy)) {
-        damaged.add(hit.canopy);
-        this.damageF4Canopy(hit,typeof damage === 'number' ? damage : damage(hit.distance));
-      }
+      damageOnce(hit);
       return false;
     };
   }
@@ -4926,9 +4942,11 @@ export class ProjectileSystem {
     // registered solids; it never changes explosion radius, damage,
     // paint, actor positions, or legacy T20 bomb behavior.
     const from=sourceMeleeOrigin??point;
+    const blastRadius=sourceMeleeOrigin===undefined&&this.nativeSourceHumanPhysicalMode&&
+      this.physics?.hasF4WholeResearchTrimesh===true?radius:undefined;
     const canopyCover=this.createF4CanopyCover(from,team,near
       ? distance => distance <= near.radius ? near.damage : damage
-      : damage);
+      : damage,blastRadius);
     const meleeClear=this.nativeSourceHumanPhysicalMode?
       (body:Vec3)=>this.sourceMeleeLineClear(from,body)&&(canopyCover?.(body)??true):undefined;
     // Only the four canonical 25/17/26/0 physical SOURCE rounds enable

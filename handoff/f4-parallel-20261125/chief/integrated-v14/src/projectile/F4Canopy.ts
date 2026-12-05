@@ -39,6 +39,23 @@ export function canopySolid(canopy: CanopyState): boolean {
   return canopy.hp > 0 && (canopy.phase === 'OPEN' || canopy.phase === 'PURGED');
 }
 
+// Blast contact is the nearest point on the SAME oriented finite canopy
+// box, not the wearer or the shield center. A blast can graze its edge.
+export function canopyBlastContact(origin:Vec3,canopy:CanopyState):CanopyHit|null{
+  const {center,forward}=canopy;
+  if(![origin.x,origin.y,origin.z,center.x,center.y,center.z,forward.x,forward.y,forward.z]
+     .every(Number.isFinite)||Math.abs(forward.y)>1e-6||
+     Math.abs(Math.hypot(forward.x,forward.z)-1)>1e-5)return null;
+  const right=new Vec3(forward.z,0,-forward.x);
+  const offset=origin.clone().sub(center);
+  const bound=(value:number,extent:number)=>Math.max(-extent,Math.min(extent,value));
+  const point=center.clone()
+    .add(right.mulScalar(bound(offset.dot(right),CANOPY_HALF.x)))
+    .add(forward.clone().mulScalar(bound(offset.dot(forward),CANOPY_HALF.z)));
+  point.y=center.y+bound(offset.y,CANOPY_HALF.y);
+  return {canopy,point,distance:origin.distance(point)};
+}
+
 /** Same finite box as the render entity and Rapier stage movement sweep. */
 export function canopySegmentDistance(
   from: Vec3, to: Vec3, center: Vec3, forward: Vec3, radius = 0
