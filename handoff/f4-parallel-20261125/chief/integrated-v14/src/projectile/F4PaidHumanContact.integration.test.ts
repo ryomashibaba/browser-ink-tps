@@ -14,7 +14,7 @@ import { undertowT21dConnectivityQaStage } from '../stage/undertow/UndertowSpill
 
 beforeAll(async()=>{await RAPIER.init();});
 
-it.each(['clear','covered','behind','unrejoined','ally','dry'] as const)(
+it.each(['clear','covered','behind','unrejoined','ally','dry','front-guard','rear-guard'] as const)(
  'paid human Pulse resolves real current-life combat in a %s fixture',kind=>{
  const world=new RAPIER.World({x:0,y:0,z:0});
  try {
@@ -33,8 +33,10 @@ it.each(['clear','covered','behind','unrejoined','ally','dry'] as const)(
   const app={root:new Entity('paid-contact-fixture')},stats=new PerformanceStats();
   stats.playerGrounded=true;
   const resources=new PlayerResources(stats);
+  const guarding=kind==='front-guard'||kind==='rear-guard';
   const bot={id:'B1',team:kind==='ally'?Team.A:Team.B,position:new Vec3(0,0,3.2),
-   mobilityState:'GROUND',lifeState:'ACTIVE',hp:100,weaponGuarding:false};
+   mobilityState:'GROUND',lifeState:'ACTIVE',hp:100,weaponGuarding:guarding,weaponId:guarding?'canopy-guard':'pulse-sprayer',
+   weaponGuardHp:200,weaponGuardBreakSeconds:0,weaponFacing:new Vec3(0,0,kind==='rear-guard'?1:-1)};
   const cpu=Object.assign(Object.create(CpuAgentSystem.prototype),{
    bots:[bot],stats,stage,phase14qF2RecoverableSteps:true,f4WholeNavigation:true,
    f4ZipRecovery:new Map(),
@@ -59,7 +61,7 @@ it.each(['clear','covered','behind','unrejoined','ally','dry'] as const)(
   expect(aimBlocked).toBe(kind==='covered');
   const selected=projectiles.f4ShooterAimContact(body,raw,target,new Vec3(0,0,1),'B1');
   expect(selected).toBe(kind==='covered'?'BLOCKED':
-   kind==='unrejoined'||kind==='ally'?'NO_CONTACT':'TARGET');
+   kind==='unrejoined'||kind==='ally'?'NO_CONTACT':kind==='front-guard'?'GUARD':'TARGET');
   if(kind==='clear'){
    const wrongActor=projectiles.f4ShooterAimContact(body,raw,target,new Vec3(0,0,1),'B2');
    expect(wrongActor).toBe('NO_CONTACT');
@@ -80,11 +82,13 @@ it.each(['clear','covered','behind','unrejoined','ally','dry'] as const)(
   }
   expect(stats.shotsFired).toBe(kind==='dry'?0:1);
   expect(feedback.shot).toHaveBeenCalledTimes(kind==='dry'?0:1);
-  const didHit=kind==='clear'||kind==='behind';
+  const didHit=kind==='clear'||kind==='behind'||kind==='rear-guard';
   expect(stats.humanCpuDirectHits).toBe(didHit?1:0);
   expect(feedback.confirmedHumanCpuDamage).toHaveBeenCalledTimes(didHit?1:0);
   if(didHit)expect(bot.hp).toBeLessThan(100);
   else expect(bot.hp).toBe(100);
+  if(kind==='front-guard')expect(bot.weaponGuardHp).toBeLessThan(200);
+  else expect(bot.weaponGuardHp).toBe(200);
   if(kind==='covered')expect(feedback.impact).toHaveBeenCalledTimes(1);
   expect(projectiles.f4RealPhysicalHitFeedbackSnapshot().scoreablePromotions).toBe(0);
  }finally{vi.restoreAllMocks();world.free();}

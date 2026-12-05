@@ -1188,7 +1188,14 @@ export class ProjectileSystem {
         // on the camera target when a different body cuts across the shot.
         if(cover&&cover.distance<worldDistance&&(!actorWins||cover.distance<=actor.distance))
           return {...result(null),status:'ACTOR_OR_GUARD_FIRST',guardOwner:cover.canopy.owner};
-        if(actorWins)return {...result(null),status:'ACTOR_OR_GUARD_FIRST',actorId:actor.botId};
+        if(actorWins){
+          // CPU body-mounted canopy guards are returned by the actor query,
+          // not the separate deployed shield query above. A guard hit is
+          // physically blocked even when the camera sees the body.
+          return actor.guarded
+            ? {...result(null),status:'ACTOR_OR_GUARD_FIRST',guardOwner:actor.botId}
+            : {...result(null),status:'ACTOR_OR_GUARD_FIRST',actorId:actor.botId};
+        }
       }
       if(hit){traveled+=hit.distance;return result(hit);}
       traveled+=pos.distance(end);pos.copy(end);

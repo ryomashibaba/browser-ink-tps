@@ -14,7 +14,7 @@ it('ordinary shooter sight and stage prediction follow real fractional ink payme
  const stats={humanCpuDirectHits:0,humanCpuDirectSplats:0,shotsFired:0,inkDryFireAttempts:0} as PerformanceStats;
  const resources=new PlayerResources(stats);
  const profile=weaponProfile('pulse-sprayer',true);
- let enemy=true, guarded=false, wouldBlock=false, wouldMiss=false, aimZ=4, actorId='B1';
+ let enemy=true, guarded=false, cameraGuarded=false, wouldBlock=false, wouldMiss=false, aimZ=4, actorId='B1';
  let attributedSplats=0;
  const clock={tick:20,get nextTick(){return this.tick+1;}};
  const actorUnlock=new Map<string,number>();
@@ -31,7 +31,7 @@ it('ordinary shooter sight and stage prediction follow real fractional ink payme
   playerCameraEntity:{camera:null},cpu:{f4HumanAttributedSplatCount:()=>attributedSplats},
   player:{canShoot:true,getPosition:()=>new Vec3(),getMuzzlePosition:()=>new Vec3(0,1,0)},
   camera:{getAimDirection:()=>new Vec3(0,0,1),getAimTarget:()=>new Vec3(0,1,aimZ),
-   sourceCombatAimSnapshot:()=>enemy?{id:actorId,guarded}:null},
+   sourceCombatAimSnapshot:()=>enemy?{id:actorId,guarded:cameraGuarded}:null},
   projectiles:{currentPlayerWeapon:profile,f4HumanAreaHitCount:()=>0,
     clipF4PlayerShooterMuzzle:()=>null,f4ShooterAimContact:trajectory,
     f4MainAimEnvelope:()=>({range:20,exactRange:false,ordinal:1,charge:0,charging:false})},
@@ -130,10 +130,18 @@ it('ordinary shooter sight and stage prediction follow real fractional ink payme
   expect(crosshair.dataset.combatCue).toBe('DISTANT_TARGET');
   aimZ=4;
   wouldMiss=false;
+  // The live muzzle and the third-person camera can be on different
+  // sides of a guard. The paid shot's physical path owns the shooter cue.
   guarded=true;
+  cameraGuarded=false;
   clock.tick+=6;
   hud.refreshF4CombatReticle();
   expect(crosshair.dataset.combatCue).toBe('GUARDED_TARGET');
+  guarded=false;
+  cameraGuarded=true;
+  clock.tick+=6;
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
   expect([stats.shotsFired,stats.inkDryFireAttempts]).toEqual([shots,dry]);
  }finally{vi.unstubAllGlobals();}
 });
