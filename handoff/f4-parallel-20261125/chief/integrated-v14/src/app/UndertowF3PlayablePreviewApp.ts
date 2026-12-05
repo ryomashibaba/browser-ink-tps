@@ -7,6 +7,7 @@
  * Not a claim of full Undertow match logic or approved Visual Freeze.
  */
 import {F4PointerLockRequest} from './F4PointerLockRequest';
+import {installF4StageSky} from './F4StageSky';
 import {keepF4RoundActionVisible} from './F4RoundControlLayout';
 import {
  AppBase,AppOptions,CameraComponentSystem,Color,ContainerHandler,
@@ -4028,9 +4029,11 @@ export class UndertowF3PlayablePreviewApp{
    // Apply only after the actual F4 geometry and CPU world are connected.
    if(f4VisualPolish&&this.f4WholeTrimeshInstalled&&this.f4WholeCpuConnected){
     if(visualKey instanceof Entity&&visualKey.light){
-     this.app.scene.ambientLight=new Color(.62,.68,.74);
-     visualKey.light.intensity=1.65;
-     visualKey.light.color=new Color(1,.97,.91);
+     this.app.scene.ambientLight=new Color(.48,.55,.63);
+     visualKey.light.intensity=1.85;
+     visualKey.light.color=new Color(1,.96,.88);
+     this.canvas.dataset.t21F4OpticalSky=installF4StageSky(
+      this.playerCameraEntity,visualKey.up)?'ON':'FALLBACK';
      this.canvas.dataset.t21F4VisualPolish='ON';
      this.cpu.enableF4CombatVisualFacing();
     }
