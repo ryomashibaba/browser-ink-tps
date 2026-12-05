@@ -57,6 +57,15 @@ it.each(['clear','covered','behind','unrejoined','ally','dry'] as const)(
   // wall after an actual eligible opponent interception; it spends no ink.
   const aimBlocked=projectiles.f4ShooterAimStageBlocked(body,raw,target,new Vec3(0,0,1));
   expect(aimBlocked).toBe(kind==='covered');
+  const selected=projectiles.f4ShooterAimContact(body,raw,target,new Vec3(0,0,1),'B1');
+  expect(selected).toBe(kind==='covered'?'BLOCKED':
+   kind==='unrejoined'||kind==='ally'?'NO_CONTACT':'TARGET');
+  if(kind==='clear'){
+   const wrongActor=projectiles.f4ShooterAimContact(body,raw,target,new Vec3(0,0,1),'B2');
+   expect(wrongActor).toBe('NO_CONTACT');
+   const lineMiss=projectiles.f4ShooterAimContact(body,raw,new Vec3(1,.8,3.2),new Vec3(0,0,1),'B1');
+   expect(lineMiss).toBe('NO_CONTACT');
+  }
   expect(stats.shotsFired).toBe(0);
   if(kind==='behind')
    expect(projectiles.f4ShooterAimStageBlocked(body,raw,new Vec3(0,.8,6),new Vec3(0,0,1))).toBe(false);

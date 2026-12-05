@@ -10,11 +10,11 @@ it('ordinary shooter sight and stage prediction follow real fractional ink payme
  const canvas={};
  const crosshair={hidden:false,style:{},textContent:'',dataset:{combatCue:''}};
  const prediction=vi.fn();
- const trajectory=vi.fn(()=>wouldBlock);
+ const trajectory=vi.fn(()=>wouldBlock?'BLOCKED':wouldMiss?'NO_CONTACT':guarded?'GUARD':'TARGET');
  const stats={humanCpuDirectHits:0,humanCpuDirectSplats:0,shotsFired:0,inkDryFireAttempts:0} as PerformanceStats;
  const resources=new PlayerResources(stats);
  const profile=weaponProfile('pulse-sprayer',true);
- let enemy=true, guarded=false, wouldBlock=false, aimZ=4, actorId='B1';
+ let enemy=true, guarded=false, wouldBlock=false, wouldMiss=false, aimZ=4, actorId='B1';
  let attributedSplats=0;
  const clock={tick:20,get nextTick(){return this.tick+1;}};
  const actorUnlock=new Map<string,number>();
@@ -33,7 +33,7 @@ it('ordinary shooter sight and stage prediction follow real fractional ink payme
   camera:{getAimDirection:()=>new Vec3(0,0,1),getAimTarget:()=>new Vec3(0,1,aimZ),
    sourceCombatAimSnapshot:()=>enemy?{id:actorId,guarded}:null},
   projectiles:{currentPlayerWeapon:profile,f4HumanAreaHitCount:()=>0,
-    clipF4PlayerShooterMuzzle:()=>null,f4ShooterAimStageBlocked:trajectory,
+    clipF4PlayerShooterMuzzle:()=>null,f4ShooterAimContact:trajectory,
     f4MainAimEnvelope:()=>({range:20,exactRange:false,ordinal:1,charge:0,charging:false})},
   refreshF4PredictedStageMarker:prediction
  });
@@ -120,6 +120,20 @@ it('ordinary shooter sight and stage prediction follow real fractional ink payme
   hud.refreshF4CombatReticle();
   expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
   expect(trajectory).toHaveBeenCalledTimes(casts+1);
+  wouldMiss=true;
+  clock.tick+=6;
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('NEUTRAL');
+  aimZ=22;
+  clock.tick+=6;
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('DISTANT_TARGET');
+  aimZ=4;
+  wouldMiss=false;
+  guarded=true;
+  clock.tick+=6;
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('GUARDED_TARGET');
   expect([stats.shotsFired,stats.inkDryFireAttempts]).toEqual([shots,dry]);
  }finally{vi.unstubAllGlobals();}
 });

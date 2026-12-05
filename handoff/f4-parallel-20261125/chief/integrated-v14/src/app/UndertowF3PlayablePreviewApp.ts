@@ -731,7 +731,7 @@ export class UndertowF3PlayablePreviewApp{
  private f4AimLastSampleTick=-Infinity;
  private f4ShooterCoverTick=-Infinity;
  private f4ShooterCoverSample:{
-  pose:Parameters<typeof f4AimSampleUsable>[1];actorId:string;blocked:boolean;
+  pose:Parameters<typeof f4AimSampleUsable>[1];actorId:string;contact:ReturnType<ProjectileSystem['f4ShooterAimContact']>;
  }|null=null;
  private f4AimSample:{pose:Parameters<typeof f4AimSampleUsable>[1];point:Vec3|null}|null=null;
  private readonly f4CombatConfirmation:HTMLElement|null;
@@ -9274,16 +9274,17 @@ export class UndertowF3PlayablePreviewApp{
   const shooterCover=!!(target&&aimPoint&&envelope&&!nearBarrelBlocked&&convergesOnActor&&
    profile.weaponClass==='SHOOTER'&&profile.shooter&&!twin);
   if(!shooterCover)this.f4ShooterCoverSample=null;
-  const trajectoryCover=shooterCover&&envelope&&aimPoint&&target
-   ?this.f4ShooterCameraCover(tick,body,originalMuzzle,aimPoint,forward,envelope,target.id):false;
-  const barrelBlocked=nearBarrelBlocked||trajectoryCover===true||!!(envelope?.exactRange&&target&&aimPoint&&convergesOnActor&&
+  const trajectoryContact=shooterCover&&envelope&&aimPoint&&target
+   ?this.f4ShooterCameraCover(tick,body,originalMuzzle,aimPoint,forward,envelope,target.id):null;
+  const barrelBlocked=nearBarrelBlocked||trajectoryContact==='BLOCKED'||!!(envelope?.exactRange&&target&&aimPoint&&convergesOnActor&&
    this.projectiles.f4RailAimStageBlocked(muzzle,aimPoint,forward));
   const visibleForCue=!!target&&!twinSpecialAim&&convergesOnActor&&(!this.f4ProvisionalTurfEnabled||this.f4SpecialProbe||playableAim);
   const cue=f4AimCue({splat:splatAge<18,hit:hitAge<8,
-   blocked:barrelBlocked,visible:visibleForCue,guarded:playableAim&&target?.guarded===true,
+   blocked:barrelBlocked,visible:visibleForCue,guarded:playableAim&&(shooterCover?trajectoryContact==='GUARD':target?.guarded===true),
    distance:target&&aimPoint?muzzle.distance(aimPoint):null,
    range:envelope?.range??null,exactRange:envelope?.exactRange??false,
-   charging:envelope?.charging,lowInk,coverPending:trajectoryCover===null});
+   charging:envelope?.charging,lowInk,coverPending:shooterCover&&(trajectoryContact===null||trajectoryContact==='UNAVAILABLE'),
+   shotMiss:trajectoryContact==='NO_CONTACT'});
   this.refreshF4PredictedStageMarker(playableAim&&!lowInk&&!!aimPoint&&!target&&!barrelBlocked,
    tick,body,originalMuzzle,aimPoint,forward,envelope);
   if(cross.dataset.combatCue===cue)return;
@@ -9295,7 +9296,7 @@ export class UndertowF3PlayablePreviewApp{
    cue==='OUT_OF_RANGE'||cue==='DISTANT_TARGET'||cue==='CHARGING'?'#a7b6c2':cue==='HIT'?'#fff':'#e9fdff';
  }
  private f4ShooterCameraCover(tick:number,body:Vec3,muzzle:Vec3,target:Vec3,forward:Vec3,
-  envelope:ReturnType<ProjectileSystem['f4MainAimEnvelope']>,actorId:string):boolean|null{
+  envelope:ReturnType<ProjectileSystem['f4MainAimEnvelope']>,actorId:string):ReturnType<ProjectileSystem['f4ShooterAimContact']>|null{
   const pose={tick,weapon:this.projectiles.currentPlayerWeapon.id,ordinal:envelope.ordinal,
    grounded:this.stats.playerGrounded,origin:muzzle.toArray(),target:target.toArray(),
    forward:forward.toArray(),charge:envelope.charge};
@@ -9304,12 +9305,12 @@ export class UndertowF3PlayablePreviewApp{
   if(f4AimSampleDue(this.f4ShooterCoverTick,tick)){
    this.f4ShooterCoverTick=tick;
    this.f4ShooterCoverSample={pose,actorId,
-    blocked:this.projectiles.f4ShooterAimStageBlocked(body,muzzle,target,forward)};
+    contact:this.projectiles.f4ShooterAimContact(body,muzzle,target,forward,actorId)};
   }
   const seen=this.f4ShooterCoverSample;
   // An invalidated sample proves neither a covered nor an open shot.
   // Let the reticle stay neutral until the bounded next sample.
-  return seen&&seen.actorId===actorId&&f4AimSampleUsable(seen.pose,pose)?seen.blocked:null;
+  return seen&&seen.actorId===actorId&&f4AimSampleUsable(seen.pose,pose)?seen.contact:null;
  }
  private refreshF4PredictedStageMarker(enabled:boolean,tick:number,body:Vec3,muzzle:Vec3,
   aim:Vec3|null,forward:Vec3,envelope:ReturnType<ProjectileSystem['f4MainAimEnvelope']>|null):void{

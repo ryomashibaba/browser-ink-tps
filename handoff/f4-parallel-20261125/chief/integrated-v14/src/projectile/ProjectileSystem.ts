@@ -1177,13 +1177,18 @@ export class ProjectileSystem {
       steps++;
       const hit=this.physics.castStageSegment(pos,end,'ink-projectile');
       if(stopAtOpponent){
-        const actor=this.cpuAgents.findNearestCombatHit(pos,end,this.currentHumanTeam);
+        const candidate=this.cpuAgents.findNearestCombatHit(pos,end,this.currentHumanTeam);
+        const actor=candidate?.targetPoint&&
+          this.physics.castStageSegment(candidate.point,candidate.targetPoint,'ink-projectile')
+          ?null:candidate;
         const cover=this.findF4CanopyHit(pos,end,this.currentHumanTeam);
-        const first=Math.min(actor?.distance??Infinity,cover?.distance??Infinity);
-        // Same near-tie rule as live projectiles; a wall behind a genuine
-        // current actor/guard cannot veto the cue for the nearer contact.
-        if(first+GAME_CONFIG.combat.hitPriorityEpsilonMeters<(hit?.distance??Infinity))
-          return {...result(null),status:'ACTOR_OR_GUARD_FIRST'};
+        const worldDistance=hit?.distance??Infinity;
+        const actorWins=!!actor&&actor.distance+GAME_CONFIG.combat.hitPriorityEpsilonMeters<worldDistance;
+        // Use the native stage/actor/shield ordering. Do not report a hit
+        // on the camera target when a different body cuts across the shot.
+        if(cover&&cover.distance<worldDistance&&(!actorWins||cover.distance<=actor.distance))
+          return {...result(null),status:'ACTOR_OR_GUARD_FIRST',guardOwner:cover.canopy.owner};
+        if(actorWins)return {...result(null),status:'ACTOR_OR_GUARD_FIRST',actorId:actor.botId};
       }
       if(hit){traveled+=hit.distance;return result(hit);}
       traveled+=pos.distance(end);pos.copy(end);
@@ -1195,10 +1200,25 @@ export class ProjectileSystem {
    * shooter trajectory reaches genuine terrain first. A conservative veto
    * only: a clear prediction still grants neither contact nor damage. */
   public f4ShooterAimStageBlocked(body:Vec3,muzzle:Vec3,target:Vec3,forward:Vec3):boolean{
-    if(!f4ForwardAimTarget(muzzle,target,forward))return false;
+    return this.f4ShooterAimContact(body,muzzle,target,forward,'')==='BLOCKED';
+  }
+
+  /** Static next-shot evidence only, bounded by the UI's sample cadence.
+   * Distinguish lack of cover from a path that actually reaches the selected
+   * opponent. Motion, devices, suction and damage remain live outcomes. */
+  public f4ShooterAimContact(body:Vec3,muzzle:Vec3,target:Vec3,forward:Vec3,targetId:string)
+    :'TARGET'|'GUARD'|'BLOCKED'|'NO_CONTACT'|'UNAVAILABLE'{
+    if(!f4ForwardAimTarget(muzzle,target,forward))return 'UNAVAILABLE';
     const path=this.previewF4ShooterStageContact(body,muzzle,target,forward,true);
-    return path?.status==='STAGE_CONTACT'&&path.traveled<=
-      target.distance(new Vec3(...path.origin))+GAME_CONFIG.combat.hitPriorityEpsilonMeters;
+    if(!path)return 'UNAVAILABLE';
+    if(path.status==='ACTOR_OR_GUARD_FIRST'){
+      if('actorId' in path&&path.actorId===targetId)return 'TARGET';
+      if('guardOwner' in path&&path.guardOwner===targetId)return 'GUARD';
+      return 'NO_CONTACT';
+    }
+    if(path.status==='STAGE_CONTACT'&&path.traveled<=
+      target.distance(new Vec3(...path.origin))+GAME_CONFIG.combat.hitPriorityEpsilonMeters)return 'BLOCKED';
+    return path.status==='BOUNDED'?'UNAVAILABLE':'NO_CONTACT';
   }
 
   /** Presentation only, after the ordinary muzzle sweep finds no cover.
