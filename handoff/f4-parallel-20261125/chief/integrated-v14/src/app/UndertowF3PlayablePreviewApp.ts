@@ -218,7 +218,7 @@ import {b255ActorReviewEligible,B255_ACTOR_REVIEW_AUTHORITY,
  type B255ActorPresentation} from './B255SourceActorReview';
 import {b248ExistingSourceActorVisual,b248SetF4ActorArt} from './B248SourceActorVisuals';
 import {F4ContactShadowArt} from './F4ContactShadowArt';
-import {b399ActorIntersectsCameraAim,B399_CLEAR_SIGHT_AUTHORITY,
+import {b399ActorIntersectsCameraAim,f4NearSelfCameraHidden,B399_CLEAR_SIGHT_AUTHORITY,
  b399NativeRealVAllowed}
  from './B399NativeCameraAimClearance';
 import {b400RealOriginalSourceGridRecap,b400Real180SourceEndGate,
@@ -7958,19 +7958,25 @@ export class UndertowF3PlayablePreviewApp{
   * Enemy visibility, hit spheres, actor bodies, camera, ink and scoring
   * are never modified. Unlocked/paused/ended source rounds restore draws. */
  private b399UpdateCameraAimClearance():void{
-  const allowed=this.b399ClearSightEnabled&&this.b203FullRound&&
+  const liveLocked=this.b203FullRound&&
    (this.matchState==='STAGING'||this.matchState==='PLAYING')&&
    !this.paused&&!this.stopReason&&
    document.pointerLockElement===this.canvas;
+  const allowed=this.b399ClearSightEnabled&&liveLocked;
+  const autoSelf=liveLocked&&this.f4ProvisionalTurfEnabled&&!this.f4SpecialProbe;
+  let autoHidden=false;
   const eye=this.playerCameraEntity.getPosition();
   const direction=this.playerCameraEntity.forward;
   let hidden=0;
   const update=(id:string,actor:Entity|null,active:boolean)=>{
    const visual=actor?b248ExistingSourceActorVisual(actor):null;
    if(!visual){this.b399Hidden.delete(id);return;}
-   const hide=allowed&&active&&b399ActorIntersectsCameraAim(
+   const nearSelf=autoSelf&&id==='PLAYER'&&active&&f4NearSelfCameraHidden(
+    eye,direction,actor!.getPosition(),this.b399Hidden.has(id));
+   if(id==='PLAYER')autoHidden=nearSelf;
+   const hide=nearSelf||(allowed&&active&&b399ActorIntersectsCameraAim(
     eye,direction,actor!.getPosition(),this.b399Hidden.has(id),
-    id==='PLAYER'?'PLAYER':'ALLY');
+    id==='PLAYER'?'PLAYER':'ALLY'));
    visual.setCameraLineHidden(hide);
    if(hide){this.b399Hidden.add(id);hidden++;}
    else this.b399Hidden.delete(id);
@@ -7986,6 +7992,7 @@ export class UndertowF3PlayablePreviewApp{
   this.canvas.dataset.t21B399NativeAimClearance=allowed?
    'SOURCE_RENDER_ONLY':'OFF';
   this.canvas.dataset.t21B399HiddenOwnActors=String(hidden);
+  this.canvas.dataset.t21F4NearSelfClearance=autoHidden?'HIDDEN':'VISIBLE';
   this.canvas.dataset.t21B399ProductionAuthorized=
    String(B399_CLEAR_SIGHT_AUTHORITY.productionAuthorized);
  }

@@ -31,6 +31,26 @@ export function b399ActorIntersectsCameraAim(
  return Math.max(0,x*x+y*y+z*z-along*along)<=radius*radius;
 }
 
+/** F4 automatic self-only clearance. Use the actual eye/actor distance and
+ * center ray; include an eye inside the actor. Hysteresis prevents flicker.
+ * Unlike the legacy opt-in, normal third-person composition stays visible. */
+export function f4NearSelfCameraHidden(
+ eye:B399Point,forward:B399Point,actor:B399Point,previouslyHidden=false
+):boolean{
+ if(![eye.x,eye.y,eye.z,forward.x,forward.y,forward.z,
+  actor.x,actor.y,actor.z].every(Number.isFinite))return false;
+ const len=Math.hypot(forward.x,forward.y,forward.z);
+ if(len<1e-6)return false;
+ const x=actor.x-eye.x,y=actor.y-eye.y,z=actor.z-eye.z;
+ const distance=Math.hypot(x,y,z);
+ if(distance>(previouslyHidden?2.8:2.4))return false;
+ // At body-intersection distance the center can lie behind the lens.
+ if(distance<=(previouslyHidden?.85:.65))return true;
+ const along=(x*forward.x+y*forward.y+z*forward.z)/len;
+ const radius=previouslyHidden?1.10:.90;
+ return along>=0&&Math.max(0,distance*distance-along*along)<=radius*radius;
+}
+
 /** Genuine SOURCE player V, render-only existing B399 toggle; not survey. */
 export function b399NativeRealVAllowed(x:Readonly<{
  code:string;mode:string|null;fullRound:boolean;stage:readonly number[];

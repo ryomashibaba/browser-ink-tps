@@ -1,6 +1,6 @@
 import {describe,it,expect} from 'vitest';
 import {b399ActorIntersectsCameraAim,B399_CLEAR_SIGHT_AUTHORITY,
- b399NativeRealVAllowed}
+ b399NativeRealVAllowed,f4NearSelfCameraHidden}
  from './B399NativeCameraAimClearance';
 const eye={x:0,y:0,z:0},forward={x:0,y:0,z:-1};
 describe('F5 SOURCE in-round visual-only aim clearance',()=>{
@@ -49,5 +49,24 @@ describe('F5 SOURCE in-round visual-only aim clearance',()=>{
    scoreable:0,enemyActorsHidden:0,newActorBodies:0,
    gameplayDamageModified:false,artAccepted:false
   });
+ });
+});
+
+describe('F4 automatic near-self camera clearance',()=>{
+ it('preserves the normal third-person silhouette and hides the close center obstruction',()=>{
+  expect(f4NearSelfCameraHidden(eye,forward,{x:0,y:0,z:-6.4})).toBe(false);
+  expect(f4NearSelfCameraHidden(eye,forward,{x:.25,y:0,z:-1.5})).toBe(true);
+  expect(f4NearSelfCameraHidden(eye,forward,{x:1.5,y:0,z:-1.5})).toBe(false);
+  expect(f4NearSelfCameraHidden(eye,forward,{x:0,y:0,z:1.5})).toBe(false);
+  expect(f4NearSelfCameraHidden(eye,forward,{x:0,y:0,z:.1})).toBe(true);
+ });
+ it('holds through a small movement and restores after leaving the near-camera envelope',()=>{
+  expect(f4NearSelfCameraHidden(eye,forward,{x:0,y:0,z:-2.6})).toBe(false);
+  expect(f4NearSelfCameraHidden(eye,forward,{x:0,y:0,z:-2.6},true)).toBe(true);
+  expect(f4NearSelfCameraHidden(eye,forward,{x:0,y:0,z:-2.9},true)).toBe(false);
+  expect(f4NearSelfCameraHidden(eye,forward,{x:1,y:0,z:-1.5},true)).toBe(true);
+  expect(f4NearSelfCameraHidden(eye,forward,{x:1.2,y:0,z:-1.5},true)).toBe(false);
+  expect(f4NearSelfCameraHidden(eye,{x:0,y:0,z:0},eye,true)).toBe(false);
+  expect(f4NearSelfCameraHidden(eye,forward,{x:NaN,y:0,z:0},true)).toBe(false);
  });
 });
