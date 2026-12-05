@@ -197,7 +197,7 @@ export class GameFeedback {
 
     switch (chargeClass) {
       case 'CHARGER':
-        this.updateChargerCharge(origin, forward, right, up, t,guideLimit);
+        this.updateChargerCharge(origin, forward, right, up, t,guideLimit,profile.charger===true);
         break;
       case 'SPLATLING':
         this.updateSplatlingCharge(origin, forward, right, up, t, firstRing,guideLimit);
@@ -470,7 +470,8 @@ export class GameFeedback {
     right: Vec3,
     up: Vec3,
     charge: number,
-    guideLimit?:number
+    guideLimit?:number,
+    exactRail=false
   ): void {
     const corePoint = origin.clone().add(forward.clone().mulScalar(0.22));
     this.chargeCore.setPosition(corePoint);
@@ -478,7 +479,9 @@ export class GameFeedback {
     this.chargeCore.setLocalScale(coreScale, coreScale, coreScale);
 
     const guide = this.chargeBars[0]!;
-    const guideLength = guideLimit===undefined?4+charge*14:Math.min(4+charge*14,guideLimit);
+    const decorativeLength = 4+charge*14;
+    const guideLength = guideLimit===undefined ? decorativeLength :
+      exactRail ? guideLimit : Math.min(decorativeLength,guideLimit);
     guide.enabled = guideLength>.02;
     if(guide.enabled)placeBarAlong(guide, origin, forward, guideLength, 0.018 + charge * 0.008);
 

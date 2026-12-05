@@ -12,6 +12,8 @@ import { defineTestSurfaces } from '../stage/TestStage';
 import { buildT21F4ResearchStage } from '../stage/undertow/UndertowT21F4PhotoRouteReconstruction';
 import { undertowT21dConnectivityQaStage } from '../stage/undertow/UndertowSpillwayConnectivityQa';
 import { ProjectileSystem } from '../projectile/ProjectileSystem';
+import { railCharge } from '../weapons/WeaponCatalog';
+import { GameFeedback } from '../feedback/GameFeedback';
 import { UndertowF3PlayablePreviewApp } from './UndertowF3PlayablePreviewApp';
 
 beforeAll(async () => { await RAPIER.init(); });
@@ -166,6 +168,18 @@ it('only displays HIT after real Rail release applies enemy HP damage', () => {
     bot.position.z=6;
     target.z=6;
     for (let i=1;i<90;i++) tick(true);
+    // A fully charged Rail should draw its true maximum line when clear.
+    expect(feedback.updateChargeVisual.mock.lastCall?.[6]).toBeCloseTo(railCharge(1).range,6);
+    // The current ray still terminates at real cover, not merely at the
+    // full charge distance. The wall remains behind the target.
+    const remoteCover = world.createCollider(RAPIER.ColliderDesc.cuboid(4,2,.1).setTranslation(0,1,19.5));
+    world.step();
+    tick(true);
+    const covered = feedback.updateChargeVisual.mock.lastCall?.[6];
+    expect(covered).toBeGreaterThan(19);
+    expect(covered).toBeLessThan(19.5);
+    world.removeCollider(remoteCover,false);
+    world.step();
     // Same native sample is still held, but a fresh physical down proves
     // the old trigger was released. The previously earned beam still hits.
     tick(true,true);
@@ -180,4 +194,21 @@ it('only displays HIT after real Rail release applies enemy HP damage', () => {
     vi.unstubAllGlobals();
     world.free();
   }
+});
+
+it('draws the physically limited Rail guide without reapplying the old 18m visual cap',()=>{
+ const make=()=>({enabled:false,setPosition:vi.fn(),lookAt:vi.fn(),setLocalScale:vi.fn()});
+ const bar=make(),origin=new Vec3();
+ const feedback=Object.assign(Object.create(GameFeedback.prototype),{
+  chargeBars:[bar],chargeCore:make(),chargeDots:[make(),make(),make()]
+ });
+ const show=(limit:number,exact:boolean)=>feedback.updateChargerCharge(
+  origin,new Vec3(0,0,1),new Vec3(1,0,0),new Vec3(0,1,0),1,limit,exact);
+ show(21,true);
+ expect(bar.enabled).toBe(true);
+ expect(bar.setLocalScale.mock.lastCall?.[2]).toBe(21);
+ show(.005,true);
+ expect(bar.enabled).toBe(false);
+ show(21,false);
+ expect(bar.setLocalScale.mock.lastCall?.[2]).toBe(18);
 });

@@ -1683,19 +1683,25 @@ export class ProjectileSystem {
       (!this.f4PlayableShooterControls||f4HumanAllowed&&
        !(profile.weaponClass==='SPLATLING'&&this.burstShotsRemaining>0));
     let guideLimit:number|undefined;
+    let guideOrigin=muzzlePosition;
     if(this.f4PlayableShooterControls&&chargeVisualActive&&
        (profile.weaponClass==='CHARGER'||profile.weaponClass==='SPLATLING')){
       // Visual charge guide is NOT a promised projectile path. Stop it at
       // the first real stage contact; do not draw a laser through cover.
-      const length=profile.weaponClass==='CHARGER'?18:14;
-      const end=muzzlePosition.clone().add(aimDirection.clone().normalize().mulScalar(length));
-      const hit=this.physics.castStageSegment(muzzlePosition,end,'ink-projectile');
+      const rail=profile.weaponClass==='CHARGER'&&profile.charger;
+      guideOrigin=rail
+        ?this.clipF4Muzzle(this.f4MainMuzzleAnchor(playerPosition,muzzlePosition),muzzlePosition)
+        :muzzlePosition;
+      const length=rail?railCharge(chargeFraction(profile,this.chargeSeconds)).range:
+        profile.weaponClass==='CHARGER'?18:14;
+      const end=guideOrigin.clone().add(aimDirection.clone().normalize().mulScalar(length));
+      const hit=this.physics.castStageSegment(guideOrigin,end,'ink-projectile');
       guideLimit=hit?Math.max(0,Math.min(length,hit.distance-.025)):length;
     }
     this.feedback.updateChargeVisual(
       profile,
       team,
-      muzzlePosition,
+      guideOrigin,
       aimDirection,
       chargeFraction(profile, this.chargeSeconds),
       chargeVisualActive,guideLimit
