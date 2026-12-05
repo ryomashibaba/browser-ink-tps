@@ -192,9 +192,18 @@ export function chooseF4PhysicalSight(origin,candidates,blocked,preferred=null,r
    if(hit)return hit;
   }
  }
- const ordered=rows.map(row=>({...row,
-  score:f4LongerTargetScore(row.c.id,row.d,reach,tactics,row.retaliating)
- })).sort((a,b)=>(playsF4?0:Number(b.retaliating)-Number(a.retaliating))||
+ // Do not transfer preference to an out-of-band point merely because
+ // another point on the actor is in range: that closer point may be behind
+ // cover. Rank the eligible and fallback samples separately, keeping the
+ // existing actor ordering and center-first order within each band.
+ const ordered=rows.flatMap(row=>{
+  const group=(points,retaliating)=>({...row,points,retaliating,
+   score:f4LongerTargetScore(row.c.id,row.d,reach,tactics,retaliating)});
+  if(!row.retaliating)return [group(row.points,false)];
+  const inBand=row.points.filter(p=>p.distance<=pref);
+  const fallback=row.points.filter(p=>p.distance>pref);
+  return fallback.length?[group(inBand,true),group(fallback,false)]:[group(inBand,true)];
+ }).sort((a,b)=>(playsF4?0:Number(b.retaliating)-Number(a.retaliating))||
   a.score-b.score||a.d-b.d||a.i-b.i);
  for(const {c,points} of ordered)for(const {point,distance} of points){
   if(playsF4&&distance<=urgentRadius)continue;

@@ -141,3 +141,30 @@ it('an exposed legal shoulder keeps retaliation only inside its actual 3D reach'
   expect(chooseF4PhysicalSight(origin,targets,()=>false,'hostile',10,9.8,tactics).actorId).toBe('lane');
   expect(reachableF4Retaliation(origin,[{...hostile,alternateHitPoints:[{...shoulder,x:7.9}]}],'hostile',10)).toBeNull();
 });
+
+it('does not transfer retaliation from a covered within-band shoulder to its clear out-of-band center',()=>{
+ const world=new RAPIER.World({x:0,y:0,z:0});
+ try{
+  const origin={x:0,y:0,z:0};
+  const center={x:8,y:6.1,z:0}, shoulder={x:8,y:5.72,z:0};
+  const hostile={id:'attacker',body:center,alternateHitPoints:[shoulder]};
+  const lane={id:'lane',body:{x:-8.9,y:0,z:0}};
+  const wall=world.createCollider(RAPIER.ColliderDesc.cuboid(.02,.03,.1).setTranslation(4,2.86,0));
+  world.step();
+  const casts:typeof origin[]=[];
+  const blocked=(from:typeof origin,to:typeof origin)=>{
+   casts.push(to);
+   const x=to.x-from.x,y=to.y-from.y,z=to.z-from.z,d=Math.hypot(x,y,z);
+   return world.castRay(new RAPIER.Ray(from,{x:x/d,y:y/d,z:z/d}),d,true)!==null;
+  };
+  expect(chooseF4PhysicalSight(origin,[hostile,lane],blocked,hostile.id,12,10,{weaponClass:'SHOOTER'}))
+   .toEqual({actorId:lane.id,target:lane.body,rays:2,coverRejects:1});
+  expect(casts).toEqual([shoulder,lane.body]);
+  expect(chooseF4PhysicalSight(origin,[hostile],blocked,hostile.id,12,10,{weaponClass:'SHOOTER'}))
+   .toEqual({actorId:hostile.id,target:center,rays:2,coverRejects:1});
+  world.removeCollider(wall,true);
+  world.step();
+  expect(chooseF4PhysicalSight(origin,[hostile,lane],blocked,hostile.id,12,10,{weaponClass:'SHOOTER'}).target)
+   .toEqual(shoulder);
+ }finally{world.free();}
+});
