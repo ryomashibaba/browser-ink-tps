@@ -75,6 +75,13 @@ it('checks Rail cover from the actual muzzle before calling an offset-camera tar
     world.step();
     app.refreshF4CombatReticle();
     expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
+    // Camera contact is not a valid charged Rail solution behind its muzzle.
+    target.set(0,1,-.5);
+    app.refreshF4CombatReticle();
+    expect(crosshair.dataset.combatCue).toBe('NEUTRAL');
+    target.set(0,1,6);
+    app.refreshF4CombatReticle();
+    expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
     // The current full charge cannot borrow ink from a cheaper partial.
     expect(resources.tryConsumeContactInk(82.001,1)).toBe(true);
     app.refreshF4CombatReticle();
