@@ -9,6 +9,7 @@ import {weaponProfile} from '../weapons/WeaponCatalog';
 it('ordinary shooter sight and stage prediction follow real fractional ink payment and recovery',()=>{
  const canvas={};
  const crosshair={hidden:false,style:{},textContent:'',dataset:{combatCue:''}};
+ const hint={hidden:true,textContent:''};
  const prediction=vi.fn();
  const trajectory=vi.fn(()=>wouldBlock?'BLOCKED':wouldMiss?'NO_CONTACT':guarded?'GUARD':'TARGET');
  const stats={humanCpuDirectHits:0,humanCpuDirectSplats:0,shotsFired:0,inkDryFireAttempts:0} as PerformanceStats;
@@ -23,7 +24,7 @@ it('ordinary shooter sight and stage prediction follow real fractional ink payme
  const hud=Object.assign(Object.create(UndertowF3PlayablePreviewApp.prototype) as {
   refreshF4CombatReticle():void;
  },{
-  canvas,crosshair,stats,resources,clock,roundClock:clock,f4Special:special,
+  canvas,crosshair,f4AimHint:hint,stats,resources,clock,roundClock:clock,f4Special:special,
   f4ResearchMode:true,b203FullRound:true,f4ProvisionalTurfRequested:true,
   f4SpecialProbe:false,matchState:'PLAYING',paused:false,stopReason:null,
   f4ReticleHits:0,f4ReticleSplats:0,f4ReticleHitTick:-Infinity,f4ReticleSplatTick:-Infinity,
@@ -43,9 +44,11 @@ it('ordinary shooter sight and stage prediction follow real fractional ink payme
   expect(resources.canAffordShotInk(profile.inkCost)).toBe(false);
   hud.refreshF4CombatReticle();
   expect(crosshair.dataset.combatCue).toBe('LOW_INK');
+  expect(hint.hidden).toBe(false);
   stats.humanCpuDirectHits++;
   hud.refreshF4CombatReticle();
   expect(crosshair.dataset.combatCue).toBe('HIT');
+  expect(hint.hidden).toBe(true);
   clock.tick+=8;
   enemy=false;
   hud.refreshF4CombatReticle();
@@ -104,6 +107,7 @@ it('ordinary shooter sight and stage prediction follow real fractional ink payme
   stats.humanCpuDirectHits++;
   hud.refreshF4CombatReticle();
   expect(crosshair.dataset.combatCue).toBe('HIT');
+  expect(hint.hidden).toBe(true);
   clock.tick+=8;
   hud.refreshF4CombatReticle();
   expect(crosshair.dataset.combatCue).toBe('ON_TARGET');

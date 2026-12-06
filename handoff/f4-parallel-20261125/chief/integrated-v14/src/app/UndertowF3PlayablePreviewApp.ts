@@ -46,6 +46,7 @@ import {getB166OriginalAllyRendezvous}
 import {sourceB167EnemyCombatCue,b167PlayerVisibleEnemyCue} from './B167NativeEnemyCombatCue';
 import {b368RealNativeEnemyFrontier} from './B368RealNativeEnemyFrontier';
 import {b364RealSourceCrosshair} from './B364RealSourceCrosshair';
+import {f4AimHintState,type F4AimHintState} from './F4AimHint';
 import {f4AimCue,f4AimSampleUsable,f4AimSampleDue,f4AimMarkerVisible} from './F4AimPresentation.mjs';
 import {shouldPresentB168NativePractice} from './B168NativePracticePresentation';
 import {B183OriginalHumanDescent} from './B183OriginalHumanDescent';
@@ -731,6 +732,8 @@ export class UndertowF3PlayablePreviewApp{
  private readonly b23InkFeedback=new UndertowF3SourceInkFeedback();
  private readonly b43BombWitnesses:SubWeaponNativeExplosionWitness[]=[];
  private readonly crosshair:HTMLElement;
+ private readonly f4AimHint:HTMLElement|null;
+ private f4AimHintState:F4AimHintState|null=null;
  private readonly f4PredictedStageMarker:HTMLElement|null;
  private f4AimLastSampleTick=-Infinity;
  private f4ShooterCoverTick=-Infinity;
@@ -2154,6 +2157,16 @@ export class UndertowF3PlayablePreviewApp{
    'color:#e9fdff;text-shadow:0 1px 7px #001';
   cross.textContent='+';
   ui.appendChild(cross);
+  this.f4AimHint=this.f4ResearchMode&&this.b203FullRound?document.createElement('span'):null;
+  if(this.f4AimHint){
+   const hint=this.f4AimHint;
+   hint.id='t21-f4-aim-hint';hint.hidden=true;
+   hint.style.cssText='position:fixed;left:50%;top:calc(50% + 27px);z-index:9;pointer-events:none;'+
+    'transform:translateX(-50%);padding:3px 8px;border-radius:8px;background:#040b17ed;color:#fff4d4;'+
+    'font:700 12px/16px system-ui,sans-serif;white-space:nowrap;border:1px solid #9c825b;box-shadow:0 1px 4px #0018';
+   hint.setAttribute('aria-hidden','true');
+   ui.appendChild(hint);
+  }
   this.f4PredictedStageMarker=this.f4ResearchMode&&this.b203FullRound?document.createElement('span'):null;
   if(this.f4PredictedStageMarker){
    const marker=this.f4PredictedStageMarker;
@@ -9269,6 +9282,7 @@ export class UndertowF3PlayablePreviewApp{
    this.b243AimLineNotice.style.visibility=captionVisibility;
   if(!active)this.b167CombatNotice.hidden=true;
   if(!active){
+   this.refreshF4AimHint(null,tick);
    if(this.f4PredictedStageMarker)this.f4PredictedStageMarker.hidden=true;
    this.f4AimSample=null;this.f4AimLastSampleTick=-Infinity;
    this.f4ShooterCoverSample=null;this.f4ShooterCoverTick=-Infinity;
@@ -9316,6 +9330,7 @@ export class UndertowF3PlayablePreviewApp{
    shotMiss:trajectoryContact==='NO_CONTACT'});
   this.refreshF4PredictedStageMarker(playableAim&&!lowInk&&!!aimPoint&&!target&&!barrelBlocked,
    tick,body,originalMuzzle,aimPoint,forward,envelope);
+  this.refreshF4AimHint(cross.hidden?null:cue,tick);
   if(cross.dataset.combatCue===cue)return;
   cross.dataset.combatCue=cue;
   cross.title=cue==='LOW_INK'?'インク不足':'';
@@ -9323,6 +9338,15 @@ export class UndertowF3PlayablePreviewApp{
    cue==='OUT_OF_RANGE'||cue==='DISTANT_TARGET'?'○':cue==='GUARDED_TARGET'?'◇':cue==='CHARGING'?'◌':cue==='ON_TARGET'?'⊙':'+';
   cross.style.color=cue==='LOW_INK'||cue==='SPLAT'||cue==='BARREL_BLOCKED'||cue==='GUARDED_TARGET'?'#ffce63':
    cue==='OUT_OF_RANGE'||cue==='DISTANT_TARGET'||cue==='CHARGING'?'#a7b6c2':cue==='HIT'?'#fff':'#e9fdff';
+ }
+ private refreshF4AimHint(cue:string|null,tick:number):void{
+  const hint=this.f4AimHint;
+  if(!hint)return;
+  const next=f4AimHintState(this.f4AimHintState,cue,tick);
+  this.f4AimHintState=next;
+  const label=next?.label??'';
+  if(hint.textContent!==label)hint.textContent=label;
+  hint.hidden=label==='';
  }
  private f4ShooterCameraCover(tick:number,body:Vec3,muzzle:Vec3,target:Vec3,forward:Vec3,
   envelope:ReturnType<ProjectileSystem['f4MainAimEnvelope']>,actorId:string):ReturnType<ProjectileSystem['f4ShooterAimContact']>|null{
