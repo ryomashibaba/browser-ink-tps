@@ -142,6 +142,28 @@ it('ordinary shooter sight and stage prediction follow real fractional ink payme
   clock.tick+=6;
   hud.refreshF4CombatReticle();
   expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
+  // A player crossing from one opponent to another shouldn't wait the rest of
+  // the original six-tick cache interval, nor reuse the prior trajectory.
+  const beforeSwap=trajectory.mock.calls.length;
+  actorId='B2';
+  guarded=true;
+  clock.tick++;
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('GUARDED_TARGET');
+  expect(trajectory).toHaveBeenCalledTimes(beforeSwap+1);
+  actorId='B3';
+  guarded=false;
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('NEUTRAL');
+  expect(trajectory).toHaveBeenCalledTimes(beforeSwap+1);
+  clock.tick++; // Repeated target churn cannot exceed the early-probe budget.
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('NEUTRAL');
+  expect(trajectory).toHaveBeenCalledTimes(beforeSwap+1);
+  clock.tick+=5;
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
+  expect(trajectory).toHaveBeenCalledTimes(beforeSwap+2);
   expect([stats.shotsFired,stats.inkDryFireAttempts]).toEqual([shots,dry]);
  }finally{vi.unstubAllGlobals();}
 });

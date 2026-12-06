@@ -734,6 +734,7 @@ export class UndertowF3PlayablePreviewApp{
  private readonly f4PredictedStageMarker:HTMLElement|null;
  private f4AimLastSampleTick=-Infinity;
  private f4ShooterCoverTick=-Infinity;
+ private f4ShooterReacquireTick=-Infinity;
  private f4ShooterCoverSample:{
   pose:Parameters<typeof f4AimSampleUsable>[1];actorId:string;contact:ReturnType<ProjectileSystem['f4ShooterAimContact']>;
  }|null=null;
@@ -9269,7 +9270,8 @@ export class UndertowF3PlayablePreviewApp{
   if(!active){
    if(this.f4PredictedStageMarker)this.f4PredictedStageMarker.hidden=true;
    this.f4AimSample=null;this.f4AimLastSampleTick=-Infinity;
-   this.f4ShooterCoverSample=null;this.f4ShooterCoverTick=-Infinity;return;
+   this.f4ShooterCoverSample=null;this.f4ShooterCoverTick=-Infinity;
+   this.f4ShooterReacquireTick=-Infinity;return;
   }
   const playableAim=!!(aimPoint&&this.f4ProvisionalTurfEnabled&&
    !this.f4SpecialProbe&&!twinSpecialAim&&this.player.canShoot&&!this.player.f4ZipNaturalActive&&
@@ -9322,9 +9324,15 @@ export class UndertowF3PlayablePreviewApp{
   const pose={tick,weapon:this.projectiles.currentPlayerWeapon.id,ordinal:envelope.ordinal,
    grounded:this.stats.playerGrounded,origin:muzzle.toArray(),target:target.toArray(),
    forward:forward.toArray(),charge:envelope.charge};
-  // At most one extra trajectory per six fixed ticks for a rendered
-  // shooter contact, and a changed view never reuses an old cover veto.
-  if(f4AimSampleDue(this.f4ShooterCoverTick,tick)){
+  // Never apply the previous actor's trajectory to a fresh target. Permit
+  // one early probe per six ticks when another actor crosses the live
+  // reticle, but never cast twice in one tick or recast every render frame.
+  const sample=this.f4ShooterCoverSample;
+  const due=f4AimSampleDue(this.f4ShooterCoverTick,tick);
+  const early=!due&&tick>this.f4ShooterCoverTick&&sample!==null&&sample.actorId!==actorId&&
+   f4AimSampleDue(this.f4ShooterReacquireTick,tick);
+  if(due||early){
+   if(early)this.f4ShooterReacquireTick=tick;
    this.f4ShooterCoverTick=tick;
    this.f4ShooterCoverSample={pose,actorId,
     contact:this.projectiles.f4ShooterAimContact(body,muzzle,target,forward,actorId)};
