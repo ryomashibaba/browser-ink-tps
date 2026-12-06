@@ -47,6 +47,7 @@ import {sourceB167EnemyCombatCue,b167PlayerVisibleEnemyCue} from './B167NativeEn
 import {b368RealNativeEnemyFrontier} from './B368RealNativeEnemyFrontier';
 import {b364RealSourceCrosshair} from './B364RealSourceCrosshair';
 import {f4AimHintState,type F4AimHintState} from './F4AimHint';
+import {f4FrontArrow,f4FrontSampleCurrent,f4FrontStepAhead,f4FrontTargets,type FrontFoot} from './F4FrontRoute';
 import {f4AimCue,f4AimSampleUsable,f4AimSampleDue,f4AimMarkerVisible} from './F4AimPresentation.mjs';
 import {shouldPresentB168NativePractice} from './B168NativePracticePresentation';
 import {B183OriginalHumanDescent} from './B183OriginalHumanDescent';
@@ -395,6 +396,8 @@ export class UndertowF3PlayablePreviewApp{
  private f4ReturnCoach:HTMLElement|null=null;
  private f4ReturnCoachIndex=0;
  private f4ReturnCoachActive=false;
+ private f4FrontLastAudit=-Infinity;
+ private f4FrontStep:{at:number;origin:FrontFoot;target:FrontFoot}|null=null;
  private f4ReturnCoachRoute:'return'|'negative-candidate'='return';
  private readonly f4OriginalCorridorsPresent:boolean;
  private readonly physics:RapierStagePhysics;
@@ -9939,6 +9942,51 @@ export class UndertowF3PlayablePreviewApp{
   coach.dataset.t21F4ReturnState='NATIVE_GUIDE';
   coach.dataset.t21F4ReturnWaypoint=String(this.f4ReturnCoachIndex);
  }
+ /** Local player-only breadcrumb toward the existing front. No terrain,
+  * agent input, HP, aim acceptance, score, or route certification writes. */
+ private refreshF4FrontApproach():void{
+  const coach=this.f4ReturnCoach, guide=this.f4HumanOriginalReturnGuide;
+  if(!coach)return;
+  const hide=()=>{coach.hidden=true;delete coach.dataset.f4FrontStatus;};
+  if(!guide||!this.f4WholeTrimeshInstalled||this.matchState!=='PLAYING'||this.paused||
+     this.stopReason||this.f4SpecialProbe||document.pointerLockElement!==this.canvas||
+     this.resources.currentHp<=0||this.player.currentMode!=='HUMAN'||
+     !this.stats.playerGrounded||this.camera.sourceCombatAimSnapshot(false)){
+   this.f4FrontStep=null;hide();return;
+  }
+  const body=this.player.getPosition(new Vec3());
+  const foot:FrontFoot=[body.x,body.y-PLAYER_CHARACTER_PHYSICS.humanFootOffsetMeters,body.z];
+  const tick=this.clock.tick;
+  if(foot[2]<27||foot[2]>76){this.f4FrontStep=null;hide();return;}
+  const last=this.f4FrontStep, age=tick-this.f4FrontLastAudit;
+  const needsNextStep=last&&(!f4FrontSampleCurrent(tick,last.at,foot,last.origin)||
+   !f4FrontStepAhead(foot,last.target,last.origin));
+  // Advance when the player passes a known step; cap additional route
+  // queries rather than doing a full Rapier/Recast audit every render.
+  if(age<0||age>=24||(age>=12&&needsNextStep)){
+   this.f4FrontLastAudit=tick;this.f4FrontStep=null;
+   for(const index of f4FrontTargets(foot,guide)){
+    const result=this.auditF4HumanResearchPath(index,'return');
+    if(!result.admitted||!result.shortGoal)continue;
+    const [x,y,z]=result.shortGoal;
+    if(x===undefined||y===undefined||z===undefined)continue;
+    this.f4FrontStep={at:tick,origin:foot,target:[x,y,z]};
+    break;
+   }
+  }
+  const sample=this.f4FrontStep;
+  const arrow=sample&&f4FrontSampleCurrent(tick,sample.at,foot,sample.origin)&&
+   f4FrontStepAhead(foot,sample.target,sample.origin)?
+   f4FrontArrow(foot,sample.target,this.camera.getFlatForward(new Vec3())):null;
+  if(!arrow){hide();return;}
+  const hint=arrow+' \u524d\u7dda\u3078\u306e\u9053';
+  if(coach.textContent!==hint)coach.textContent=hint;
+  coach.hidden=false;
+  coach.dataset.f4FrontStatus='PHYSICAL_STEP';
+  delete coach.dataset.t21F4ReturnState;
+  delete coach.dataset.t21F4ReturnRoute;
+  delete coach.dataset.t21F4ReturnWaypoint;
+ }
  /** F4-only passive original Recast/Rapier proof for genuine human WASD.
   * Neither this method nor its caller can write Actor, nav, paint or physics. */
  public auditF4HumanResearchPath(index:number,route?:'return'|'negative-candidate'){
@@ -10592,8 +10640,11 @@ export class UndertowF3PlayablePreviewApp{
    this.panel.parentElement?.dataset.t21B245Presentation==='PLAYER'&&
    this.panel.parentElement?.dataset.t21B245Inspect!=='true'&&
    this.canvas.dataset.t21B262QaFocus!=='ON';
-  if(this.f4ReturnCoach&&f4PlayerView)this.f4ReturnCoach.hidden=true;
-  else if(this.f4ReturnCoach){
+  if(this.f4ReturnCoach&&f4PlayerView){
+   try{this.refreshF4FrontApproach();}
+   catch{this.f4ReturnCoach.hidden=true;delete this.f4ReturnCoach.dataset.f4FrontStatus;}
+  }else if(this.f4ReturnCoach){
+   delete this.f4ReturnCoach.dataset.f4FrontStatus;
    // A read-only route hint is never allowed to SAFE STOP a real game.
    try{this.refreshF4ReturnCoach();}
    catch{
