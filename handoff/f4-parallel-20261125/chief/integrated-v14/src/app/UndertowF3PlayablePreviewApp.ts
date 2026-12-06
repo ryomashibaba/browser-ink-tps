@@ -9336,8 +9336,8 @@ export class UndertowF3PlayablePreviewApp{
   cross.dataset.combatCue=cue;
   cross.title=cue==='LOW_INK'?'インク不足':'';
   cross.textContent=cue==='LOW_INK'?'–':cue==='SPLAT'?'✦':cue==='HIT'?'×':cue==='BARREL_BLOCKED'?'⊘':
-   cue==='OUT_OF_RANGE'||cue==='DISTANT_TARGET'?'○':cue==='GUARDED_TARGET'?'◇':cue==='CHARGING'?'◌':cue==='ON_TARGET'?'⊙':'+';
-  cross.style.color=cue==='LOW_INK'||cue==='SPLAT'||cue==='BARREL_BLOCKED'||cue==='GUARDED_TARGET'?'#ffce63':
+   cue==='OUT_OF_RANGE'||cue==='DISTANT_TARGET'||cue==='SHOT_PATH_MISS'?'○':cue==='GUARDED_TARGET'?'◇':cue==='CHARGING'?'◌':cue==='ON_TARGET'?'⊙':'+';
+  cross.style.color=cue==='LOW_INK'||cue==='SPLAT'||cue==='BARREL_BLOCKED'||cue==='GUARDED_TARGET'||cue==='SHOT_PATH_MISS'?'#ffce63':
    cue==='OUT_OF_RANGE'||cue==='DISTANT_TARGET'||cue==='CHARGING'?'#a7b6c2':cue==='HIT'?'#fff':'#e9fdff';
  }
  private refreshF4AimHint(cue:string|null,tick:number):void{

@@ -127,7 +127,11 @@ it('ordinary shooter sight and stage prediction follow real fractional ink payme
   wouldMiss=true;
   clock.tick+=6;
   hud.refreshF4CombatReticle();
-  expect(crosshair.dataset.combatCue).toBe('NEUTRAL');
+  expect(crosshair.dataset.combatCue).toBe('SHOT_PATH_MISS');
+  expect(hint.hidden).toBe(true); // transient aim is not advice
+  clock.tick+=6;
+  hud.refreshF4CombatReticle();
+  expect(hint.hidden).toBe(false);
   aimZ=22;
   clock.tick+=6;
   hud.refreshF4CombatReticle();

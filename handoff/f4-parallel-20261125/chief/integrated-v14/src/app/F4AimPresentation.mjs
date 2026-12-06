@@ -9,7 +9,7 @@ export function f4AimCue({splat,hit,blocked,visible,guarded,distance,range,exact
  // A verified native contact supersedes a tactical range estimate, not an exact limit.
  if((exactRange===true||shotPathVerified!==true)&&Number.isFinite(distance)&&distance>=0&&Number.isFinite(range)&&range>0&&distance>range+0.05)
   return exactRange===true?'OUT_OF_RANGE':'DISTANT_TARGET';
- if(shotMiss===true)return 'NEUTRAL';
+ if(shotMiss===true)return 'SHOT_PATH_MISS';
  return guarded===true?'GUARDED_TARGET':charging===true?'CHARGING':'ON_TARGET';
 }
 const point=p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite);
