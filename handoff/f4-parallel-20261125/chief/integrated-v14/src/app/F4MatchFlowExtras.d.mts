@@ -3,6 +3,7 @@ type Base=ReturnType<typeof installF4PlayerPresentation>;
 type Frame=Parameters<Base['render']>[0];
 import type {F4CombatRow} from '../combat/F4MatchCombatLedger.mjs';
 export function f4CombatRosterRows(rows:unknown):F4CombatRow[];
+export function f4PersonalCombatRecap(player:Pick<F4CombatRow,'id'|'team'|'kills'|'deaths'>|null|undefined,directHits?:number):{team:'A'|'B';kills:number;deaths:number;directHits:number|null}|null;
 export function f4ProjectedPaintColumn(rows:readonly Pick<F4CombatRow,'id'>[],byActor:Record<string,number>|null|undefined):string[]|null;
 import type {F4TurfSample} from './F4TurfTimeline.mjs';
 type Summary={directHits?:number;directSplats?:number;deaths?:number;respawns?:number;changedCells?:number;attributedSplats?:{total:number;main:number;sub:number;special:number};combatRoster?:F4CombatRow[];projectedPaintM2ByActor?:Record<string,number>;closingLeadGainM2ByActor?:Record<string,number>;turfTimeline?:F4TurfSample[]};

@@ -53,6 +53,13 @@ export function f4CombatRosterRows(rows){
  const kills=rows.reduce((s,r)=>s+r.kills,0),deaths=rows.reduce((s,r)=>s+r.deaths,0),other=rows.reduce((s,r)=>s+r.voidDeaths+r.unknownDeaths,0);
  return kills+other===deaths?rows.map(r=>({...r})):[];
 }
+export function f4PersonalCombatRecap(player, directHits){
+ // Display only validated ledger fields; unknown physical hits are not zero.
+ if(!player||player.id!=='human'||!['A','B'].includes(player.team))return null;
+ const valid=n=>Number.isSafeInteger(n)&&n>=0;
+ if(![player.kills,player.deaths].every(valid))return null;
+ return {team:player.team,kills:player.kills,deaths:player.deaths,directHits:valid(directHits)?directHits:null};
+}
 export function f4ProjectedPaintColumn(rows,byActor){
  if(!byActor||!rows.length||!rows.every(({id})=>Object.hasOwn(byActor,id)&&
     Number.isFinite(byActor[id])&&byActor[id]>=0))return null;
@@ -183,6 +190,16 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
   [data-f4-ui-skin="true"] .f4-flow-pause-actions{
    display:block;border-top:1px solid #82ebd655;padding-top:8px;
   }
+  .f4-flow-personal[hidden]{display:none!important}
+  .f4-flow-personal{margin-top:12px;padding-top:10px;border-top:1px solid #a6c3d45c;
+    display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;color:#f3f9fc}
+  .f4-flow-personal-title{font-weight:850}
+  .f4-flow-personal-values{font-variant-numeric:tabular-nums}
+  .f4-flow-personal-jump{min-height:34px;margin-left:auto;background:#123448;color:#edf6ff;
+    border:1px solid #83aebc88;border-radius:7px;padding:0 8px;cursor:pointer}
+  .f4-flow-roster tr[data-local-player="true"]{background:#21616a55;color:#f3feff}
+  .f4-flow-roster tr[data-local-player="true"]:focus{outline:2px solid #ffd269;outline-offset:-2px}
+  .f4-flow-roster tbody th{font-weight:inherit;text-align:left}
   .f4-flow-timeline{margin:9px 0;color:#eaf4f9}
   .f4-flow-timeline[hidden]{display:none!important}
   .f4-flow-timeline svg{width:100%;height:90px;display:block;margin:6px 0;overflow:visible}
@@ -237,6 +254,20 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
  roster.setAttribute('aria-label','全8人の実戦績');stats.append(statTitle,tiles,statNote,roster);
  const scroll=finish.querySelector('#t21-f3-b59-scroll-stats');
  if(scroll)scroll.insertBefore(stats,scroll.querySelector('#t21-f3-b59-final-stats'));
+ const personal=make('section','f4-flow-personal');personal.hidden=true;
+ personal.setAttribute('aria-label','\u81ea\u5206\u306e\u6226\u7e3e');
+ const personalTitle=make('strong','f4-flow-personal-title');
+ const personalValues=make('span','f4-flow-personal-values');
+ const jump=make('button','f4-flow-personal-jump');jump.type='button';
+ jump.textContent='\u6226\u7e3e\u8868\u306e\u81ea\u5206\u3078';
+ roster.id='t21-f4-final-roster';jump.setAttribute('aria-controls',roster.id);
+ personal.append(personalTitle,personalValues,jump);
+ scroll?.querySelector('.f4-ui-result')?.append(personal);
+ jump.addEventListener('click',()=>{
+  const row=roster.querySelector('tr[data-local-player="true"]');
+  if(personal.hidden||roster.hidden||!row?.getClientRects().length||doc.pointerLockElement)return;
+  row.focus({preventScroll:true});row.scrollIntoView({block:'center',inline:'nearest'});
+ });
  let current=null,disposed=false;
  // Select only the next world's boot kit. Never mutate the finished
  // world, its loadout selector, or the existing same-kit replay button.
@@ -446,14 +477,19 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
   const data=f4CombatRosterRows(rows).sort((a,b)=>a.team.localeCompare(b.team));
   const paint=f4ProjectedPaintColumn(data,byActor),closing=f4ProjectedPaintColumn(data,closingByActor);
   const key=JSON.stringify([data,paint,closing,reconciliation]);
-  hide(roster,!data.length);if(key===lastRoster)return;lastRoster=key;
+  const player=data.find(r=>r.id==='human');
+  hide(roster,!data.length);if(key===lastRoster)return player;lastRoster=key;
   roster.replaceChildren();if(!data.length)return;
   const title=make('h3','f4-flow-heading');title.textContent='全8人の実戦績 · 撃破 / デス';roster.append(title);
   const table=doc.createElement('table');table.style.cssText='width:100%;border-collapse:collapse;text-align:left;font:600 11px/1.6 system-ui';
   const header=table.createTHead().insertRow();for(const label of ['選手','ブキ','撃破','デス','落下','不明',...(paint?['塗り m²']:[]),...(closing?['終盤の差 m²']:[])]){const th=doc.createElement('th');th.scope='col';th.textContent=label;header.append(th);}
   const body=table.createTBody();for(const [i,r] of data.entries()){
    const row=body.insertRow();row.style.borderTop='1px solid #79a5b744';
-   for(const value of [r.team+' · '+(r.id==='human'?'自分':r.id),r.weapon,r.kills,r.deaths,r.voidDeaths,r.unknownDeaths,...(paint?[paint[i]]:[]),...(closing?[closing[i]]:[])])row.insertCell().textContent=String(value);
+   const own=r.id==='human';
+   const name=doc.createElement('th');name.scope='row';
+   name.textContent=r.team+' \u00b7 '+(own?'\u81ea\u5206':r.id);row.append(name);
+   if(own){row.dataset.localPlayer='true';row.tabIndex=-1;name.style.fontWeight='850';}
+   for(const value of [r.weapon,r.kills,r.deaths,r.voidDeaths,r.unknownDeaths,...(paint?[paint[i]]:[]),...(closing?[closing[i]]:[])])row.insertCell().textContent=String(value);
   }roster.append(table);
   if(paint){
    const note=make('p','f4-flow-note');
@@ -469,6 +505,7 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
     ' m² ／ 選手の記録 '+signed(reconciliation.tracked)+' m² ／ 未照合の差 '+signed(reconciliation.residual)+' m²';
    roster.append(note,proof);
   }
+  return player;
  };
  const renderStats=frame=>{
   const visible=frame.playerView===true&&frame.matchState==='TIME_UP'&&!frame.stopped&&!finish.hidden&&
@@ -477,9 +514,16 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
   renderTimeline(visible?frame.matchSummary?.turfTimeline:null,frame.score);
   const closingByActor=frame.matchSummary?.closingLeadGainM2ByActor;
   const reconciliation=visible?f4ClosingPaintReconciliation(frame.matchSummary?.turfTimeline,frame.score,closingByActor):null;
-  renderRoster(visible?frame.matchSummary?.combatRoster:null,frame.matchSummary?.projectedPaintM2ByActor,
+  const player=renderRoster(visible?frame.matchSummary?.combatRoster:null,frame.matchSummary?.projectedPaintM2ByActor,
    reconciliation?closingByActor:null,reconciliation);
-  hide(stats,!data.length);
+  const recap=f4PersonalCombatRecap(player,frame.matchSummary?.directHits);
+  hide(personal,!recap);
+  if(recap){
+   set(personalTitle,'\u81ea\u5206 \u00b7 '+recap.team+' \u30c1\u30fc\u30e0');
+   set(personalValues,'\u6483\u7834 '+recap.kills+' / \u30c7\u30b9 '+recap.deaths+
+    (recap.directHits===null?'':' / \u76f4\u6483 '+recap.directHits));
+  }
+  hide(stats,!data.length&&!player);hide(tiles,!data.length);
   if(!data.length)return;
   for(const {label,value} of data){
    let tile=statNodes.get(label);
@@ -499,7 +543,7 @@ export function installF4MatchFlowExtras(root,finish,ui,readEvidence,replayWithW
   },
   dispose(){if(disposed)return;disposed=true;current=null;resultKeyboard.dispose();select?.removeEventListener('change',sync);
    for(const {button,status} of evidenceButtons){button.remove();status.remove();}
-   grid.remove();controls.remove();stats.remove();replayKit.remove();replayShortcut.remove();timeline.remove();
+   grid.remove();controls.remove();stats.remove();replayKit.remove();replayShortcut.remove();timeline.remove();personal.remove();
    doc.defaultView?.removeEventListener('pageshow',restoreReplayAction);
    for(const {node,slot} of actionSlots)slot.replaceWith(node);
    pauseBody.replaceWith(...pauseBody.childNodes);pauseActions.remove();
