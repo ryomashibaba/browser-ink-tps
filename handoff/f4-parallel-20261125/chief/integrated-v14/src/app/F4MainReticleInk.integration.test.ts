@@ -164,6 +164,28 @@ it('ordinary shooter sight and stage prediction follow real fractional ink payme
   hud.refreshF4CombatReticle();
   expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
   expect(trajectory).toHaveBeenCalledTimes(beforeSwap+2);
+  // Losing sight clears the old result, not the ability to acquire the
+  // next genuinely visible opponent when an early probe is available.
+  enemy=false;
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('NEUTRAL');
+  const beforeReentry=trajectory.mock.calls.length;
+  enemy=true;
+  actorId='B1';
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('NEUTRAL');
+  expect(trajectory).toHaveBeenCalledTimes(beforeReentry);
+  clock.tick++;
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
+  expect(trajectory).toHaveBeenCalledTimes(beforeReentry+1);
+  enemy=false;
+  hud.refreshF4CombatReticle();
+  clock.tick++;
+  enemy=true;
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('NEUTRAL');
+  expect(trajectory).toHaveBeenCalledTimes(beforeReentry+1);
   expect([stats.shotsFired,stats.inkDryFireAttempts]).toEqual([shots,dry]);
  }finally{vi.unstubAllGlobals();}
 });

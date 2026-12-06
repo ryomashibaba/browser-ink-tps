@@ -735,6 +735,7 @@ export class UndertowF3PlayablePreviewApp{
  private f4AimLastSampleTick=-Infinity;
  private f4ShooterCoverTick=-Infinity;
  private f4ShooterReacquireTick=-Infinity;
+ private f4ShooterSawEmptyCamera=false;
  private f4ShooterCoverSample:{
   pose:Parameters<typeof f4AimSampleUsable>[1];actorId:string;contact:ReturnType<ProjectileSystem['f4ShooterAimContact']>;
  }|null=null;
@@ -9271,7 +9272,7 @@ export class UndertowF3PlayablePreviewApp{
    if(this.f4PredictedStageMarker)this.f4PredictedStageMarker.hidden=true;
    this.f4AimSample=null;this.f4AimLastSampleTick=-Infinity;
    this.f4ShooterCoverSample=null;this.f4ShooterCoverTick=-Infinity;
-   this.f4ShooterReacquireTick=-Infinity;return;
+   this.f4ShooterReacquireTick=-Infinity;this.f4ShooterSawEmptyCamera=false;return;
   }
   const playableAim=!!(aimPoint&&this.f4ProvisionalTurfEnabled&&
    !this.f4SpecialProbe&&!twinSpecialAim&&this.player.canShoot&&!this.player.f4ZipNaturalActive&&
@@ -9295,7 +9296,11 @@ export class UndertowF3PlayablePreviewApp{
    !!(aimPoint&&f4ForwardAimTarget(originalMuzzle,aimPoint,forward));
   const shooterCover=!!(target&&aimPoint&&envelope&&!nearBarrelBlocked&&convergesOnActor&&
    profile.weaponClass==='SHOOTER'&&profile.shooter&&!twin);
-  if(!shooterCover)this.f4ShooterCoverSample=null;
+  if(!shooterCover){
+   this.f4ShooterCoverSample=null;
+   this.f4ShooterSawEmptyCamera=!target&&!!envelope&&!nearBarrelBlocked&&
+    profile.weaponClass==='SHOOTER'&&!!profile.shooter&&!twin;
+  }
   const trajectoryContact=shooterCover&&envelope&&aimPoint&&target
    ?this.f4ShooterCameraCover(tick,body,originalMuzzle,aimPoint,forward,envelope,target.id):null;
   const barrelBlocked=nearBarrelBlocked||trajectoryContact==='BLOCKED'||!!(envelope?.exactRange&&target&&aimPoint&&convergesOnActor&&
@@ -9325,14 +9330,16 @@ export class UndertowF3PlayablePreviewApp{
    grounded:this.stats.playerGrounded,origin:muzzle.toArray(),target:target.toArray(),
    forward:forward.toArray(),charge:envelope.charge};
   // Never apply the previous actor's trajectory to a fresh target. Permit
-  // one early probe per six ticks when another actor crosses the live
+  // one early probe per six ticks when a fresh actor crosses the live
   // reticle, but never cast twice in one tick or recast every render frame.
   const sample=this.f4ShooterCoverSample;
   const due=f4AimSampleDue(this.f4ShooterCoverTick,tick);
-  const early=!due&&tick>this.f4ShooterCoverTick&&sample!==null&&sample.actorId!==actorId&&
+  const freshActor=sample?sample.actorId!==actorId:this.f4ShooterSawEmptyCamera;
+  const early=!due&&tick>this.f4ShooterCoverTick&&freshActor&&
    f4AimSampleDue(this.f4ShooterReacquireTick,tick);
   if(due||early){
    if(early)this.f4ShooterReacquireTick=tick;
+   this.f4ShooterSawEmptyCamera=false;
    this.f4ShooterCoverTick=tick;
    this.f4ShooterCoverSample={pose,actorId,
     contact:this.projectiles.f4ShooterAimContact(body,muzzle,target,forward,actorId)};
