@@ -9327,7 +9327,8 @@ export class UndertowF3PlayablePreviewApp{
    distance:target&&aimPoint?muzzle.distance(aimPoint):null,
    range:envelope?.range??null,exactRange:envelope?.exactRange??false,
    charging:envelope?.charging,lowInk,coverPending:shooterCover&&(trajectoryContact===null||trajectoryContact==='UNAVAILABLE'),
-   shotMiss:trajectoryContact==='NO_CONTACT'});
+   shotMiss:trajectoryContact==='NO_CONTACT',
+   shotPathVerified:trajectoryContact==='TARGET'||trajectoryContact==='GUARD'});
   this.refreshF4PredictedStageMarker(playableAim&&!lowInk&&!!aimPoint&&!target&&!barrelBlocked,
    tick,body,originalMuzzle,aimPoint,forward,envelope);
   this.refreshF4AimHint(cross.hidden?null:cue,tick);

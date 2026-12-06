@@ -132,8 +132,11 @@ it('ordinary shooter sight and stage prediction follow real fractional ink payme
   clock.tick+=6;
   hud.refreshF4CombatReticle();
   expect(crosshair.dataset.combatCue).toBe('DISTANT_TARGET');
-  aimZ=4;
   wouldMiss=false;
+  clock.tick+=6;
+  hud.refreshF4CombatReticle();
+  expect(crosshair.dataset.combatCue).toBe('ON_TARGET');
+  aimZ=4;
   // The live muzzle and the third-person camera can be on different
   // sides of a guard. The paid shot's physical path owns the shooter cue.
   guarded=true;

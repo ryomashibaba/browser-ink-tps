@@ -2,6 +2,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { Entity, Vec3 } from 'playcanvas';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { ProjectileSystem } from './ProjectileSystem';
+import { f4AimCue } from '../app/F4AimPresentation.mjs';
 import { CpuAgentSystem } from '../ai/CpuAgentSystem';
 import { CombatTargetSystem } from '../combat/CombatTargetSystem';
 import { PlayerResources } from '../combat/PlayerResources';
@@ -71,6 +72,18 @@ it.each(['clear','covered','behind','unrejoined','ally','dry','front-guard','rea
    expect(wrongActor).toBe('NO_CONTACT');
    const lineMiss=projectiles.f4ShooterAimContact(body,raw,new Vec3(1,.8,3.2),new Vec3(0,0,1),'B1');
    expect(lineMiss).toBe('NO_CONTACT');
+  }
+  // A deliberately short tactical estimate must not hide a physically
+  // confirmed arrival. The real trajectory, cover and subsequent HP still
+  // decide the result; an exact release limit is never overridden.
+  if(kind!=='dry'){
+   const cue={splat:false,hit:false,blocked:selected==='BLOCKED',visible:true,
+    guarded:selected==='GUARD',distance:3.2,range:2,exactRange:false,
+    shotMiss:selected==='NO_CONTACT',shotPathVerified:selected==='TARGET'||selected==='GUARD'};
+   const expected=selected==='TARGET'?'ON_TARGET':selected==='GUARD'?'GUARDED_TARGET':
+    selected==='BLOCKED'?'BARREL_BLOCKED':'DISTANT_TARGET';
+   expect(f4AimCue(cue)).toBe(expected);
+   if(selected==='TARGET')expect(f4AimCue({...cue,exactRange:true})).toBe('OUT_OF_RANGE');
   }
   expect(stats.shotsFired).toBe(0);
   if(kind==='behind')
