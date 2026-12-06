@@ -47,6 +47,15 @@ describe('normal match approach display',()=>{
   audit.mockReturnValueOnce({admitted:false,shortGoal:[0,3,47]});
   render();expect(coach.hidden).toBe(true);
  });
+ it('holds a boundary arrow briefly but forgets its direction when covered by combat',()=>{
+  const {opponent,view,coach,render,app}=fixture();
+  const face=(deg:number)=>{view.x=-Math.sin(deg*Math.PI/180);view.z=-Math.cos(deg*Math.PI/180);};
+  face(21);render();expect(coach.textContent.startsWith('↑')).toBe(true);
+  face(23);render();expect(coach.textContent.startsWith('↑')).toBe(true);
+  opponent.visible=true;render();expect(coach.hidden).toBe(true);
+  opponent.visible=false;app.clock.tick+=24;render();
+  expect(coach.textContent.startsWith('↗')).toBe(true);
+ });
  it('does not turn a passed step into a backwards hint and rate-limits the next audit',()=>{
   const {foot,coach,audit,app,render}=fixture();render();
   foot.z=48.8;app.clock.tick+=6;

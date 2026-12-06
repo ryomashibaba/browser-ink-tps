@@ -15,13 +15,24 @@ export function f4FrontTargets(foot:FrontFoot, guide:readonly FrontFoot[]):numbe
  candidates.sort((a,b)=>a.d-b.d||a.i-b.i);
  return candidates.slice(0,2).map(x=>x.i);
 }
-export function f4FrontArrow(foot:FrontFoot,step:FrontFoot,forward:{x:number;z:number}):string|null{
+const FRONT_ARROWS=['↑','↗','→','↘','↓','↙','←','↖'] as const;
+const ARROW_SECTOR=Math.PI/4;
+const ARROW_HYSTERESIS=Math.PI/30; // 6 degrees; changes beyond the adjacent edge remain immediate.
+type FrontArrow=(typeof FRONT_ARROWS)[number];
+export function f4FrontArrow(foot:FrontFoot,step:FrontFoot,forward:{x:number;z:number},previous?:string|null):FrontArrow|null{
  if(!sane(foot)||!sane(step)||!Number.isFinite(forward.x)||!Number.isFinite(forward.z)||
     Math.hypot(forward.x,forward.z)<.25)return null;
  const dx=step[0]-foot[0],dz=step[2]-foot[2];
  if(Math.hypot(dx,dz)<.12)return null;
  const ahead=forward.x*dx+forward.z*dz, right=-forward.z*dx+forward.x*dz;
- return ['↑','↗','→','↘','↓','↙','←','↖'][(Math.round(Math.atan2(right,ahead)*4/Math.PI)+8)%8]??null;
+ const bearing=Math.atan2(right,ahead);
+ const previousIndex=FRONT_ARROWS.findIndex(arrow=>arrow===previous);
+ if(previousIndex!==-1){
+  const delta=bearing-previousIndex*ARROW_SECTOR;
+  const shortest=Math.atan2(Math.sin(delta),Math.cos(delta));
+  if(Math.abs(shortest)<=ARROW_SECTOR/2+ARROW_HYSTERESIS)return FRONT_ARROWS[previousIndex]??null;
+ }
+ return FRONT_ARROWS[(Math.round(bearing/ARROW_SECTOR)+8)%8]??null;
 }
 export function f4FrontSampleCurrent(now:number,at:number,foot:FrontFoot,origin:FrontFoot):boolean{
  return Number.isSafeInteger(now)&&Number.isSafeInteger(at)&&now>=at&&now-at<24&&

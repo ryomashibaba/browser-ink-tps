@@ -13,6 +13,16 @@ describe('original-frontline advisory will not invent a shortcut',()=>{
   expect(f4FrontArrow(foot,[0,3,49],{x:1,z:0})).toBe('←');
   expect(f4FrontArrow(foot,foot,{x:1,z:0})).toBeNull();
  });
+ it('stays readable through small adjacent-boundary oscillations and follows real turns promptly',()=>{
+  const target=[0,3,49] as const;
+  const face=(deg:number)=>({x:-Math.sin(deg*Math.PI/180),z:-Math.cos(deg*Math.PI/180)});
+  const initial=f4FrontArrow(foot,target,face(21));
+  expect(initial).toBe('↑');
+  expect(f4FrontArrow(foot,target,face(23),initial)).toBe('↑');
+  expect(f4FrontArrow(foot,target,face(29),initial)).toBe('↗');
+  expect(f4FrontArrow(foot,target,face(90),initial)).toBe('→');
+  expect(f4FrontArrow(foot,target,face(-179),'↓')).toBe('↓');
+ });
  it('invalidates a stale or displaced audit even across a floor boundary',()=>{
   expect(f4FrontSampleCurrent(12,0,foot,foot)).toBe(true);
   expect(f4FrontSampleCurrent(24,0,foot,foot)).toBe(false);

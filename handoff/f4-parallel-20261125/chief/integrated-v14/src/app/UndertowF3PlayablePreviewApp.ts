@@ -9977,7 +9977,8 @@ export class UndertowF3PlayablePreviewApp{
   const sample=this.f4FrontStep;
   const arrow=sample&&f4FrontSampleCurrent(tick,sample.at,foot,sample.origin)&&
    f4FrontStepAhead(foot,sample.target,sample.origin)?
-   f4FrontArrow(foot,sample.target,this.camera.getFlatForward(new Vec3())):null;
+   f4FrontArrow(foot,sample.target,this.camera.getFlatForward(new Vec3()),
+    coach.dataset.f4FrontStatus==='PHYSICAL_STEP'?coach.textContent?.[0]:null):null;
   if(!arrow){hide();return;}
   const hint=arrow+' \u524d\u7dda\u3078\u306e\u9053';
   if(coach.textContent!==hint)coach.textContent=hint;
