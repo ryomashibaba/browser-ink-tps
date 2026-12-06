@@ -1193,6 +1193,7 @@ export class ProjectileSystem {
       this.shooterCadence.get('human')!.shots:0)+1;
     return {range:rail?railCharge(charge).range:cpuWeaponRangeMeters(profile),
       exactRange:rail,charge,ordinal,
+      nextChargeReach:rail&&this.chargeSeconds===0?railCharge(1).range:null,
       charging:rail&&this.chargeSeconds>0&&this.chargeSeconds+1e-8<profile.minChargeSeconds};
   }
 

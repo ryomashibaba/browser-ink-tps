@@ -97,6 +97,13 @@ it('checks Rail cover from the actual muzzle before calling an offset-camera tar
     // With the wall gone and an enemy well within the minimum envelope, a
     // fresh charge must not claim the ready-to-release target presentation.
     target.set(0,1,1.5);
+    Object.assign(projectiles,{chargeSeconds:0});
+    app.refreshF4CombatReticle();
+    expect(crosshair.dataset.combatCue).toBe('CHARGE_REQUIRED');
+    target.set(0,1,30);
+    app.refreshF4CombatReticle();
+    expect(crosshair.dataset.combatCue).toBe('OUT_OF_RANGE');
+    target.set(0,1,1.5);
     Object.assign(projectiles,{chargeSeconds:1/60});
     app.refreshF4CombatReticle();
     expect(crosshair.dataset.combatCue).toBe('CHARGING');
