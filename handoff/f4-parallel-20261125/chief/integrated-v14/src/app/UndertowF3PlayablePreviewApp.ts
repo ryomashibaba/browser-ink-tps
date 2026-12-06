@@ -369,6 +369,8 @@ export class UndertowF3PlayablePreviewApp{
  private readonly rawStage=undertowT21dConnectivityQaStage();
  private readonly f4ResearchMode=new URL(location.href).searchParams
   .get('t21F4Central')==='research';
+ private readonly f4ShooterReceiptQa=this.f4ResearchMode&&
+  new URL(location.href).searchParams.get('t21F4ShotReceipt')==='qa';
  // Opt-in single-world render/collision research; standard SOURCE unaffected.
  private readonly f4WholeTrimeshRequested=
   originalF4LocalResearchVisualRegistration(location.href)!==null;
@@ -6860,7 +6862,12 @@ export class UndertowF3PlayablePreviewApp{
    twin&&!specialOwnsInput&&(!natural||alive)?{aimTarget:this.target,phase:this.player.twinCometsPhase,
     rollTravel:this.player.weaponDodgeTravelActive?contactTravel:undefined}:undefined,
    cpuActionsOpen,
-   !specialOwnsInput&&(!natural||inputOpen)&&this.input.moveY > 0 && this.input.moveX === 0 && !this.input.squidHeld);
+   !specialOwnsInput&&(!natural||inputOpen)&&this.input.moveY > 0 && this.input.moveX === 0 && !this.input.squidHeld,
+   this.f4ShooterReceiptQa&&this.f4WholeTrimeshInstalled&&inputOpen&&alive&&
+   document.pointerLockElement===this.canvas&&weapon.weaponClass==='SHOOTER'?{
+    cameraCpuId:this.camera.sourceCombatAimSnapshot()?.id??null,
+    cameraTarget:[this.target.x,this.target.y,this.target.z]
+   }:undefined);
  }
  private stepFixed(frame:number,seconds:number){
   // Identical 60Hz physical path for live PlayCanvas and explicit QA clock.
@@ -10075,6 +10082,8 @@ export class UndertowF3PlayablePreviewApp{
    // Actual center ray intersects a CPU only when the existing camera
    // / original-cover query detects its live physical combat hit volume.
    // The QA driver may OBSERVE this; it cannot award HP or aim bullets.
+   f4ActualShooterReceipts:this.f4ShooterReceiptQa&&this.f4WholeTrimeshInstalled?
+    this.projectiles.f4ActualShooterReceipts():null,
    f4HumanRealCpuCrosshair:this.f4ResearchMode?
     this.camera.sourceCombatAimSnapshot():null,
    // Only actual ProjectileSystem -> CpuAgentSystem HP decreases increment

@@ -105,6 +105,24 @@ export interface F4SpecialFlight {
   collisions?: 'stage' | 'all';
 }
 
+type ShotVector=readonly [number,number,number];
+type ShotAim={
+ readonly cameraCpuId:string|null;
+ readonly cameraTarget:ShotVector;
+};
+type ShotReceipt={
+ readonly launchFrame:number;
+ readonly weaponId:WeaponId;
+ readonly aim:ShotAim;
+ readonly muzzle:ShotVector;
+ readonly velocity:ShotVector;
+ outcome:{
+  readonly frame:number;readonly reason:B346ShooterExitKind|'CANOPY'|'DEVICE';
+  readonly targetId:string|null;readonly hpLoss:number|null;
+ }|null;
+};
+const shotVector=(v:Vec3):ShotVector=>[v.x,v.y,v.z];
+
 interface ProjectileSlot {
   f4PaidFloorLaunch?:symbol;
   f4Attack?:{kind:'main'|'sub'|'special';id:string};
@@ -174,6 +192,7 @@ interface ProjectileSlot {
   terrainContactNormal?: Vec3;
   /** B346 local source-only evidence ID; never affects collision or physics. */
   b346LaunchId?:number;
+  f4ShotReceipt?:ShotReceipt;
 }
 
 interface DelayedBurst {
@@ -368,6 +387,15 @@ export class ProjectileSystem {
     return age>=0&&age<8?Math.pow(1-age/8,2):0;
   }
   private b367RealHumanCpuHits=0;
+  private f4ShotAim:ShotAim|undefined;
+  private readonly f4ShotReceipts:ShotReceipt[]=[];
+  public f4ActualShooterReceipts(){
+    return this.f4ShotReceipts.map(r=>({
+      ...r,aim:{...r.aim,cameraTarget:[...r.aim.cameraTarget]},
+      muzzle:[...r.muzzle],velocity:[...r.velocity],
+      outcome:r.outcome&&{...r.outcome}
+    }));
+  }
   private readonly b367PhysicalEvents:Array<{
    sequence:number;nativeFrame:number;botId:string;weaponId:string;
    hpBefore:number;hpAfter:number;actualHpLoss:number;lethalHpZero:boolean
@@ -1427,6 +1455,8 @@ export class ProjectileSystem {
     this.f4HumanGrounded=false;
     this.b367RealHumanCpuHits=0;
     this.b367PhysicalEvents.length=0;
+    this.f4ShotReceipts.length=0;
+    this.f4ShotAim=undefined;
     this.pendingSloshes?.clear();
     this.pendingSaberSwings?.clear();
     this.pendingCanopyVolleys?.clear();
@@ -1646,7 +1676,8 @@ export class ProjectileSystem {
     primaryPressed = false,
     twinComets?: TwinCometsTick,
     cpuWeaponEnabled = true,
-    saberForwardHeld = false
+    saberForwardHeld = false,
+    f4ShooterAim?:ShotAim
   ): void {
     this.b367NativeFrame++;
     this.saberForwardHeld = saberForwardHeld;
@@ -1771,6 +1802,8 @@ export class ProjectileSystem {
     // All F4 charge classes must cancel here, not only Saber and Rotor.
     } else if (playerWeaponEnabled && (!this.physics.hasF4WholeResearchTrimesh ||
         (playerDamageable && this.nativeSourceHumanPhysicalMode?.() !== 'SQUID'))) {
+      this.f4ShotAim=this.f4PhysicalHitCueOn&&profile.weaponClass==='SHOOTER'?
+        f4ShooterAim:undefined;
       this.updatePlayerWeapon(
         dt,
         profile,
@@ -1783,6 +1816,7 @@ export class ProjectileSystem {
         team,
         playerPosition
       );
+      this.f4ShotAim=undefined;
     } else {
       this.chargeSeconds = 0;
       this.f4StringerTapPending = false;
@@ -2086,6 +2120,7 @@ export class ProjectileSystem {
               special?.flight.damageAtAge?.(special.age) ?? slot.damage;
           let combatPoint = next.clone();
           let applied = 0;
+          let cpuHpLoss:number|null=null;
           if (pellet && shotDamage <= 0) {
             this.finishProjectile(slot, pointOnSegment(previous,next,combatDistance), null,
               combatKind==='CPU'?'REAL_CPU_HIT':combatKind==='PLAYER'?'REAL_PLAYER_HIT':'QA_TARGET_HIT');
@@ -2104,7 +2139,8 @@ export class ProjectileSystem {
             const resolved=this.cpuAgents.applyProjectileHit(
                cpuHit,shotDamage,slot.sourceKind,
                slot.sourceKind==='CPU'?slot.sourceId:undefined,slot.f4Attack);
-            applied = resolved?.realHpLoss ?? 0;
+            cpuHpLoss=resolved?.realHpLoss??null;
+            applied = cpuHpLoss??0;
             if (resolved && resolved.realHpLoss > 0) slosher?.resolvedTargets.add(cpuHit.botId);
             this.recordB367RealCpuDamage(
              resolved,slot.weaponId,cpuHit.botId,slot.sourceKind);
@@ -2157,7 +2193,8 @@ export class ProjectileSystem {
           }
           this.finishProjectile(slot, combatPoint, null,
             combatKind==='CPU'?'REAL_CPU_HIT':
-            combatKind==='PLAYER'?'REAL_PLAYER_HIT':'QA_TARGET_HIT');
+            combatKind==='PLAYER'?'REAL_PLAYER_HIT':'QA_TARGET_HIT',
+            combatKind==='CPU'?cpuHit?.botId??null:null,cpuHpLoss);
           continue projectile;
         }
         if (saber) this.enqueueSaberSplashes(slot, previous, next, terminalDistance);
@@ -4874,6 +4911,18 @@ export class ProjectileSystem {
       };
     }
     slot.b346LaunchId=undefined;
+    slot.f4ShotReceipt=undefined;
+    if(!f4Special&&this.f4ShotAim&&sourceKind==='HUMAN'&&sourceId==='human'&&
+       profile.weaponClass==='SHOOTER'){
+      const aim={cameraCpuId:this.f4ShotAim.cameraCpuId,
+        cameraTarget:[...this.f4ShotAim.cameraTarget] as ShotVector};
+      const receipt:ShotReceipt={launchFrame:this.b367NativeFrame,
+        weaponId:profile.id,aim,muzzle:shotVector(origin),
+        velocity:shotVector(slot.velocity),outcome:null};
+      this.f4ShotReceipts.push(receipt);
+      if(this.f4ShotReceipts.length>24)this.f4ShotReceipts.shift();
+      slot.f4ShotReceipt=receipt;
+    }
     // Only REAL human shooter sphere slots; this never spawns a second bullet.
     if(!f4Special&&sourceKind==='HUMAN'&&sourceId==='human'&&
        profile.weaponClass==='SHOOTER'){
@@ -4898,8 +4947,16 @@ export class ProjectileSystem {
     slot: ProjectileSlot,
     point: Vec3,
     paintHit: SurfaceRayHit | null,
-    reason:B346ShooterExitKind|'CANOPY'|'DEVICE'='TTL'
+    reason:B346ShooterExitKind|'CANOPY'|'DEVICE'='TTL',
+    targetId:string|null=null,hpLoss:number|null=null
   ): void {
+    if(slot.f4ShotReceipt){
+      // Camera intent is not a hit; finish reason and true enemy HP
+      // come only from the final physical collision already processed.
+      slot.f4ShotReceipt.outcome={
+        frame:this.b367NativeFrame,reason,targetId,hpLoss};
+      slot.f4ShotReceipt=undefined;
+    }
     this.f4CountEnemyTerminal(slot,reason);
     const stageNormal = slot.terrainContactNormal;
     if(slot.b346LaunchId!==undefined){
@@ -5490,6 +5547,7 @@ export class ProjectileSystem {
   }
 
   private deactivate(slot: ProjectileSlot): void {
+    slot.f4ShotReceipt=undefined;
     slot.f4Special = undefined;
     slot.f4PaidFloorLaunch=undefined;
     slot.active = false;

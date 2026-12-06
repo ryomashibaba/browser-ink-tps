@@ -283,3 +283,53 @@ describe('B375 actual source-only mouse sensitivity',()=>{
    originalStage.navigationLinks?.length]).toEqual([25,17,26]);
  });
 });
+
+describe('F4 QA: accepted physical shooter receipt',()=>{
+ function encounter(muzzleWall:boolean,enable:boolean){
+  const stats=new PerformanceStats(),{cpu,target}=fixtureCpu(stats),{view}=camera();
+  view.enableSourcePracticeControls();
+  view.enableSourceCombatAim((a,b)=>cpu.findNearestCombatHit(a,b,Team.A));
+  // Explicit synthetic fixture, but REAL camera/flight/CPU HP and Rapier
+  // projectile cast. The low obstacle blocks only the muzzle trajectory.
+  const stage={...originalStage,paintSurfaces:[],solids:muzzleWall?[{
+    id:'UNIT_MUZZLE_COVER',center:[0,.34,1.5] as const,
+    size:[2,.78,.24] as const,material:'dark' as const,
+    render:false,projectileBlocker:true,cameraBlocker:true
+  }]:[]};
+  const physics=new RapierStagePhysics(1/60,stage);physics.step();
+  const app={root:new Entity('UNIT_ONLY')},resources=new PlayerResources(stats);
+  const feedback={shot:vi.fn(),impact:vi.fn(),updateChargeVisual:vi.fn(),
+    confirmedHumanCpuDamage:vi.fn()};
+  const projectile=new ProjectileSystem(app as never,[],physics,
+   {enqueue:vi.fn()} as never,resources,
+   new CombatTargetSystem(app as never,stats,false),cpu,feedback as never,stats);
+  Object.assign(projectile,{f4PhysicalHitCueOn:enable,b367Enabled:enable});
+  const body=new Vec3(0,0,0),muzzle=new Vec3(0,.42,.58);
+  const aimTarget=view.getAimTarget(),aim=projectile.solvePlayerLaunchDirection(muzzle,aimTarget);
+  const aimReceipt={cameraCpuId:view.sourceCombatAimSnapshot()!.id,
+   cameraTarget:[aimTarget.x,aimTarget.y,aimTarget.z] as const};
+  projectile.fixedUpdate(1/60,true,false,muzzle,aim,Team.A,body,true,false,undefined,false,undefined,true,false,aimReceipt);
+  const accepted=projectile.f4ActualShooterReceipts();
+  for(let i=0;i<90;i++)projectile.fixedUpdate(1/60,false,false,muzzle,aim,Team.A,body,true,false);
+  return {projectile,accepted,hp:target.hp,hits:stats.humanCpuDirectHits};
+ }
+ it('preserves visible camera target but records Rapier muzzle cover, not a false CPU hit',()=>{
+  const x=encounter(true,true);
+  expect(x.accepted).toMatchObject([{launchFrame:1,muzzle:[0,.42,.58],
+    aim:{cameraCpuId:'UNIT_ONLY_B1'},outcome:null}]);
+  expect(x.projectile.f4ActualShooterReceipts()).toMatchObject([{
+    outcome:{reason:'ORIGINAL_SOLID',targetId:null,hpLoss:null}}]);
+  expect([x.hp,x.hits]).toEqual([100,0]);
+ });
+ it('attaches actual enemy HP loss without changing projectile outcome and clears on reset',()=>{
+  const x=encounter(false,true),off=encounter(false,false);
+  expect([x.hp,x.hits]).toEqual([off.hp,off.hits]);expect(x.hits).toBe(1);
+  expect(off.projectile.f4ActualShooterReceipts()).toEqual([]);
+  const receipts=x.projectile.f4ActualShooterReceipts();
+  expect(receipts).toMatchObject([{outcome:{reason:'REAL_CPU_HIT',
+    targetId:'UNIT_ONLY_B1',hpLoss:100-x.hp}}]);
+  receipts[0]!.aim.cameraTarget[0]=999;
+  expect(x.projectile.f4ActualShooterReceipts()[0]!.aim.cameraTarget[0]).not.toBe(999);
+  x.projectile.reset();expect(x.projectile.f4ActualShooterReceipts()).toEqual([]);
+ });
+});
