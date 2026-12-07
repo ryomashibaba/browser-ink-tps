@@ -4,6 +4,7 @@ import { GameplayInkSystem, type PaintApplyResult, type PaintRasterRun } from '.
 import { GpuInkAtlas } from './GpuInkAtlas';
 import { PaintEventType, PaintSource, SurfaceFlags, Team, type PaintEvent } from './types';
 import type {PaintSurface} from './PaintSurface';
+import {drainF4AtlasFrame} from './F4AtlasFrameBudget';
 
 export interface PaintRequest {
   source?: PaintSource;
@@ -143,16 +144,22 @@ export class PaintCoordinator {
     const main=this.gpu.backlog,wall=this.f4WallAtlas?.backlog??0;
     return {main,wall,floors,total:main+wall+floors.reduce((sum,n)=>sum+n,0)};
   }
-  public flushF4WallAtlas(maxEvents:number):void{
-    const flush=(atlas:GpuInkAtlas)=>{
-      // Keep normal budget when caught up; drain more queued real paint
-      // after bursts. The GPU atlas still enforces its 16-bit quad cap.
-      const budget=this.f4PlayablePaint&&Number.isFinite(maxEvents)&&maxEvents>=1?
-        Math.max(maxEvents,Math.min(128,Math.ceil(atlas.backlog/2))):maxEvents;
-      atlas.flush(budget);
-    };
-    if(this.f4WallAtlas)flush(this.f4WallAtlas);
-    for(const atlas of this.f4FloorAtlases)flush(atlas);
+  private f4AtlasFrameStart=0;
+  public flushInkVisualFrame(maxMainEvents:number,maxExtraEvents:number):void{
+    const extra=[...(this.f4WallAtlas?[this.f4WallAtlas]:[]),...this.f4FloorAtlases];
+    if(!this.f4PlayablePaint){
+      this.gpu.flush(maxMainEvents);
+      for(const atlas of extra)atlas.flush(maxExtraEvents);
+      return;
+    }
+    this.f4AtlasFrameStart=drainF4AtlasFrame([this.gpu,...extra].map((atlas,i)=>({
+      pending:atlas.backlog,
+      flush:(quads:number)=>{
+        const budget=i===0?maxMainEvents:
+          Math.max(maxExtraEvents,Math.min(128,Math.ceil(atlas.backlog/2)));
+        return atlas.flush(budget,quads).quads;
+      }
+    })),this.f4AtlasFrameStart);
   }
   public detachF4WallAtlas(atlas:GpuInkAtlas):void{
     if(this.f4WallAtlas!==atlas)return;

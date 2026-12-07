@@ -6829,8 +6829,7 @@ export class UndertowF3PlayablePreviewApp{
    this.player.render(1,this.visual);this.cpu.render(1);
    this.projectiles.render(1);this.humanSub.render(1);this.cpuKit?.render(1);
    this.camera.update(this.visual);
-   this.atlas.flush(GAME_CONFIG.ink.maxGpuPaintEventsPerFrame);
-   this.coordinator.flushF4WallAtlas(16);
+   this.coordinator.flushInkVisualFrame(GAME_CONFIG.ink.maxGpuPaintEventsPerFrame,16);
    this.refresh();
   }catch(error){
    this.stopReason=String(error);this.paused=true;
@@ -8141,8 +8140,7 @@ export class UndertowF3PlayablePreviewApp{
    // Drain only already accepted render work, including the last native
    // tick. No physics, paint raster, gauge or score advances while paused.
    if(this.f4ProvisionalTurfEnabled&&this.f4WholeTrimeshInstalled&&!this.stopReason){
-    this.atlas.flush(GAME_CONFIG.ink.maxGpuPaintEventsPerFrame);
-    this.coordinator.flushF4WallAtlas(16);
+    this.coordinator.flushInkVisualFrame(GAME_CONFIG.ink.maxGpuPaintEventsPerFrame,16);
    }
    this.syncF4ActorArt(); // READY kit changes and paused state, without physics.
    this.f4ContactShadowArt?.hide();
@@ -8220,8 +8218,7 @@ export class UndertowF3PlayablePreviewApp{
    }
    this.b20ProfileStop('entityAndCameraPreparation',entityRenderStart);
    const atlasStart=this.b20ProfileStart();
-   this.atlas.flush(GAME_CONFIG.ink.maxGpuPaintEventsPerFrame);
-   this.coordinator.flushF4WallAtlas(16);
+   this.coordinator.flushInkVisualFrame(GAME_CONFIG.ink.maxGpuPaintEventsPerFrame,16);
    this.b20ProfileStop('inkAtlasMeshBuild',atlasStart);
    const hudStart=this.b20ProfileStart();
    this.refreshF4CombatReticle();

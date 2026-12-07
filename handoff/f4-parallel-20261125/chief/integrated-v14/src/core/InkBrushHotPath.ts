@@ -24,6 +24,7 @@ export interface DrainedInkBrushBatch<Event, Run> {
   readonly batch: PendingInkBrush<Event, Run>[];
   /** Only fully exhausted events count toward this value. */
   readonly completedEvents: number;
+  readonly consumedQuads: number;
 }
 
 /**
@@ -58,11 +59,12 @@ export function drainInkBrushBatch<Event, Run>(
         event: first.event,
         paintableRuns: first.paintableRuns.slice(taken)
       };
+      remainingQuads -= taken;
       break;
     }
     remainingQuads -= taken;
   }
 
   if (consumed > 0) pending.splice(0, consumed);
-  return { batch, completedEvents };
+  return { batch, completedEvents, consumedQuads: maxQuads - remainingQuads };
 }

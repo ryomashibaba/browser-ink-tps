@@ -291,17 +291,18 @@ export class GpuInkAtlas {
     return this.pending.length;
   }
 
-  public flush(maxEvents: number): { events: number; buildMs: number } {
+  public flush(maxEvents: number, maxQuads = 16_383): { events: number; buildMs: number; quads: number } {
     if (!this.primed || this.clearPending || this.pending.length === 0 ||
         (this.f4QueueOptimized&&this.paintedThisFrame)||
-        !Number.isFinite(maxEvents) || maxEvents < 1)
-      return { events: 0, buildMs: 0 };
+        !Number.isFinite(maxEvents) || maxEvents < 1 ||
+        !Number.isSafeInteger(maxQuads) || maxQuads < 1)
+      return { events: 0, buildMs: 0, quads: 0 };
 
     const started = performance.now();
     // Authoritative row-run order, 16-bit quad limit and event completion are
     // preserved by the GPU-only batch drain; avoid repeated shifts/slices.
-    const { batch, completedEvents } = drainInkBrushBatch(
-      this.pending, Math.floor(maxEvents), 16_383
+    const { batch, completedEvents, consumedQuads } = drainInkBrushBatch(
+      this.pending, Math.floor(maxEvents), Math.min(16_383, maxQuads)
     );
 
     // Render only INK's authoritative runs. Stream these directly into the
@@ -317,7 +318,7 @@ export class GpuInkAtlas {
     // All legacy and formal QA atlases retain their ellipse renderer.
     const buffers = packInkBrushRasterRuns(groups, this.rasterScratch, this.f4FullCellRendering);
     if (!buffers) {
-      return { events: completedEvents, buildMs: performance.now() - started };
+      return { events: completedEvents, quads: consumedQuads, buildMs: performance.now() - started };
     }
 
     this.mesh.setPositions(buffers.positions);
@@ -332,7 +333,7 @@ export class GpuInkAtlas {
     this.paintedThisFrame = true;
     if (this.suspendIdleSourceCamera && this.cameraEntity.camera)
       this.cameraEntity.camera.enabled = true;
-    return { events: completedEvents, buildMs: performance.now() - started };
+    return { events: completedEvents, quads: consumedQuads, buildMs: performance.now() - started };
   }
 
   public clear(): void {
