@@ -9330,8 +9330,8 @@ export class UndertowF3PlayablePreviewApp{
    distance:target&&aimPoint?muzzle.distance(aimPoint):null,
    range:envelope?.range??null,exactRange:envelope?.exactRange??false,
    charging:envelope?.charging,nextChargeReach:envelope?.nextChargeReach,lowInk,coverPending:shooterCover&&(trajectoryContact===null||trajectoryContact==='UNAVAILABLE'),
-   shotMiss:trajectoryContact==='NO_CONTACT',
-   shotPathVerified:trajectoryContact==='TARGET'||trajectoryContact==='GUARD'});
+   shotMiss:trajectoryContact==='NO_CONTACT',movingRisk:trajectoryContact==='MOVING_TARGET',
+   shotPathVerified:trajectoryContact==='TARGET'||trajectoryContact==='MOVING_TARGET'||trajectoryContact==='GUARD'});
   this.refreshF4PredictedStageMarker(playableAim&&!lowInk&&!!aimPoint&&!target&&!barrelBlocked,
    tick,body,originalMuzzle,aimPoint,forward,envelope);
   this.refreshF4AimHint(cross.hidden?null:cue,tick);
@@ -9339,8 +9339,8 @@ export class UndertowF3PlayablePreviewApp{
   cross.dataset.combatCue=cue;
   cross.title=cue==='LOW_INK'?'インク不足':'';
   cross.textContent=cue==='LOW_INK'?'–':cue==='SPLAT'?'✦':cue==='HIT'?'×':cue==='BARREL_BLOCKED'?'⊘':
-   cue==='OUT_OF_RANGE'||cue==='DISTANT_TARGET'||cue==='SHOT_PATH_MISS'?'○':cue==='GUARDED_TARGET'?'◇':cue==='CHARGING'||cue==='CHARGE_REQUIRED'?'◌':cue==='ON_TARGET'?'⊙':'+';
-  cross.style.color=cue==='LOW_INK'||cue==='SPLAT'||cue==='BARREL_BLOCKED'||cue==='GUARDED_TARGET'||cue==='SHOT_PATH_MISS'?'#ffce63':
+   cue==='OUT_OF_RANGE'||cue==='DISTANT_TARGET'||cue==='SHOT_PATH_MISS'?'○':cue==='GUARDED_TARGET'?'◇':cue==='CHARGING'||cue==='CHARGE_REQUIRED'?'◌':cue==='MOVING_TARGET'?'⌁':cue==='ON_TARGET'?'⊙':'+';
+  cross.style.color=cue==='LOW_INK'||cue==='SPLAT'||cue==='BARREL_BLOCKED'||cue==='GUARDED_TARGET'||cue==='SHOT_PATH_MISS'||cue==='MOVING_TARGET'?'#ffce63':
    cue==='OUT_OF_RANGE'||cue==='DISTANT_TARGET'||cue==='CHARGING'||cue==='CHARGE_REQUIRED'?'#a7b6c2':cue==='HIT'?'#fff':'#e9fdff';
  }
  private refreshF4AimHint(cue:string|null,tick:number):void{

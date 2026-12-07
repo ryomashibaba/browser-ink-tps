@@ -15,7 +15,7 @@ import { undertowT21dConnectivityQaStage } from '../stage/undertow/UndertowSpill
 
 beforeAll(async()=>{await RAPIER.init();});
 
-it.each(['clear','covered','behind','unrejoined','ally','dry','front-guard','rear-guard','other-guard'] as const)(
+it.each(['clear','moving','crossing','covered','behind','unrejoined','ally','dry','front-guard','rear-guard','other-guard'] as const)(
  'paid human Pulse resolves real current-life combat in a %s fixture',kind=>{
  const world=new RAPIER.World({x:0,y:0,z:0});
  try {
@@ -35,7 +35,8 @@ it.each(['clear','covered','behind','unrejoined','ally','dry','front-guard','rea
   stats.playerGrounded=true;
   const resources=new PlayerResources(stats);
   const guarding=kind==='front-guard'||kind==='rear-guard';
-  const bot={id:'B1',team:kind==='ally'?Team.A:Team.B,position:new Vec3(0,0,3.2),
+  const moving=kind==='moving'||kind==='crossing';
+  const bot={id:'B1',team:kind==='ally'?Team.A:Team.B,position:new Vec3(0,0,moving?6:3.2),
    mobilityState:'GROUND',lifeState:'ACTIVE',hp:100,weaponGuarding:guarding,weaponId:guarding?'canopy-guard':'pulse-sprayer',
    weaponGuardHp:200,weaponGuardBreakSeconds:0,weaponFacing:new Vec3(0,0,kind==='rear-guard'?1:-1)};
   // The camera-selected target is B1. A different opponent's front
@@ -45,6 +46,9 @@ it.each(['clear','covered','behind','unrejoined','ally','dry','front-guard','rea
   const cpu=Object.assign(Object.create(CpuAgentSystem.prototype),{
    bots:intervening?[bot,intervening]:[bot],stats,stage,phase14qF2RecoverableSteps:true,f4WholeNavigation:true,
    f4ZipRecovery:new Map(),
+   f4LeadEnabled:moving,b181NativeFrame:20,
+   f4LeadHistory:new Map(moving?[['B1',{current:bot.position.clone(),
+      previous:bot.position.clone().add(new Vec3(-.15,0,0)),tick:20,predictable:true}]]:[]),
    f3dSourceGoals:{isLiveRejoinedSourceCpu:()=>kind!=='unrejoined'}
   }) as CpuAgentSystem;
   const feedback={weaponSwitch:vi.fn(),updateChargeVisual:vi.fn(),
@@ -59,14 +63,14 @@ it.each(['clear','covered','behind','unrejoined','ally','dry','front-guard','rea
   projectiles.enableNativeSourceHumanPhysicalContact(()=> 'HUMAN');
   projectiles.enableF4RealPhysicalHitFeedback(stage);
   projectiles.setPlayerWeapon('pulse-sprayer');
-  const body=new Vec3(0,.58,0),raw=new Vec3(0,1,.58),target=new Vec3(0,.8,3.2);
+  const body=new Vec3(0,.58,0),raw=new Vec3(0,1,.58),target=new Vec3(0,.8,moving?6:3.2);
   // The aim preview must veto a wall before the opponent, but not a rear
   // wall after an actual eligible opponent interception; it spends no ink.
   const aimBlocked=projectiles.f4ShooterAimStageBlocked(body,raw,target,new Vec3(0,0,1));
   expect(aimBlocked).toBe(kind==='covered');
   const selected=projectiles.f4ShooterAimContact(body,raw,target,new Vec3(0,0,1),'B1');
   expect(selected).toBe(kind==='covered'?'BLOCKED':
-   kind==='unrejoined'||kind==='ally'?'NO_CONTACT':kind==='front-guard'||kind==='other-guard'?'GUARD':'TARGET');
+   kind==='unrejoined'||kind==='ally'?'NO_CONTACT':kind==='front-guard'||kind==='other-guard'?'GUARD':moving?'MOVING_TARGET':'TARGET');
   if(kind==='clear'){
    const wrongActor=projectiles.f4ShooterAimContact(body,raw,target,new Vec3(0,0,1),'B2');
    expect(wrongActor).toBe('NO_CONTACT');
@@ -79,11 +83,17 @@ it.each(['clear','covered','behind','unrejoined','ally','dry','front-guard','rea
   if(kind!=='dry'){
    const cue={splat:false,hit:false,blocked:selected==='BLOCKED',visible:true,
     guarded:selected==='GUARD',distance:3.2,range:2,exactRange:false,
-    shotMiss:selected==='NO_CONTACT',shotPathVerified:selected==='TARGET'||selected==='GUARD'};
-   const expected=selected==='TARGET'?'ON_TARGET':selected==='GUARD'?'GUARDED_TARGET':
+    shotMiss:selected==='NO_CONTACT',movingRisk:selected==='MOVING_TARGET',shotPathVerified:selected==='TARGET'||selected==='GUARD'||selected==='MOVING_TARGET'};
+   const expected=selected==='TARGET'?'ON_TARGET':selected==='MOVING_TARGET'?'MOVING_TARGET':selected==='GUARD'?'GUARDED_TARGET':
     selected==='BLOCKED'?'BARREL_BLOCKED':'DISTANT_TARGET';
    expect(f4AimCue(cue)).toBe(expected);
    if(selected==='TARGET')expect(f4AimCue({...cue,exactRange:true})).toBe('OUT_OF_RANGE');
+  }
+  if(moving){
+   const internalCpu=cpu as unknown as {b181NativeFrame:number};
+   internalCpu.b181NativeFrame++;
+   expect(projectiles.f4ShooterAimContact(body,raw,target,new Vec3(0,0,1),'B1')).toBe('TARGET');
+   internalCpu.b181NativeFrame--;
   }
   expect(stats.shotsFired).toBe(0);
   if(kind==='behind')
@@ -92,14 +102,15 @@ it.each(['clear','covered','behind','unrejoined','ally','dry','front-guard','rea
    expect(resources.tryConsumeContactInk(100,0)).toBe(true);
    expect(resources.canAffordShotInk(projectiles.currentPlayerWeapon.inkCost)).toBe(false);
   }
-  for(let tick=0;tick<20;tick++){
+  for(let tick=0;tick<35;tick++){
+   if(kind==='crossing'&&tick>0)bot.position.x+=.15;
    const muzzle=raw.clone(),forward=new Vec3(0,0,1);
    projectiles.fixedUpdate(1/60,tick===0,false,muzzle,forward,Team.A,body,true,true,
     undefined,tick===0,{phase:'NORMAL',aimTarget:target});
   }
   expect(stats.shotsFired).toBe(kind==='dry'?0:1);
   expect(feedback.shot).toHaveBeenCalledTimes(kind==='dry'?0:1);
-  const didHit=kind==='clear'||kind==='behind'||kind==='rear-guard';
+  const didHit=kind==='clear'||kind==='moving'||kind==='behind'||kind==='rear-guard';
   expect(stats.humanCpuDirectHits).toBe(didHit?1:0);
   expect(feedback.confirmedHumanCpuDamage).toHaveBeenCalledTimes(didHit?1:0);
   if(didHit)expect(bot.hp).toBeLessThan(100);

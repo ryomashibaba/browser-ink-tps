@@ -1,5 +1,5 @@
 // F4 presentation only. No actor or hit, paint, score, input authority.
-export function f4AimCue({splat,hit,blocked,visible,guarded,distance,range,exactRange,charging,lowInk,coverPending,shotMiss,shotPathVerified,nextChargeReach}){
+export function f4AimCue({splat,hit,blocked,visible,guarded,distance,range,exactRange,charging,lowInk,coverPending,shotMiss,shotPathVerified,nextChargeReach,movingRisk}){
  if(splat===true)return 'SPLAT';
  if(hit===true)return 'HIT';
  if(lowInk===true)return 'LOW_INK';
@@ -12,6 +12,7 @@ export function f4AimCue({splat,hit,blocked,visible,guarded,distance,range,exact
  if((exactRange===true||shotPathVerified!==true)&&Number.isFinite(distance)&&distance>=0&&Number.isFinite(range)&&range>0&&distance>range+0.05)
   return exactRange===true?'OUT_OF_RANGE':'DISTANT_TARGET';
  if(shotMiss===true)return 'SHOT_PATH_MISS';
+ if(movingRisk===true&&guarded!==true&&charging!==true&&shotPathVerified===true)return 'MOVING_TARGET';
  return guarded===true?'GUARDED_TARGET':charging===true?'CHARGING':'ON_TARGET';
 }
 const point=p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite);

@@ -27,3 +27,10 @@ describe('F4 reticle guidance',()=>{
   expect(f4AimHintState(shown,'BARREL_BLOCKED',29)?.label).toBe('');
  });
 });
+it('keeps the crossing warning separate from a confirmed hit',()=>{
+ const p=f4AimHintState(null,'MOVING_TARGET',10);
+ expect(p?.label).toBe('');
+ const shown=f4AimHintState(p,'MOVING_TARGET',16);
+ expect(shown?.label).toBe('相手が横切っています');
+ expect(f4AimHintState(shown,'HIT',17)).toBeNull();
+});

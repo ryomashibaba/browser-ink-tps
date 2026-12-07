@@ -57,6 +57,8 @@ import {
 import {f4MainInputEdges,f4BufferedMainIntent} from '../weapons/F4MainInputEdges.mjs';
 import {f4RotorBurstPlan,f4RotorBurstMeter,f4RotorBurstStep} from '../weapons/F4RotorBurst.mjs';
 import {f4ImpactSeamProbe,f4ImpactSeamAccept} from './F4ImpactSeamSplash.mjs';
+import {f4MayCrossShooterLine} from './F4MovingShotPreview';
+import {ORIGINAL_SOURCE_CPU_CAPSULE} from '../stage/undertow/UndertowPhase14QSharedActorCollision';
 
 /**
  * Real SOURCE MAIN/CHARGER projectile hit order: physical original Rapier
@@ -1271,12 +1273,17 @@ export class ProjectileSystem {
    * Distinguish lack of cover from a path that actually reaches the selected
    * opponent. Motion, devices, suction and damage remain live outcomes. */
   public f4ShooterAimContact(body:Vec3,muzzle:Vec3,target:Vec3,forward:Vec3,targetId:string)
-    :'TARGET'|'GUARD'|'BLOCKED'|'NO_CONTACT'|'UNAVAILABLE'{
+    :'TARGET'|'MOVING_TARGET'|'GUARD'|'BLOCKED'|'NO_CONTACT'|'UNAVAILABLE'{
     if(!f4ForwardAimTarget(muzzle,target,forward))return 'UNAVAILABLE';
     const path=this.previewF4ShooterStageContact(body,muzzle,target,forward,true);
     if(!path)return 'UNAVAILABLE';
     if(path.status==='ACTOR_OR_GUARD_FIRST'){
-      if('actorId' in path&&path.actorId===targetId)return 'TARGET';
+      if('actorId' in path&&path.actorId===targetId){
+        const motion=this.cpuAgents.f4ObservedGroundMotion?.(targetId);
+        const along={dx:target.x-path.origin[0]!,dz:target.z-path.origin[2]!};
+        return motion&&f4MayCrossShooterLine(motion,along,path.steps,ORIGINAL_SOURCE_CPU_CAPSULE.radiusMeters)
+         ?'MOVING_TARGET':'TARGET';
+      }
       // A separate enemy's carried or deployed canopy still blocks
       // this shot before the camera-selected body.
       if('guardOwner' in path&&path.guardOwner)return 'GUARD';

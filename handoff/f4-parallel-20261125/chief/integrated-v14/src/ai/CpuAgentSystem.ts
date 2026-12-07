@@ -5890,6 +5890,16 @@ export class CpuAgentSystem {
     return this.f4LeadAccepted;
   }
 
+  /** Read-only immediately consecutive motion for a visible, living enemy.
+   * Do not extrapolate stale, airborne, teleported, or replaced lives. */
+  public f4ObservedGroundMotion(id:string):{dx:number;dz:number}|null {
+    if (!this.f4LeadEnabled || id==='HUMAN') return null;
+    const sample=this.f4LeadHistory.get(id);
+    if (!sample?.previous || !sample.predictable || sample.tick!==this.b181NativeFrame ||
+      !this.f4IsGroundedLife(id)) return null;
+    return {dx:sample.current.x-sample.previous.x,dz:sample.current.z-sample.previous.z};
+  }
+
   private sampleF4LeadBody(id: string, position: Vec3 | null, mode: string,predictable=true): void {
     if (!position) {
       this.f4LeadHistory.delete(id);
