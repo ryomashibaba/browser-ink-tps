@@ -48,7 +48,7 @@ import {b368RealNativeEnemyFrontier} from './B368RealNativeEnemyFrontier';
 import {b364RealSourceCrosshair} from './B364RealSourceCrosshair';
 import {f4AimHintState,type F4AimHintState} from './F4AimHint';
 import {f4FrontArrow,f4FrontSampleCurrent,f4FrontStepAhead,f4FrontTargets,type FrontFoot} from './F4FrontRoute';
-import {f4AimCue,f4AimSampleUsable,f4AimSampleDue,f4AimMarkerVisible} from './F4AimPresentation.mjs';
+import {f4AimCue,f4AimVisual,f4AimSampleUsable,f4AimSampleDue,f4AimMarkerVisible} from './F4AimPresentation.mjs';
 import {shouldPresentB168NativePractice} from './B168NativePracticePresentation';
 import {B183OriginalHumanDescent} from './B183OriginalHumanDescent';
 import {b185OriginalDropGuidance} from './B185OriginalDropGuidance';
@@ -2158,6 +2158,10 @@ export class UndertowF3PlayablePreviewApp{
   cross.style.cssText='position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);'+
    'z-index:9;pointer-events:none;font:900 28px monospace;'+
    'color:#e9fdff;text-shadow:0 1px 7px #001';
+  // The same dark outline keeps the center legible over both teams' ink and
+  // bright concrete without coloring the scenery or adding an aim overlay.
+  if(this.f4ResearchMode&&this.b203FullRound)
+   cross.style.textShadow='-1px 0 #06121f,1px 0 #06121f,0 -1px #06121f,0 1px #06121f,0 1px 5px #001';
   cross.textContent='+';
   ui.appendChild(cross);
   this.f4AimHint=this.f4ResearchMode&&this.b203FullRound?document.createElement('span'):null;
@@ -9322,23 +9326,25 @@ export class UndertowF3PlayablePreviewApp{
   const railGuarded=!barrelBlocked&&!!(envelope?.exactRange&&target&&aimPoint&&convergesOnActor&&
    this.projectiles.f4RailAimGuardedContact(muzzle,aimPoint,forward,target.id,target.guarded===true));
   const visibleForCue=!!target&&!twinSpecialAim&&convergesOnActor&&(!this.f4ProvisionalTurfEnabled||this.f4SpecialProbe||playableAim);
+  const pathVerified=trajectoryContact==='TARGET'||trajectoryContact==='MOVING_TARGET'||trajectoryContact==='GUARD';
   const cue=f4AimCue({splat:splatAge<18,hit:hitAge<8,
    blocked:barrelBlocked,visible:visibleForCue,guarded:playableAim&&(shooterCover?trajectoryContact==='GUARD':envelope?.exactRange?railGuarded:target?.guarded===true),
    distance:target&&aimPoint?muzzle.distance(aimPoint):null,
    range:envelope?.range??null,exactRange:envelope?.exactRange??false,
    charging:envelope?.charging,nextChargeReach:envelope?.nextChargeReach,lowInk,coverPending:shooterCover&&(trajectoryContact===null||trajectoryContact==='UNAVAILABLE'),
    shotMiss:trajectoryContact==='NO_CONTACT',movingRisk:trajectoryContact==='MOVING_TARGET',
-   shotPathVerified:trajectoryContact==='TARGET'||trajectoryContact==='MOVING_TARGET'||trajectoryContact==='GUARD'});
+   shotPathVerified:pathVerified});
   this.refreshF4PredictedStageMarker(playableAim&&!lowInk&&!!aimPoint&&!target&&!barrelBlocked,
    tick,body,originalMuzzle,aimPoint,forward,envelope);
   this.refreshF4AimHint(cross.hidden?null:cue,tick);
-  if(cross.dataset.combatCue===cue)return;
+  const visual=f4AimVisual(cue,pathVerified,this.f4ResearchMode&&this.b203FullRound&&liveTurf);
+  // The same tactical cue can gain or lose verification inside one aim state.
+  if(cross.dataset.combatCue===cue&&cross.dataset.pathDisplay===visual.state)return;
   cross.dataset.combatCue=cue;
+  cross.dataset.pathDisplay=visual.state;
   cross.title=cue==='LOW_INK'?'インク不足':'';
-  cross.textContent=cue==='LOW_INK'?'–':cue==='SPLAT'?'✦':cue==='HIT'?'×':cue==='BARREL_BLOCKED'?'⊘':
-   cue==='OUT_OF_RANGE'||cue==='DISTANT_TARGET'||cue==='SHOT_PATH_MISS'?'○':cue==='GUARDED_TARGET'?'◇':cue==='CHARGING'||cue==='CHARGE_REQUIRED'?'◌':cue==='MOVING_TARGET'?'⌁':cue==='ON_TARGET'?'⊙':'+';
-  cross.style.color=cue==='LOW_INK'||cue==='SPLAT'||cue==='BARREL_BLOCKED'||cue==='GUARDED_TARGET'||cue==='SHOT_PATH_MISS'||cue==='MOVING_TARGET'?'#ffce63':
-   cue==='OUT_OF_RANGE'||cue==='DISTANT_TARGET'||cue==='CHARGING'||cue==='CHARGE_REQUIRED'?'#a7b6c2':cue==='HIT'?'#fff':'#e9fdff';
+  cross.textContent=visual.glyph;
+  cross.style.color=visual.color;
  }
  private refreshF4AimHint(cue:string|null,tick:number):void{
   const hint=this.f4AimHint;

@@ -36,3 +36,28 @@ export function f4AimMarkerVisible(p,depth,width,height){
  return !!p&&[p.x,p.y,depth,width,height].every(Number.isFinite)&&depth<0&&
   width>0&&height>0&&p.x>=0&&p.y>=0&&p.x<=width&&p.y<=height;
 }
+
+const visual=(glyph,color,state)=>Object.freeze({glyph,color,state});
+const tracking=visual('⊕','#e9fdff','camera-only');
+const aimVisuals=Object.freeze({
+ SPLAT:visual('✦','#ffce63','result'),
+ HIT:visual('×','#fff','result'),
+ LOW_INK:visual('–','#ffce63','resource'),
+ BARREL_BLOCKED:visual('⊘','#ffce63','blocked'),
+ SHOT_PATH_MISS:visual('○','#ffce63','blocked'),
+ NEUTRAL:visual('+','#e9fdff','neutral'),
+ OUT_OF_RANGE:visual('○','#a7b6c2','range'),
+ DISTANT_TARGET:visual('○','#a7b6c2','range'),
+ GUARDED_TARGET:visual('◇','#ffce63','guard'),
+ CHARGE_REQUIRED:visual('◌','#a7b6c2','charge'),
+ CHARGING:visual('◌','#a7b6c2','charge'),
+ ON_TARGET:visual('⊙','#e9fdff','path-prediction'),
+ MOVING_TARGET:visual('⌁','#ffce63','motion'),
+});
+// The visual distinction is not a new authority. The reticle can track a
+// camera target without displaying the predictor's center dot; only the
+// existing verified path may draw that dot. HIT stays a real result.
+export function f4AimVisual(cue,verifiedPath,normalF4){
+ if(cue==='ON_TARGET'&&normalF4===true&&verifiedPath!==true)return tracking;
+ return Object.hasOwn(aimVisuals,cue)?aimVisuals[cue]:aimVisuals.NEUTRAL;
+}

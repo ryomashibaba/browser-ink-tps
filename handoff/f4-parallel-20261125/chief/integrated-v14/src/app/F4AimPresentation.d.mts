@@ -4,3 +4,4 @@ export function f4AimCue(s:{splat:boolean;hit:boolean;blocked:boolean;visible:bo
 export function f4AimSampleUsable(sample:Pose|null,now:Pose):boolean;
 export function f4AimSampleDue(lastTick:number,tick:number):boolean;
 export function f4AimMarkerVisible(p:{x:number;y:number}|null,depth:number,width:number,height:number):boolean;
+export function f4AimVisual(cue:ReturnType<typeof f4AimCue>,verifiedPath:boolean,normalF4:boolean):Readonly<{glyph:string;color:string;state:string}>;
